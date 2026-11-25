@@ -198,7 +198,10 @@ async function toggleProvider(providerId: string, enabled: boolean): Promise<voi
 
 function addModel(): void {
   if (!draft.value) return
-  draft.value.models = [...draft.value.models, { id: '', supportsTools: true }]
+  draft.value.models = [
+    ...draft.value.models,
+    { id: '', supportsTools: true, supportsVision: true }
+  ]
   focus.value = draft.value.models.length - 1
 }
 

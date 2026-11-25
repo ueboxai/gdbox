@@ -185,7 +185,7 @@ describe('确认写入', () => {
             supportsReasoning: true,
             contextWindow: 1048576
           }),
-          { id: 'gpt-6-sol', supportsTools: true }
+          { id: 'gpt-6-sol', supportsTools: true, supportsVision: true }
         ]
       })
     ])
