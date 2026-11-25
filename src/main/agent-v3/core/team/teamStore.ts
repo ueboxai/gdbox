@@ -136,8 +136,11 @@ export interface TeamStore {
    * 不会再交回来，不收掉的话界面上会永远显示「正在写」。
    *
    * 这件活开工后队员的记忆存过盘的，原因后面带上 `MEMORY_KEPT_NOTE`
+   *
+   * @param keep 还在这个进程里跑的活（上一轮断网收工、后台队员没停）留着不收：
+   *   收成停下后它交回时 `finishJob` 不再改，界面会一直挂着「停下了」
    */
-  closeOpenJobs(reason: string): Promise<void>
+  closeOpenJobs(reason: string, keep?: (job: TeamJob) => boolean): Promise<void>
   /** 用户把一件停下的活交回制作人：记下时刻，返回这件活（没有这件、或它不是停下的，回 undefined） */
   reopenJob(id: string): Promise<TeamJob | undefined>
   jobs(limit?: number): Promise<TeamJob[]>
@@ -406,10 +409,10 @@ export function createTeamStore(
         // 同一段串行里记进总账：活上的数和总账不会一边记上、一边没记上
         if (end.usage) await chargeUsage(job.member, end.usage)
       }).then(changed),
-    closeOpenJobs: (reason) =>
+    closeOpenJobs: (reason, keep) =>
       serial(async () => {
         const list = await readJson<TeamJob[]>(jobsFile, [])
-        const open = list.filter((j) => j.endedAt === undefined)
+        const open = list.filter((j) => j.endedAt === undefined && !keep?.(j))
         if (open.length === 0) return false
         const at = now()
         for (const job of open) {

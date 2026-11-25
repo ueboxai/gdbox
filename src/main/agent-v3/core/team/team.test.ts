@@ -256,6 +256,18 @@ describe('活的账和团队事件', () => {
     ])
   })
 
+  it('上一轮断网收工、后台队员还在跑的活不收；它交回时照常记上', async () => {
+    const running = await store.startJob('甲', '搭关卡')
+    const gone = await store.startJob('乙', '做材质')
+    await store.closeOpenJobs('上次运行中断', (job) => job.member === '甲')
+    await store.finishJob(running.id, { outcome: 'done', report: '关卡搭好了' })
+    const jobs = await store.jobs()
+    expect(jobs.map((j) => [j.id, j.outcome, j.report ?? j.reason])).toEqual([
+      [running.id, 'done', '关卡搭好了'],
+      [gone.id, 'stopped', '上次运行中断']
+    ])
+  })
+
   it('上次运行没交回的活：开工后队员记忆落过盘的，原因里说它记得干到哪了', async () => {
     const message = [{ role: 'user', content: 'hi', timestamp: 1 }] as AgentMessage[]
     let clock = Date.now() - 60_000

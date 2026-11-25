@@ -613,26 +613,36 @@ async function prepareTeam(
   const changed = (): void => emit('agent-v3:team-board', { sessionId: ctx.sessionId })
   const store = createTeamStore(teamDirsFor(ctx.sessionId), Date.now, changed)
   await store.ensure()
-  // 上次运行没交回的活（盒子关了、崩了）不会再交回来了；不收掉，界面上会一直挂着「正在写」
-  await store.closeOpenJobs('上次运行中断，这件活没有交回').catch(() => undefined)
+  // 上一轮断网收工时，派到后台的队员不会跟着停，还在这个进程里干。接着用那一份 live：
+  // 换新的话界面看不到它们在跑，制作人收工前也不会等它们交活
+  const previous = liveTeams.get(ctx.sessionId)
+  const carried = previous && previous.pendingJobs().length > 0 ? previous : undefined
+  const stillRunning = new Set(carried?.pendingJobs().map((job) => teamKey(job.member)) ?? [])
+  // 上次运行没交回的活（盒子关了、崩了）不会再交回来了；不收掉，界面上会一直挂着「正在写」。
+  // 还在跑的不收：收成停下后它交回来也改不回去
+  await store
+    .closeOpenJobs('上次运行中断，这件活没有交回', (job) => stillRunning.has(teamKey(job.member)))
+    .catch(() => undefined)
   ctx.pacedRequests = true
   // 团队模式统一全放行：制作人和队员都不弹确认框，由模型自己判断。
   // 队员经 `...parent` 继承这一档。和混合团队的默认一致，三种跑法同一个规矩
   ctx.approvalMode = 'yolo'
   // 谁开始跑、谁在等也告诉界面（任务板上的办公室）。派活时几个人同时开工，合并成一次
   let liveTimer: ReturnType<typeof setTimeout> | null = null
-  const live = createTeamLive(
-    store,
-    () => {
-      if (liveTimer) return
-      liveTimer = setTimeout(() => {
-        liveTimer = null
-        changed()
-      }, TEAM_LIVE_COALESCE_MS)
-    },
-    // 队员的动态当场推，不让界面为一行字重读整份任务板
-    (activity) => emit('agent-v3:team-activity', { sessionId: ctx.sessionId, ...activity })
-  )
+  const live =
+    carried ??
+    createTeamLive(
+      store,
+      () => {
+        if (liveTimer) return
+        liveTimer = setTimeout(() => {
+          liveTimer = null
+          changed()
+        }, TEAM_LIVE_COALESCE_MS)
+      },
+      // 队员的动态当场推，不让界面为一行字重读整份任务板
+      (activity) => emit('agent-v3:team-activity', { sessionId: ctx.sessionId, ...activity })
+    )
   liveTeams.set(ctx.sessionId, live)
   ctx.team = {
     objective: team.objective,
@@ -667,6 +677,9 @@ const TEAM_LIVE_COALESCE_MS = 120
  * ctx 上。下一轮 `prepareTeam` 换成新的；结束团队模式时删掉
  */
 const liveTeams = new Map<string, TeamLive>()
+
+/** 队员名不分大小写，同 `teamStore.ts` */
+const teamKey = (name: string): string => name.trim().toLowerCase()
 
 /** 任务板面板要的一整份。不是工作室的会话返回 null */
 /** 这条团队对话绑的 Godot 工程。没绑、或者目录里没有 project.godot 给 null */
