@@ -5,7 +5,7 @@
 <h1 align="center">GODOT BOX</h1>
 
 <p align="center">
-  <b>An open-source AI workbench for Godot developers — for the work beyond the code</b>
+  <b>Make a Godot game in one app: code, art, audio and testing, all done by AI in GDBox</b>
 </p>
 
 <p align="center">
@@ -23,19 +23,39 @@
 
 ---
 
-GDBox comes from the same company as [Unreal Box](https://github.com/ueboxai/uebox) and shares its interface and workflow, built for Godot 4.
+Writing scripts, building scenes, drawing characters and tiles, making music, sound effects and voice lines, playtesting: in GDBox you ask the AI, with no separate coding assistant, image site or audio tool. The AI edits your Godot project directly, saves generated assets as Godot resources, and runs the game to check its own work.
+
+The app is free and open source, with no account or subscription. You pay model costs directly to the providers you choose.
+
+## What it looks like
+
+> Make an 8-frame run cycle for the hero and hook it up to Player
+
+Generates a transparent sprite sheet and `SpriteFrames`, wires up Player's `AnimatedSprite2D`, then runs the project headless to confirm there are no errors.
+
+> Jumping feels floaty. Fix it, then run it and see how high he jumps
+
+After editing the script, it starts a headless Godot, presses jump on a schedule, records the character's `position.y` over time, and reports the before/after difference in numbers. A verified run can be saved as a replay test and rerun later without model costs.
+
+> Give me loopable music for level 1, plus jump, pickup and hurt sound effects
+
+Music is saved as WAV with the loop points in the file, so Godot loops it on import. Retro sound effects are synthesized locally for free. The AI can't hear, so it measures length, loudness, clipping and loop seams, then asks you to listen.
+
+> /team build a playable Breakout
+
+One model acts as producer and brings in other models to work on scripts, scenes and assets in parallel. Before delivery it must pass `godot_check` and every replay test, then a reviewer that took no part in the build plays it against the bar: it starts, plays, can be won or lost, and can be restarted. If it fails, it goes back for fixes.
 
 ## Features
 
-- **Generated straight into the project**: sprite animations, tilesets, sound effects, loopable music, voice lines, images and 3D models, written as ready-to-use Godot resources (SpriteFrames, TileSet, WAV with loop points, glb)
-- **Verify every change**: `godot_check` imports and runs the project headless and reports script and engine errors; `godot_run` presses inputs on a schedule and watches values; `godot_screenshot` shows the AI a frame
-- **Editor link**: with the GDBox Link addon, the AI sees the nodes you selected and the scene you have open, can run the game in your editor and open scenes; scenes it edits on disk reload in your editor
-- **One art style**: a per-project style pack (look, pixel scale, palette, reference images) applied to every generation
-- **Experience and skills**: error lessons learned per project; built-in Godot skills, and your own
-- **Goal mode** `/goal` and **team mode** `/team`
-- **80+ model providers**: Claude, GPT, DeepSeek, Ollama, LM Studio and more — bring your own key
-- **Asset management**: project library, asset library, 3D viewer, notebooks — no Godot needed
-- **MCP / CLI** for Codex, Claude Code, Cursor and scripts
+- Generates sprite animations, tilesets (with collision), sound effects, loopable music, voice lines, images and 3D models straight into `res://assets/gen/`
+- A per-project style pack (art style, pixel scale, palette, reference images) applied to every sprite and tileset, so characters and levels stay in one style
+- `godot_check` imports and runs the project headless and reports script and engine errors; `godot_run` simulates input and records values; `godot_screenshot` captures a frame for the AI. No editor needed
+- With the GDBox Link editor addon, the AI can read the nodes you selected and the scene you have open, and run the game in your editor; when the AI edits a scene you have open, the editor reloads it
+- `/goal <goal>`: another model reviews the result, and the work continues until the goal is met
+- When a tool fails and the AI then fixes it, the fix is saved as a lesson for that project and shown to the AI the next time a similar error appears
+- 80+ model providers, including Claude, GPT and DeepSeek; chat also works with local models through Ollama or LM Studio
+- MCP server and CLI, so Codex, Claude Code, Cursor and scripts can call GDBox tools too
+- Project library, asset library, 3D viewer and notebooks
 
 ## Quick start
 
