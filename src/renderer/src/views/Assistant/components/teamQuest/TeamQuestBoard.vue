@@ -55,18 +55,50 @@
     <!-- 队员 -->
     <header class="q-head">
       <PixelLabel :text="t('assistant.teamBoard.ui.crew')" :color="P.paper" :shadow="P.ink" />
-      <PixelText :text="String(model.crew.length)" :color="P.muted" :scale="2" />
+      <PixelText :text="String(model.crew.length + 1)" :color="P.muted" :scale="2" />
     </header>
-    <p v-if="!model.crew.length" class="q-empty">{{ t('assistant.teamBoard.ui.recruiting') }}</p>
-    <div v-else ref="crewGridRef" class="crew-grid">
+    <div ref="crewGridRef" class="crew-grid">
+      <!-- 制作人：不在名册里，没有详情可展开，也不能换模型、辞退（模型跟着对话走） -->
+      <div
+        class="crew-card is-producer q-frame"
+        :class="`is-${producer.mood}`"
+        :style="{ order: 0 }"
+        data-row-item="0"
+      >
+        <span class="card-figure">
+          <span v-if="producer.mood === 'wait'" class="card-fx">
+            <span class="q-dots is-small" aria-hidden="true"><i /><i /><i /></span>
+          </span>
+          <CrewPortrait
+            :crew="-1"
+            :hair-style="PRODUCER_STYLE"
+            producer
+            :pose="producer.mood === 'work' ? 'write' : producer.mood === 'wait' ? 'chat' : 'stand'"
+            :scale="3"
+          />
+          <span class="card-floor" />
+        </span>
+        <span class="card-body">
+          <span class="bubble" :class="`is-${producer.mood}`" :title="producerSay">
+            <span class="bubble-text">{{ producerSay }}</span>
+          </span>
+          <span class="card-name-row">
+            <span class="card-swatch" :style="{ background: crewColor(-1, 'v2') }" />
+            <span class="card-name">{{ t('assistant.teamBoard.producer') }}</span>
+          </span>
+          <span v-if="producer.model" class="card-model" :title="producer.model">
+            {{ producer.model }}
+          </span>
+        </span>
+      </div>
       <button
         v-for="(c, i) in model.crew"
         :key="c.id"
         type="button"
         class="crew-card q-frame"
         :class="[`is-${c.mood}`, { 'is-selected': selected === c.id }]"
-        :style="{ order: i * 2 }"
-        :data-row-item="i"
+        :style="{ order: (i + 1) * 2 }"
+        :data-row-item="i + 1"
         :aria-expanded="selected === c.id"
         @click="emit('select', selected === c.id ? null : c.id)"
         @mouseenter="emit('hover', c.id)"
@@ -556,7 +588,8 @@ import {
   type BoardModel,
   type CrewView,
   type JobView,
-  type LogEntry
+  type LogEntry,
+  type ProducerView
 } from '../teamBoardModel'
 import { useTeamLabels } from '../teamBoardLabels'
 import { recentSteps, shortTarget } from '../teamBoardView'
@@ -579,6 +612,7 @@ const props = defineProps<{
   modelChoices?: TeamModelCandidate[]
   modelsLoaded?: boolean
   reportTabs?: boolean
+  producer: ProducerView
 }>()
 const emit = defineEmits<{
   select: [id: string | null]
@@ -698,8 +732,21 @@ function sayOf(c: CrewView): string {
 }
 
 const crewGridRef = ref<HTMLElement | null>(null)
-const selectedIndex = (): number => props.model.crew.findIndex((c) => c.id === props.selected)
-const crewRow = useRowInsert(crewGridRef, () => props.model.crew.length, selectedIndex)
+/** 网格第 0 张是制作人，队员从 1 起 */
+const selectedIndex = (): number => {
+  const index = props.model.crew.findIndex((c) => c.id === props.selected)
+  return index < 0 ? -1 : index + 1
+}
+const crewRow = useRowInsert(crewGridRef, () => props.model.crew.length + 1, selectedIndex)
+/** 办公室里制作人用的发型（`OfficeSim.sync` 里 spawn 的那个） */
+const PRODUCER_STYLE = 6
+const producerSay = computed(() => {
+  const p = props.producer
+  if (p.awaiting) return t('assistant.teamBoard.ui.producerAwaiting', { name: p.awaiting })
+  return p.mood === 'work'
+    ? t('assistant.teamBoard.ui.producerWorking')
+    : t('assistant.teamBoard.statusLine.idle')
+})
 const selectedCrew = computed(() => props.model.crew.find((c) => c.id === props.selected) ?? null)
 
 const steps = computed(() =>
@@ -1321,6 +1368,19 @@ button.q-frame {
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+
+.crew-card.is-producer:hover {
+  background: var(--q-panel);
+}
+
+.card-model {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--q-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .card-name {

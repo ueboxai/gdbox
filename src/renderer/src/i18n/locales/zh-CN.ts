@@ -2530,7 +2530,8 @@ export default {
         lootHint: '点卷轴展开',
         noLoot: '还没有成果',
         planning: '制作人正在安排活',
-        recruiting: '制作人还没有招人',
+        producerWorking: '正在干活',
+        producerAwaiting: '等{name}交活',
         people: '{n} 人',
         phase: {
           planning: '安排中',

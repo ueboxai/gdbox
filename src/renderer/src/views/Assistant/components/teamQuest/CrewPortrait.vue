@@ -25,7 +25,15 @@ import { cssPerPixel } from './pixelScale'
  * 减少动效时只画一帧。
  */
 const props = withDefaults(
-  defineProps<{ crew: number; hairStyle: number; look?: ModelLook; pose: Pose; scale?: number }>(),
+  defineProps<{
+    crew: number
+    hairStyle: number
+    look?: ModelLook
+    pose: Pose
+    scale?: number
+    /** 制作人：白领口、领带，同办公室里那个 */
+    producer?: boolean
+  }>(),
   { scale: 2 }
 )
 
@@ -40,7 +48,7 @@ function draw(): void {
   const time = resolvedMotion.value === 'reduced' ? 1 : performance.now() / 1000
   drawPortraitV2(
     ctx,
-    { crew: props.crew, style: props.hairStyle, look: props.look },
+    { crew: props.crew, style: props.hairStyle, look: props.look, producer: props.producer },
     props.pose,
     time
   )
@@ -55,7 +63,10 @@ function schedule(): void {
 }
 
 onMounted(schedule)
-watch(() => [props.crew, props.hairStyle, props.look, props.pose, resolvedMotion.value], schedule)
+watch(
+  () => [props.crew, props.hairStyle, props.look, props.pose, props.producer, resolvedMotion.value],
+  schedule
+)
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
 })

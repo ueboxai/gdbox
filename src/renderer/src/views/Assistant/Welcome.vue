@@ -284,6 +284,7 @@
           :session-id="browserSessionId || ''"
           :activity="teamBoard.activity.value"
           :running="isGenerating"
+          :producer-model="sid ? chatStore.getModel(sid) : undefined"
           :model-choices="teamBoard.modelChoices.value"
           :models-loaded="teamBoard.modelsLoaded.value"
           @reopen="teamBoard.reopen"

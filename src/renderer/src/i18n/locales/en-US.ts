@@ -2592,7 +2592,8 @@ First work out why the install failed from the output above. If you can run comm
         lootHint: 'Click a scroll to open it',
         noLoot: 'Nothing delivered yet',
         planning: 'The producer is planning the work',
-        recruiting: 'The producer has not hired anyone yet',
+        producerWorking: 'Working',
+        producerAwaiting: 'Waiting on {name}',
         people: '{n} people',
         phase: {
           planning: 'Planning',
