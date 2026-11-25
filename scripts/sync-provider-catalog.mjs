@@ -1430,29 +1430,27 @@ const MANUAL_ENTRIES = {
     // 模型**，所以最后那个参数一律为 true —— 少了它输入框里的「思考程度」
     // 对 ChatGPT 订阅完全不起作用。
     models: {
+      'gpt-6.2-sol': model('gpt-6.2-sol', 'GPT-6.2 Sol', true, true, CODEX_LIMIT, true, {
+        release_date: '2026-11-17'
+      }),
+      'gpt-6.2-astra': model('gpt-6.2-astra', 'GPT-6.2 Astra', true, true, CODEX_LIMIT, true, {
+        release_date: '2026-11-17'
+      }),
       'gpt-6.1-sol': model('gpt-6.1-sol', 'GPT-6.1 Sol', true, true, CODEX_LIMIT, true, {
         release_date: '2026-09-29'
+      }),
+      'gpt-6.1-terra': model('gpt-6.1-terra', 'GPT-6.1 Terra', true, true, CODEX_LIMIT, true, {
+        release_date: '2026-10-26'
       }),
       'gpt-6-astra': model('gpt-6-astra', 'GPT-6 Astra', true, true, CODEX_LIMIT, true, {
         release_date: '2026-09-04'
       }),
-      'gpt-6-sol': model('gpt-6-sol', 'GPT-6 Sol', true, true, CODEX_LIMIT, true, {
-        release_date: '2026-09-22'
-      }),
       'gpt-6-luna': model('gpt-6-luna', 'GPT-6 Luna', true, true, CODEX_LIMIT, true, {
         release_date: '2026-09-22'
-      }),
-      'gpt-5.6-sol': model('gpt-5.6-sol', 'GPT-5.6 Sol', true, true, CODEX_LIMIT, true, {
-        release_date: '2026-07-09'
-      }),
-      'gpt-5.6-terra': model('gpt-5.6-terra', 'GPT-5.6 Terra', true, true, CODEX_LIMIT, true, {
-        release_date: '2026-07-09'
-      }),
-      'gpt-5.6-luna': model('gpt-5.6-luna', 'GPT-5.6 Luna', true, true, CODEX_LIMIT, true, {
-        release_date: '2026-07-09'
       })
-      // 下线的不留：GPT-5.4 / 5.4 mini（08-31）、5.3 Codex Spark（09-14）、
-      // GPT-5.5（10-14）。https://learn.chatgpt.com/docs/models (2026-10-12)
+      // 官方清单里已经没有的不留：GPT-6 Sol、GPT-5.6 全系、GPT-5.5（10-14 下线）、
+      // GPT-5.4 / 5.4 mini（08-31）、5.3 Codex Spark（09-14）。
+      // https://learn.chatgpt.com/docs/models (2026-11-24)
     }
   },
   /**
@@ -1475,11 +1473,7 @@ const MANUAL_ENTRIES = {
     env: [],
     doc: 'https://developers.openai.com/codex/auth',
     models: {
-      'gpt-5.6-luna': imageModel(
-        'gpt-5.6-luna',
-        'GPT Image（经 GPT-5.6 Luna 调用）',
-        'codex-images'
-      )
+      'gpt-6-luna': imageModel('gpt-6-luna', 'GPT Image（经 GPT-6 Luna 调用）', 'codex-images')
     }
   },
   'openai-image': {
@@ -1845,6 +1839,10 @@ const THINKING_OVERRIDES = {
     // 没有 `none`：pi 不给档位时默认发 effort: "none"，400「Supported values are: 'low',
     // 'medium', 'high', 'xhigh', and 'max'」（2026-10-15 团队换模型体检撞上）
     'gpt-6.1-sol': { thinking: { off: null, minimal: null, xhigh: 'xhigh', max: 'max' } },
+    // https://developers.openai.com/api/docs/models/gpt-6.2-sol / gpt-6.2-astra (2026-11-24)
+    // 同 6.1 Sol：拒绝 effort: "none"
+    'gpt-6.2-sol': { thinking: { off: null, minimal: null, xhigh: 'xhigh', max: 'max' } },
+    'gpt-6.2-astra': { thinking: { off: null, minimal: null, xhigh: 'xhigh', max: 'max' } },
     'gpt-5.6': {
       thinking: {
         minimal: null,
@@ -1861,18 +1859,17 @@ const THINKING_OVERRIDES = {
    * ChatGPT 订阅（Codex 那条 responses 路）。型号与 OpenAI 直连同源，
    * 但 provider id 对不上 pi 的 `openai-codex`，整家拿不到阶梯。
    *
-   * 6.x 与 5.6 都有 `max`、都没有 `minimal`。显式写 `null` 而不是省略，
+   * 6.x 都有 `max`、都没有 `minimal`。显式写 `null` 而不是省略，
    * 是为了让「这一档查过了、确实没有」和「还没查」在这张表里长得不一样。
    */
   chatgpt: {
     // 同 openai 那条：6.1 Sol 没有 `none`
+    'gpt-6.2-sol': { thinking: { off: null, minimal: null, xhigh: 'xhigh', max: 'max' } },
+    'gpt-6.2-astra': { thinking: { off: null, minimal: null, xhigh: 'xhigh', max: 'max' } },
     'gpt-6.1-sol': { thinking: { off: null, minimal: null, xhigh: 'xhigh', max: 'max' } },
+    'gpt-6.1-terra': { thinking: { minimal: null, xhigh: 'xhigh', max: 'max' } },
     'gpt-6-astra': { thinking: { minimal: null, xhigh: 'xhigh', max: 'max' } },
-    'gpt-6-sol': { thinking: { minimal: null, xhigh: 'xhigh', max: 'max' } },
-    'gpt-6-luna': { thinking: { minimal: null, xhigh: 'xhigh', max: 'max' } },
-    'gpt-5.6-sol': { thinking: { minimal: null, xhigh: 'xhigh', max: 'max' } },
-    'gpt-5.6-terra': { thinking: { minimal: null, xhigh: 'xhigh', max: 'max' } },
-    'gpt-5.6-luna': { thinking: { minimal: null, xhigh: 'xhigh', max: 'max' } }
+    'gpt-6-luna': { thinking: { minimal: null, xhigh: 'xhigh', max: 'max' } }
   },
 
   /*
@@ -1906,13 +1903,6 @@ const THINKING_OVERRIDES = {
   xai: {
     // https://docs.x.ai/developers/grok-4-6
     'grok-4.6': { thinking: { minimal: null, xhigh: 'xhigh', max: null } }
-  },
-
-  // Preserve the verified effort constraints when these manual entries move upstream.
-  // https://www.volcengine.com/docs/82379/2121998
-  bytedance: {
-    'doubao-seed-2-0-pro-260215': { thinking: { xhigh: null, max: null } },
-    'doubao-seed-2-0-code-preview-260215': { thinking: { xhigh: null, max: null } }
   },
 
   /*

@@ -171,13 +171,18 @@ describe('内置 Provider 目录', () => {
   /**
    * OpenCode 一个 Key 下混着三种协议，Claude / GPT / Grok / Gemini / MiniMax / Muse
    * 不走 chat/completions。预置进来，用户一选就是 404。
+   * MiniMax M3.1 Flash 例外：上游把它挂在 /openai/v1 端点上。
    */
   it('OpenCode Go / Zen 只预置走 chat/completions 的模型', () => {
     for (const id of ['opencode-go', 'opencode-zen']) {
       const entry = CATALOG.find((e) => e.id === id)!
       expect(entry.protocol).toBe('openai-completions')
       expect(entry.models.length).toBeGreaterThan(0)
-      const wrong = entry.models.filter((m) => /^(claude|gpt|grok|gemini|minimax|muse)-/.test(m.id))
+      const wrong = entry.models.filter(
+        (m) =>
+          /^(claude|gpt|grok|gemini|minimax|muse)-/.test(m.id) &&
+          !m.id.startsWith('minimax-m3.1-flash')
+      )
       expect(
         wrong.map((m) => m.id),
         `${id} 混进了别的协议`
@@ -210,10 +215,10 @@ describe('内置 Provider 目录', () => {
     expect(subscription).toMatchObject({ contextWindow: 272_000, maxOutputTokens: 128_000 })
   })
 
-  it('GPT-6.1 Sol / 6 Sol / 6 Luna 在 API 与订阅两边都列出最高两档', () => {
+  it('GPT-6.2 / 6.1 / 6 Luna 在 API 与订阅两边都列出最高两档', () => {
     for (const providerId of ['openai', 'chatgpt']) {
       const models = CATALOG.find((entry) => entry.id === providerId)!.models
-      for (const id of ['gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna']) {
+      for (const id of ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-luna']) {
         // 6.1 Sol 另有 off: null，见下面「最高思考档位」那组
         expect(
           models.find((m) => m.id === id)?.thinkingLevelMap,
@@ -239,9 +244,9 @@ describe('内置 Provider 目录', () => {
     })
   })
 
-  it('Gemini 3.1 Pro 不再被专用生图和语音模型挤出对话目录', () => {
+  it('Gemini 4 不被专用生图和语音模型挤出对话目录', () => {
     const google = CATALOG.find((entry) => entry.id === 'google')!
-    expect(google.models.find((m) => m.id === 'gemini-3.1-pro-preview')).toMatchObject({
+    expect(google.models.find((m) => m.id === 'gemini-4-neon')).toMatchObject({
       supportsVision: true,
       supportsTools: true,
       supportsReasoning: true,
@@ -319,9 +324,7 @@ describe('内置 Provider 目录', () => {
     const google = CATALOG.find((entry) => entry.id === 'google')
     const alibaba = CATALOG.find((entry) => entry.id === 'alibaba')
 
-    expect(google?.models.find((model) => model.id === 'gemini-3.7-flash')?.supportsVideo).toBe(
-      true
-    )
+    expect(google?.models.find((model) => model.id === 'gemini-4-neon')?.supportsVideo).toBe(true)
     expect(alibaba?.models.find((model) => model.id === 'qwen3.6-flash')?.supportsVideo).toBe(true)
     expect(
       CATALOG.find((entry) => entry.id === 'deepseek')?.models.some((model) => model.supportsVideo)
@@ -564,31 +567,29 @@ describe('火山方舟', () => {
     expect(ark?.models.some((model) => model.id.startsWith('doubao-1-5-'))).toBe(false)
   })
 
-  /**
-   * 已核对的豆包 2.0 Pro / Code 只认 minimal / low / medium / high 四档。
-   * 少了这张表用户能选到 `max` —— 换来的是一次来自厂商的 400，
-   * 看上去像模型名写错了。
-   */
-  it('已核对的 2.0 Pro / Code 档位不会被上游的通用档位覆盖', () => {
-    for (const id of ['doubao-seed-2-0-pro-260215', 'doubao-seed-2-0-code-preview-260215']) {
-      const model = ark?.models.find((m) => m.id === id)
-      expect(model?.supportsReasoning, id).toBe(true)
-      expect(model?.thinkingLevelMap?.xhigh, `${id} 少了 xhigh`).toBeNull()
-      expect(model?.thinkingLevelMap?.max, `${id} 少了 max`).toBeNull()
-    }
-  })
-
-  it('收录 2.1 Pro / Turbo 的能力与服务商额度，剔除 1.8', () => {
-    for (const id of ['doubao-seed-2-1-pro-260628', 'doubao-seed-2-1-turbo-260628']) {
+  it('收录 2.1 Pro / Turbo 的能力与服务商额度，剔除 1.8 和已下线的 2.0 Pro / Code', () => {
+    for (const [id, contextWindow] of [
+      ['doubao-seed-2-1-pro-260628', 1_024_000],
+      ['doubao-seed-2-1-turbo-260628', 256_000]
+    ] as const) {
       expect(ark?.models.find((m) => m.id === id)).toMatchObject({
         supportsVision: true,
         supportsTools: true,
         supportsReasoning: true,
-        contextWindow: 256_000,
+        contextWindow,
         maxOutputTokens: 256_000
       })
     }
-    expect(ark?.models.some((m) => m.id === 'doubao-seed-1-8-251228')).toBe(false)
+    for (const id of [
+      'doubao-seed-1-8-251228',
+      'doubao-seed-2-0-pro-260215',
+      'doubao-seed-2-0-code-preview-260215'
+    ]) {
+      expect(
+        ark?.models.some((m) => m.id === id),
+        id
+      ).toBe(false)
+    }
   })
 })
 
@@ -614,22 +615,29 @@ describe('最高思考档位（xhigh / max）', () => {
       xhigh: 'xhigh',
       max: 'max'
     })
-    expect(modelIn('chatgpt', 'gpt-5.6-sol')?.thinkingLevelMap).toMatchObject({
-      xhigh: 'xhigh',
-      max: 'max'
-    })
   })
 
   /** 不写 off: null，pi 没给档位时就发 effort: "none"，6.1 Sol 整轮 400 */
-  it('OpenAI：6.1 Sol 没有 none', () => {
+  it('OpenAI：6.1 Sol 和 6.2 没有 none', () => {
     for (const provider of ['openai', 'chatgpt']) {
-      expect(modelIn(provider, 'gpt-6.1-sol')?.thinkingLevelMap?.off, provider).toBeNull()
+      for (const id of ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.2-astra']) {
+        expect(modelIn(provider, id)?.thinkingLevelMap?.off, `${provider}/${id}`).toBeNull()
+      }
     }
   })
 
   /** 订阅那边下线的型号留在清单里，用户选了就是一次看不懂的报错 */
   it('Codex 订阅不再列出已下线的型号', () => {
-    for (const id of ['gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.3-codex-spark']) {
+    for (const id of [
+      'gpt-6-sol',
+      'gpt-5.6-sol',
+      'gpt-5.6-terra',
+      'gpt-5.6-luna',
+      'gpt-5.5',
+      'gpt-5.4',
+      'gpt-5.4-mini',
+      'gpt-5.3-codex-spark'
+    ]) {
       expect(modelIn('chatgpt', id), id).toBeUndefined()
     }
   })
@@ -638,7 +646,7 @@ describe('最高思考档位（xhigh / max）', () => {
   it('OpenAI：5.6 没有 minimal 这一档', () => {
     for (const [provider, id] of [
       ['openai', 'gpt-5.6'],
-      ['chatgpt', 'gpt-5.6-luna']
+      ['chatgpt', 'gpt-6-luna']
     ] as const) {
       expect(modelIn(provider, id)?.thinkingLevelMap?.minimal, `${id} 的 minimal`).toBeNull()
     }
