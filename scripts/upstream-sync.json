@@ -1668,21 +1668,21 @@
       "local": "a9f23f792b576b52dbeb12c6a74f84121e4592a0",
       "snapshot": "8fbb9d26f4d9a0e7c93e03b80d4216e10a5f05fd",
       "note": "服务商目录与图标原样迁入；本仓 pi 仍是 1.5.0，另在 c85ff535 给 Anthropic 的 Fable 5.2 补自适应思考覆盖（上游靠 pi 1.5.2 自带）",
-      "verification": "verify:changed 全绿（924 个测试文件）；两侧类型检查通过；未跑完整 verify；未在真机 Godot/应用里点过"
+      "verification": "完整 pnpm verify 11/11 通过（924 个测试文件）；未在真机切模型验证"
     },
     "8fbb9d26f4d9a0e7c93e03b80d4216e10a5f05fd": {
       "status": "ported",
       "local": "8a36ff7d0ba67592296d52f7aa11b54c2fd04029",
       "snapshot": "8fbb9d26f4d9a0e7c93e03b80d4216e10a5f05fd",
-      "note": "项目经理模式、聊天记录搜索、技能斜杠命令与技能显示名已迁入；PM 提示词换 Godot 环境（去掉自动曝光、崩溃重开），验收底线按 godot_check；技能名换 GDBox 技能；排除共享技能相关导入与三份 UEBox 设计稿",
-      "verification": "verify:changed 全绿（924 个测试文件）；两侧类型检查通过；未跑完整 verify；未在真机 Godot/应用里点过；/pm 和聊天搜索界面未真机点过"
+      "note": "项目经理模式、聊天记录搜索、技能斜杠命令与技能显示名已迁入；PM 提示词换 Godot 环境（去掉自动曝光、崩溃重开），验收底线按 godot_check；技能名换 GDBox 技能；排除共享技能相关导入与三份 UEBox 设计稿；格式在 style 提交里重排",
+      "verification": "完整 pnpm verify 11/11 通过（924 个测试文件）；dev 版真机：聊天搜索出结果、点击打开对应对话并定位到命中消息；/pm 出现在斜杠菜单，发出后项目经理给出 Godot 版确认单、「待你确认」卡片正常；未点「确认开工」，团队派活、阶段汇报和交付验收未真机跑"
     },
     "10210613d966b0c8daab60df554826815ebfa7ae": {
       "status": "ported",
       "local": "715c9bacfe4c649d13b8525f6c48447a342936b6",
       "snapshot": "8fbb9d26f4d9a0e7c93e03b80d4216e10a5f05fd",
       "note": "6 份通用技能换成上游中文正文并保留 Godot 适配；有意排除 ue-*、blender-ue-pipeline、game-jam（本仓没有这些技能）",
-      "verification": "verify:skills 通过；verify:changed 全绿；未跑完整 verify"
+      "verification": "完整 pnpm verify 11/11 通过（924 个测试文件）；dev 版斜杠菜单里技能显示中文名"
     }
   }
 }
