@@ -85,6 +85,7 @@
       :class="`is-${style}`"
       :style="style === 'v2' ? QUEST_VARS : undefined"
     >
+      <PmBriefSection v-if="team.pm" :contract="team.pm" :session-id="sessionId ?? ''" />
       <div class="office-wrap">
         <TeamOffice
           :team="team"
@@ -154,6 +155,7 @@ import {
 } from '@core/shared/agentTeam'
 import type { TeamReportTab } from '../composables/useTeamTab'
 import TeamChampionCard from './TeamChampionCard.vue'
+import PmBriefSection from './PmBriefSection.vue'
 import TeamDismissalList from './TeamDismissalList.vue'
 import TeamLaneBoard from './teamLanes/TeamLaneBoard.vue'
 import TeamOffice from './teamOffice/TeamOffice.vue'

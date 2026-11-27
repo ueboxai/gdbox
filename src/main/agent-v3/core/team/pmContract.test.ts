@@ -32,6 +32,7 @@ const passed = async (): Promise<{ verdict: 'pass'; stale: boolean }> => ({
 })
 
 const BRIEF_ARGS = {
+  title: '在 ShooterKit 里做竞技场射击',
   sources: ['用户原话', 'Docs/GDD.md'],
   commitments: ['60 秒一轮的竞技场波次射击', '回放上一轮的操作'],
   protected_paths: ['/Game/Characters'],
@@ -131,6 +132,57 @@ describe('确认单', () => {
     expect(schema.properties).toHaveProperty('stage')
   })
 
+  it('第 1 版没有要用户选的事：发出即生效，直接能招人派活', async () => {
+    const text = await sendBrief({ ...BRIEF_ARGS, decisions: [] })
+    expect(text).toContain('已生效')
+    const contract = await readPmContract(dir)
+    expect(contract.briefs[0]).toMatchObject({ status: 'confirmed', title: BRIEF_ARGS.title })
+    expect(pmWaitingOnClient(contract)).toBe(false)
+    const { tools, calls } = fakeTeamTools()
+    const [hire] = gatePmTeamTools(tools, dir)
+    await hire.execute('h', { to: 'a' } as never)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('改版即使没有要选的事也等用户确认，生效的仍是旧版', async () => {
+    await sendBrief({ ...BRIEF_ARGS, decisions: [] })
+    await sendBrief({ ...BRIEF_ARGS, decisions: [], changes: ['砍掉回放'], change_affects_stages: [2] })
+    const contract = await readPmContract(dir)
+    expect(contract.briefs.map((b) => b.status)).toEqual(['confirmed', 'pending'])
+  })
+
+  it('开工时带上选项、改过的验收标准和新位置，一次写进确认单', async () => {
+    await sendBrief({ ...BRIEF_ARGS, project: 'D:/Godot/ClickRush', new_project: true })
+    await respond({
+      kind: 'confirmBrief',
+      version: 1,
+      answers: { d1: '不会' },
+      commitments: ['  60 秒一轮 ', '', '回放角色不会被打死'],
+      project: 'E:/Games/ClickRush'
+    })
+    const [brief] = (await readPmContract(dir)).briefs
+    expect(brief.status).toBe('confirmed')
+    expect(brief.decisions[0].answer).toBe('不会')
+    expect(brief.commitments).toEqual(['60 秒一轮', '回放角色不会被打死'])
+    expect(brief.project).toBe('E:/Games/ClickRush')
+  })
+
+  it('开工带来的改动有一处不对，整份不动、不确认', async () => {
+    await sendBrief()
+    await expect(
+      respond({ kind: 'confirmBrief', version: 1, project: 'E:/Other' })
+    ).rejects.toThrow(/只有新建的工程/)
+    await expect(
+      respond({ kind: 'confirmBrief', version: 1, answers: { d1: '会', d9: 'x' } })
+    ).rejects.toThrow(/找不到/)
+    await expect(respond({ kind: 'confirmBrief', version: 1, commitments: [' '] })).rejects.toThrow(
+      /至少/
+    )
+    const [brief] = (await readPmContract(dir)).briefs
+    expect(brief.status).toBe('pending')
+    expect(brief.decisions[0].answer).toBeUndefined()
+  })
+
   it('作废的版本不能再确认，新版确认后旧版退役', async () => {
     await sendBrief()
     await respond({ kind: 'confirmBrief', version: 1 })
@@ -207,10 +259,10 @@ describe('pm_ask', () => {
       recommended: 0,
       affects_stages: [1, 2]
     }
-    await sendBrief({ ...BRIEF_ARGS, decisions: [] })
+    await sendBrief()
     await expect(ask.execute('a', args as never)).rejects.toThrow(/还没确认/)
 
-    await respond({ kind: 'confirmBrief', version: 1 })
+    await respond({ kind: 'confirmBrief', version: 1, answers: { d1: '会' } })
     expect(pmWaitingOnClient(await readPmContract(dir))).toBe(false)
     const result = await ask.execute('a', args as never)
     expect((result.content[0] as { text: string }).text).toContain('阶段 1、2')
@@ -223,7 +275,7 @@ describe('pm_ask', () => {
       send.execute('s', { to: '程序', message: 'x', stage: 1 } as never)
     ).rejects.toThrow(/换到 5.8/)
 
-    await respond({ kind: 'answer', version: 1, decisionId: 'd1', answer: '换到 5.8' })
+    await respond({ kind: 'answer', version: 1, decisionId: 'd2', answer: '换到 5.8' })
     await expect(
       send.execute('s', { to: '程序', message: 'x', stage: 1 } as never)
     ).resolves.toBeDefined()

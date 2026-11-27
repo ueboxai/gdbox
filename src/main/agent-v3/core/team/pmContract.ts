@@ -9,6 +9,7 @@
  *   不能只活在对话里。
  * - **工具**：`pm_brief` 出确认单、`pm_report` 交阶段成果。两个都不阻塞：发出去就回来，
  *   甲方在界面上点了之后，那句话按普通消息送进项目经理的对话（插话或新的一轮）。
+ *   第 1 版确认单没有要甲方选的事时，发出即生效，不拦甲方（2026-11-27）。
  *   不复用 `ask_user`：它一直阻塞，一次运行最多问 3 轮，而阶段成果要的是「交了接着干」。
  * - **闸门**：包一层 `team_hire` / `team_send`。确认单没确认不许招人派活；`team_send` 多一个
  *   `stage` 参数，那个阶段被待决定事项、未确认的改版或前面的签字点卡着就拒。
@@ -114,6 +115,7 @@ export function applyPmResponse(
   }
   if (response.kind === 'confirmBrief') {
     if (brief.status === 'confirmed') return
+    applyClientEdits(brief, response, now)
     // 新版确认后，旧的那份确认单退役：生效的只有一份
     for (const other of contract.briefs) {
       if (other !== brief && other.status === 'confirmed') other.status = 'superseded'
@@ -130,6 +132,36 @@ export function applyPmResponse(
   decision.answeredAt = now
 }
 
+/**
+ * 甲方点「开工」时一起带来的：选的答案、改过的验收标准、换过的工程位置。
+ * 先全部校验再写，校验不过整份不动。
+ */
+function applyClientEdits(
+  brief: PmBrief,
+  response: Extract<PmResponse, { kind: 'confirmBrief' }>,
+  now: number
+): void {
+  const answers = Object.entries(response.answers ?? {}).map(([id, text]) => {
+    const decision = brief.decisions.find((d) => d.id === id)
+    if (!decision) throw new Error('找不到这个待决定事项')
+    const answer = text.trim()
+    if (!answer) throw new Error('回答不能为空')
+    return { decision, answer }
+  })
+  const commitments = response.commitments?.map((line) => line.trim()).filter(Boolean)
+  if (commitments && commitments.length === 0) throw new Error('验收标准至少要留一条')
+  const project = response.project?.trim()
+  if (project !== undefined && (!brief.newProject || !project)) {
+    throw new Error('只有新建的工程能改位置')
+  }
+  for (const { decision, answer } of answers) {
+    decision.answer = answer
+    decision.answeredAt = now
+  }
+  if (commitments) brief.commitments = commitments
+  if (project) brief.project = project
+}
+
 // ── 给项目经理和验收员看的文字 ──────────────────────────────────────────
 
 export function renderBrief(brief: PmBrief): string {
@@ -137,15 +169,16 @@ export function renderBrief(brief: PmBrief): string {
     items.length ? [`${title}：`, ...items.map((item) => `  - ${item}`)] : []
   return [
     `确认单第 ${brief.version} 版（${brief.status === 'confirmed' ? '已确认' : brief.status === 'pending' ? '待确认' : '已作废'}）`,
-    ...(brief.project ? [`工程：${brief.project}`] : []),
-    ...list('要做', brief.commitments),
+    ...(brief.title ? [brief.title] : []),
+    ...(brief.project ? [`${brief.newProject ? '新建工程' : '工程'}：${brief.project}`] : []),
+    ...list('验收标准', brief.commitments),
     ...list('不做', brief.outOfScope),
     ...list('不碰', brief.protectedPaths),
     '阶段：',
     ...brief.stages.map(
       (s) => `  ${s.index}. ${s.title} —— ${s.deliverable}${s.signoff ? '（签字点）' : ''}`
     ),
-    ...list('我的理解', brief.assumptions),
+    ...list('我的理解', brief.assumptions ?? []),
     ...brief.decisions.map(
       (d) =>
         `待决定 ${d.id}：${d.question}（影响阶段 ${d.affectsStages.join('、') || '无'}）` +
@@ -214,9 +247,23 @@ const decisionInput = z.object({
 })
 
 const briefInput = z.object({
-  project: z.string().optional().describe('在哪个工程里做'),
+  title: z
+    .string()
+    .min(1)
+    .describe('一句话说做什么，卡片标题。例：「新建 Godot 4 工程 ClickRush」「在 ShooterKit 里做竞技场射击」'),
+  project: z
+    .string()
+    .optional()
+    .describe('工程的绝对路径。新建工程写打算建在哪（完整路径，含工程文件夹名）'),
+  new_project: z.boolean().optional().default(false).describe('要新建工程时给 true'),
   sources: z.array(z.string()).describe('整理自哪里：用户原话、用户给的文档路径'),
-  commitments: z.array(z.string().min(1)).min(1).describe('要做：用户写清了的照抄，验收时逐条核对'),
+  commitments: z
+    .array(z.string().min(1))
+    .min(1)
+    .describe(
+      '验收标准：每条写成当场能判定过没过的一句（「倒计时到 0：按钮不能再点，显示总分」），' +
+        '用用户能看懂的话，不写工具名和内部术语。用户写清了的照抄；你替用户定的默认做法写进对应那条。验收时逐条核对'
+    ),
   out_of_scope: z.array(z.string()).optional().default([]),
   protected_paths: z
     .array(z.string())
@@ -227,16 +274,14 @@ const briefInput = z.object({
     .array(stageInput)
     .min(1)
     .describe('阶段：用户分好的照用户的；没分就按成品拆，最后一个阶段是交付'),
-  assumptions: z
-    .array(z.string())
-    .optional()
-    .default([])
-    .describe('我的理解：只列与文档不一致或文档没写到的地方，以及你打算怎么做'),
   decisions: z
     .array(decisionInput)
     .optional()
     .default([])
-    .describe('需要用户决定的事：属于用户的口味、或现在定便宜以后改贵。小事自己定'),
+    .describe(
+      '需要用户选的事：属于用户的口味、或现在定便宜以后改贵。凡是有两种做法要用户挑的都放这里，不要写成别处的问句。' +
+        '小事自己定，写进验收标准。没有要选的就留空：确认单发出即生效'
+    ),
   changes: z
     .array(z.string())
     .optional()
@@ -258,17 +303,25 @@ export function createPmBriefTool(deps: PmToolDeps): UnrealAgentTool<PmBrief> {
     concurrency: 'sequential',
     description:
       '把需求确认单发给用户（甲方）。第一次调用出第 1 版；用户改需求、或你发现要改承诺时再调一次，出新版本，旧版作废。' +
-      '发出就返回，不等回答。用户在界面上确认、回答待决定事项后，你会收到一条消息。' +
-      '确认单从用户的原文和引用的文档整理：用户写清了的照抄，不重新提议；只把歧义和与工程现状冲突的地方列进「我的理解」或「待决定」。',
+      '有 decisions 时等用户在界面上选完、点开工，你会收到一条消息；没有 decisions 时发出即生效，直接开工。' +
+      '确认单从用户的原文和引用的文档整理：用户写清了的照抄，不重新提议；歧义和与工程现状冲突、要用户挑的放进 decisions。' +
+      '用户在界面上看得到整张单，回复里不要复述。',
     input: briefInput,
     execute: async (args) => {
       const brief = await updatePmContract(deps.stateDir, (contract) => {
         const version = (contract.briefs.at(-1)?.version ?? 0) + 1
+        // 第 1 版没有要甲方选的事：甲方没有可确认的东西，拦一下只是多点一次，发出即生效。
+        // 改版一律等甲方：改承诺可能是项目经理自己起的头，不能让它自己批
+        const waitForClient = args.decisions.length > 0 || contract.briefs.length > 0
+        const createdAt = now()
         const next: PmBrief = {
           version,
-          createdAt: now(),
-          status: 'pending',
+          createdAt,
+          status: waitForClient ? 'pending' : 'confirmed',
+          ...(waitForClient ? {} : { confirmedAt: createdAt }),
+          title: args.title,
           ...(args.project ? { project: args.project } : {}),
+          ...(args.new_project ? { newProject: true } : {}),
           sources: args.sources,
           commitments: args.commitments,
           outOfScope: args.out_of_scope,
@@ -279,7 +332,6 @@ export function createPmBriefTool(deps: PmToolDeps): UnrealAgentTool<PmBrief> {
             deliverable: s.deliverable,
             signoff: s.signoff
           })),
-          assumptions: args.assumptions,
           decisions: args.decisions.map((d, i) => ({
             id: `d${i + 1}`,
             question: d.question,
@@ -298,13 +350,24 @@ export function createPmBriefTool(deps: PmToolDeps): UnrealAgentTool<PmBrief> {
         return next
       })
       deps.onChange?.()
+      if (brief.status === 'confirmed') {
+        return {
+          text:
+            `确认单第 ${brief.version} 版已生效：没有要用户选的事，不等确认，直接开工。` +
+            '回复里用一句话告诉用户工程在哪、你替他定了哪些默认做法，不要复述整张单。',
+          details: brief
+        }
+      }
       const wait =
         brief.version === 1
           ? '用户确认前，招人和派活都会被拒。结束这一轮，等用户确认。'
           : brief.changeAffectsStages.length > 0
             ? `新版确认前，阶段 ${brief.changeAffectsStages.join('、')} 的活派不出去；其余阶段照常推进。`
             : '新版确认前，按上一版继续推进。'
-      return { text: `确认单第 ${brief.version} 版已发给用户。${wait}`, details: brief }
+      return {
+        text: `确认单第 ${brief.version} 版已发给用户，界面上看得到整张单，回复里不要复述。${wait}`,
+        details: brief
+      }
     }
   })
 }

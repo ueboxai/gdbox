@@ -55,6 +55,31 @@ describe('buildBoardModel：这一轮到哪了', () => {
     expect(build(team()).phase).toBe('idle')
   })
 
+  it('项目经理模式没在跑、确认单等甲方确认：显示等你确认，不显示待命；在跑时照旧', () => {
+    const pm = team({
+      pm: {
+        briefs: [
+          {
+            version: 1,
+            createdAt: 1,
+            status: 'pending',
+            sources: [],
+            commitments: ['按钮在画面正中'],
+            outOfScope: [],
+            protectedPaths: [],
+            stages: [{ index: 1, title: '交付', deliverable: '能玩', signoff: false }],
+            decisions: [],
+            changes: [],
+            changeAffectsStages: []
+          }
+        ],
+        reports: []
+      }
+    })
+    expect(build(pm).phase).toBe('client')
+    expect(build({ ...pm, live: live(['producer']) }, true).phase).toBe('planning')
+  })
+
   it('最近一件停下了算要人看；停下之后又派了一件并交回来，就不算', () => {
     const stopped = team({
       jobs: [job({ id: 'j1', member: 'A', endedAt: min(5), outcome: 'stopped', reason: '断开' })]

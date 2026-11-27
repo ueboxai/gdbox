@@ -19,6 +19,7 @@ import {
   type TeamVerdict
 } from '@core/shared/agentTeam'
 
+import { waitingOnClient } from '@core/shared/pmContract'
 import { parseTeamMail } from './teamBoardText'
 import { memberStatus, summarizeReport, type MemberStatus } from './teamBoardView'
 import { hairStyle } from './teamOffice/officeInput'
@@ -293,10 +294,11 @@ function settledStatus(status: MemberStatus, mine: readonly JobView[]): MemberSt
  * - planning：在跑，但还没有活派出去（制作人在想、在招人）
  * - working：有活在干
  * - alert：有活停下了，或任务板上有这一轮的受阻项
+ * - client：项目经理模式，没在跑，在等甲方确认或回答（不然会显示成「待命」，像是没事可做）
  * - done：这一轮跑完了
  * - idle：没在跑，这一轮也没派过活
  */
-export type BoardPhase = 'planning' | 'working' | 'alert' | 'done' | 'idle'
+export type BoardPhase = 'planning' | 'working' | 'alert' | 'client' | 'done' | 'idle'
 
 export interface BoardModel {
   phase: BoardPhase
@@ -431,9 +433,11 @@ export function buildBoardModel(
         ? round.some((job) => job.state === 'writing')
           ? 'working'
           : 'planning'
-        : round.length > 0
-          ? 'done'
-          : 'idle'
+        : team.pm && waitingOnClient(team.pm).length > 0
+          ? 'client'
+          : round.length > 0
+            ? 'done'
+            : 'idle'
 
   const verdict =
     team.verdict && !running && (team.verdictAt ?? 0) >= roundStart

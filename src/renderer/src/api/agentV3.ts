@@ -513,6 +513,16 @@ export const agentV3API = {
     return window.api.agentV3.pmRespond({ sessionId, response })
   },
 
+  /** 确认单上「改位置」：选新工程放在哪个文件夹下。取消给 null */
+  async pmPickProjectParent(title: string): Promise<string | null> {
+    const result = await window.api.dialog.showOpenDialog({
+      title,
+      properties: ['openDirectory', 'createDirectory']
+    })
+    const dir = result?.filePaths?.[0]
+    return result?.canceled || !dir ? null : dir
+  },
+
   teamJobReopen(sessionId: string, jobId: string): Promise<{ success: boolean; error?: string }> {
     return window.api.agentV3.teamJobReopen({ sessionId, jobId })
   },

@@ -39,19 +39,26 @@ export interface PmBrief {
   createdAt: number
   status: PmBriefStatus
   confirmedAt?: number
-  /** 在哪个工程里做 */
+  /** 卡片标题：一句话说做什么（「新建 Godot 4 工程 ClickRush」）。旧数据没有 */
+  title?: string
+  /** 工程的绝对路径；新建的写打算建在哪。旧数据里可能是一句描述 */
   project?: string
+  /** 新建工程：甲方可以在卡片上改位置 */
+  newProject?: boolean
   /** 这份确认单从哪儿整理来的：用户原话、用户给的文档路径 */
   sources: string[]
-  /** 要做：验收时逐条核对 */
+  /** 验收标准：每条都能当场判定过没过，验收员逐条核对。甲方确认时可以改 */
   commitments: string[]
   /** 不做 */
   outOfScope: string[]
   /** 不碰：受保护的资产路径或系统，随派活单发给每个队员 */
   protectedPaths: string[]
   stages: PmStage[]
-  /** 我的理解：和文档不一致、或文档没写到的地方，项目经理按什么做 */
-  assumptions: string[]
+  /**
+   * 旧版的「我的理解」。2026-11-27 起不再出：默认做法写进对应那条验收标准，
+   * 要甲方选的进 `decisions`。只为读旧的 pm.json 留着
+   */
+  assumptions?: string[]
   decisions: PmDecision[]
   /** 第 2 版起：相对上一版改了什么 */
   changes: string[]
@@ -84,7 +91,16 @@ export interface PmReport {
 
 /** 甲方在卡片上点的按钮（`agent-v3:pm-respond`） */
 export type PmResponse =
-  | { kind: 'confirmBrief'; version: number }
+  | {
+      kind: 'confirmBrief'
+      version: number
+      /** 卡片上选的答案，按决定的 id。和确认一起记，一次点击一次写入 */
+      answers?: Record<string, string>
+      /** 甲方改过的验收标准：整份替换 */
+      commitments?: string[]
+      /** 甲方改过的工程位置（只有新建工程能改） */
+      project?: string
+    }
   | { kind: 'answer'; version: number; decisionId: string; answer: string }
   | {
       kind: 'report'

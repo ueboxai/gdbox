@@ -208,6 +208,7 @@
           :session-id="browserSessionId"
           @send="sendPmMessage"
           @draft="(text) => composerRef?.restoreText(text)"
+          @open-brief="openPmBrief"
         />
         <TeamBoardPanel
           v-if="teamBoard.team.value"
@@ -382,6 +383,7 @@ import { provideOpenInBrowser } from './composables/useOpenInBrowser'
 import { useChatSessionsStore, type BoundNotebook } from '../../store/modules/chatSessions'
 import TeamBoardPanel from './components/TeamBoardPanel.vue'
 import PmClientDesk from './components/PmClientDesk.vue'
+import { pmBriefFocus } from './components/pmBriefDraft'
 import TeamReportPane from './components/TeamReportPane.vue'
 import { useTeamBoard } from './composables/useTeamBoard'
 import { useTeamTab } from './composables/useTeamTab'
@@ -1962,6 +1964,12 @@ async function handleComposerSteer(payload: {
  * 不再等甲方，会推项目经理「还没过验收」，而它还不知道甲方确认了（2026-11-22 真机）。
  * 插不进去（这一轮刚好收尾）再按普通消息发。
  */
+/** 确认单卡片上点「验收标准 N 条」：打开团队任务页签，滚到整张确认单 */
+function openPmBrief(): void {
+  teamTab.show()
+  pmBriefFocus.value++
+}
+
 function sendPmMessage(text: string): void {
   if (!isGenerating.value) {
     composerRef.value?.submitText(text)
