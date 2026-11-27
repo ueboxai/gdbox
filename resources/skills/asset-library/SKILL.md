@@ -3,211 +3,198 @@ name: asset-library
 description: Search and curate the box's own asset library — find assets the user has collected, read and write their notes and tags, move assets between library folders, create rename and delete those folders, and delete or restore library entries such as duplicate registrations. Use when the user asks what is in their library, wants to find a model or texture they own, wants assets organised, or says things like "帮我把重复的清理了"、"把这几个素材归到一个文件夹"、"删错了恢复一下". Do not use for files already inside a Godot project or loose files on disk, and not for generating new art or audio.
 ---
 
-# The box's asset library
+# 盒子的资产库
 
-Verified against a live library. This is the user's **curated collection** — assets they gathered,
-tagged and annotated. It is a different thing from the two other places assets live:
+已在真实资产库上验证。这是用户的**精选收藏**：他们自己收集、打标签、写备注的资产。
+它和另外两个存放资产的地方不是一回事：
 
-| Where | Tool |
+| 位置 | 工具 |
 |---|---|
-| The box's library (tagged, annotated) | `search_assets` — this skill |
-| Inside the Godot project (`res://...`) | `find_local_files` / `grep_local_files` on the project folder |
-| Loose files on disk | `find_local_files` |
+| 盒子的资产库（有标签、有备注） | `search_assets` —— 本技能 |
+| Godot 工程内部（`res://...`） | 在工程文件夹上用 `find_local_files` / `grep_local_files` |
+| 磁盘上的散文件 | `find_local_files` |
 
-Picking the wrong one is the most common failure here. "我素材库里有没有…" is this library.
-"这个工程里有没有…" is the project.
+用错工具是这里最常见的失败。"我素材库里有没有…"指的是资产库。
+"这个工程里有没有…"指的是工程。
 
-## Asset names are English
+## 资产名是英文
 
-Asset files are named `chair_wood.glb`, `wood_floor.png`, `hero_idle.png`, and the user asks in
-Chinese. Searching 椅子 finds nothing that `chair` would have found.
+资产文件的命名是 `chair_wood.glb`、`wood_floor.png`、`hero_idle.png`，而用户用中文提问。
+搜"椅子"找不到用 `chair` 能找到的东西。
 
-You do not have to translate up front and you should not guess. When a Chinese keyword returns
-zero, `search_assets` re-runs the search without the keyword and hands back `library_sample` —
-real assets from the library, with `dropped_query` naming what it removed. Pick the English word
-off that sample; it beats guessing, and a miss tells you almost nothing on its own.
+不用事先翻译，也不要瞎猜。中文关键词返回 0 条时，`search_assets` 会去掉关键词重新搜索，
+返回 `library_sample`——资产库里的真实资产，`dropped_query` 说明去掉了什么。
+从这份样本里挑英文词，比猜靠谱；单看一次没命中，几乎得不到什么信息。
 
-Tags are the exception. Chinese tags the user (or you) applied **are** searchable in Chinese, so
-after tagging, `家具` finds the chair that `椅子` could not.
+标签是例外。用户（或你）打的中文标签**可以**直接用中文搜，
+所以打完标签后，搜 `家具` 能找到 `椅子` 找不到的那把椅子。
 
-## Browsing
+## 浏览
 
-Call `search_assets` with no arguments to list the whole library. That is the right first move for
-"我素材库里有什么" and for getting your bearings before organising anything.
+不带参数调用 `search_assets` 会列出整个资产库。对"我素材库里有什么"，
+以及整理之前先摸清情况，这是正确的第一步。
 
-## Filtering
+## 过滤
 
-Filter at the source instead of paging the whole library and sorting it out yourself:
+在源头过滤，不要把整个库翻页拉下来再自己筛：
 
-| Ask | Argument |
+| 需求 | 参数 |
 |---|---|
-| "Trees 文件夹里有什么" | `folder: "Trees"` — name, `/full/path`, or `folderKey`; subfolders included unless `includeSubfolders: false` |
-| "带'角色'标签的" | `tags: ["角色"]`, plus `tagsMatch: "all"` when every tag must be present |
+| "Trees 文件夹里有什么" | `folder: "Trees"` —— 名称、`/full/path` 或 `folderKey`；默认包含子文件夹，除非 `includeSubfolders: false` |
+| "带'角色'标签的" | `tags: ["角色"]`，必须每个标签都有时再加 `tagsMatch: "all"` |
 | "除了废弃的" | `excludeTags: ["废弃"]` |
 | "我收藏的" | `favorite: true` |
 | "最近改过的" | `changedAfter: "2026-08-01"` / `changedBefore` |
-| "回收站里有什么" | `deleted: true` (paging only — no other filter works with it) |
+| "回收站里有什么" | `deleted: true`（只能翻页，不能搭配其他过滤条件） |
 
-Two failure modes worth knowing:
+两种值得注意的失败情形：
 
-- A **folder name that matches more than one folder is an error**, not a guess. The error lists the
-  candidates with their full paths; ask the user which one rather than picking.
-- A **tag name that does not exist is an error** too. Without that, an empty filter would come back
-  as the entire library and you would report all of it as "assets with that tag".
+- **文件夹名匹配到多个文件夹会报错**，不会替你猜。错误里列出候选及其完整路径；
+  问用户是哪一个，不要自己选。
+- **不存在的标签名同样会报错**。否则空过滤条件会返回整个库，
+  你就会把全部资产当成"带这个标签的资产"汇报出去。
 
-`changedAfter` / `changedBefore` read the **last-modified** time, which annotating an asset also
-refreshes. It is not an "imported on" date — do not present it as one.
+`changedAfter` / `changedBefore` 读的是**最后修改**时间，给资产加备注也会刷新它。
+它不是"导入日期"，不要当成导入日期来讲。
 
-## Picking assets to bring into a Godot project
+## 挑选要放进 Godot 工程的资产
 
-Bringing a library asset into a Godot project means **copying its file into the project folder**;
-Godot imports whatever lands there. There is no import tool to call.
+把库里的资产放进 Godot 工程，就是**把它的文件复制到工程文件夹里**；
+落进去的文件 Godot 会自己导入。没有专门的导入工具可调。
 
 ```
-search_assets(query: "chair", fileFormat: "模型")   → real_path of each hit
+search_assets(query: "chair", fileFormat: "模型")   → 每条结果的 real_path
 run_shell_command: cp "<real_path>" "D:/Games/MyGame/models/"
 ```
 
-Check three things while you are still choosing, not after half the batch is copied:
+挑选时就查清下面三件事，别等一批复制到一半才发现：
 
-- **Is it usable in Godot at all?** Godot takes `png` / `jpg` / `webp` / `svg`, `wav` / `ogg` /
-  `mp3`, `glb` / `gltf` (preferred for 3D), `obj`, and `fbx`. Libraries collected for other engines
-  also hold `.uasset` and similar engine-private files — those cannot be used, so filter them out
-  with `fileFormat` instead of offering them.
-- **Godot version, for Godot resources.** A `.tscn` / `.tres` saved by a newer Godot may not open
-  in an older one. Results carry `engineVersion` when the library recorded it, and
-  `search_assets` takes it as a filter (`engineVersion: ["4.3", "4.4"]`). Plain media files have no
-  version limit.
-- **Which vault they live in.** Search reads across vaults; `real_path` is readable either way, but
-  writes to the library (tags, notes, moves) only work in the **active** vault. If you need to
-  write and the asset lives elsewhere, `switch_vault` asks the user to confirm the switch.
+- **Godot 能不能用。** Godot 接受 `png` / `jpg` / `webp` / `svg`、`wav` / `ogg` /
+  `mp3`、`glb` / `gltf`（3D 首选）、`obj` 和 `fbx`。为其他引擎收集的资产库里还会有
+  `.uasset` 之类引擎私有的文件——这些用不了，用 `fileFormat` 过滤掉，不要拿给用户选。
+- **Godot 资源的版本。** 新版 Godot 保存的 `.tscn` / `.tres` 在旧版里可能打不开。
+  资产库记录了引擎版本时，每条结果都带 `engineVersion`，`search_assets` 也能按它过滤
+  （`engineVersion: ["4.3", "4.4"]`）。普通媒体文件没有版本限制。
+- **资产在哪个资产库。** 搜索会读取多个资产库；不管在哪个库，`real_path` 都能读，
+  但对资产库的写操作（标签、备注、移动）只能在**当前活跃**的库里做。
+  需要写、而资产在别的库时，`switch_vault` 会请用户确认切换。
 
-A Godot resource copied from the library may come with a `.import` or `.uid` sidecar next to it —
-copy those along. After copying, check that the file shows up where you put it and, if a scene uses
-it, run `godot_check` once.
+从库里复制的 Godot 资源旁边可能带着 `.import` 或 `.uid` 附属文件——一起复制过去。
+复制完确认文件出现在了目标位置；如果有场景用到它，跑一次 `godot_check`。
 
-## Filtering by kind
+## 按类型过滤
 
-- `assetType` takes Godot resource type names: `PackedScene`, `Texture2D`, `GDScript`, `Shader`,
-  `AudioStreamWAV`, `Model3D`.
-- `fileFormat` takes extensions (`glb`, `png`, `wav`) or Chinese aliases (`模型`, `贴图`, `材质`).
+- `assetType` 接受 Godot 资源类型名：`PackedScene`、`Texture2D`、`GDScript`、`Shader`、
+  `AudioStreamWAV`、`Model3D`。
+- `fileFormat` 接受扩展名（`glb`、`png`、`wav`）或中文别名（`模型`、`贴图`、`材质`）。
 
-An alias matches on **either** the file extension or the asset type, because the same kind of
-thing can be stored as a raw file or as a saved Godot resource.
+别名匹配的是文件扩展名**或**资产类型任一个，
+因为同一种东西可能以原始文件形式存放，也可能以保存好的 Godot 资源形式存放。
 
-**Check `relaxed` in the result.** When nothing matches the type you asked for, the search widens
-and returns other assets instead. `relaxed: true` means *what came back is not the type you asked
-for* — say that to the user rather than presenting the list as matches.
+**检查结果里的 `relaxed`。** 没有任何资产符合所要求的类型时，搜索会放宽条件，改为返回其他资产。
+`relaxed: true` 表示*返回的不是你要的类型*——要如实告诉用户，不要把列表当作匹配结果呈现。
 
-## Notes and tags round-trip
+## 备注和标签的读写
 
-Search results carry `note` and `tags` when the asset has them. Read them before writing:
+搜索结果在资产有备注和标签时会带上 `note` 和 `tags`。写之前先读：
 
-`annotate_asset` writes both. Its two halves behave differently:
+`annotate_asset` 两者都能写，但两部分行为不同：
 
-- `note` **overwrites**. If the asset already has a note, you are about to destroy what the user
-  wrote unless you incorporate it.
-- `tagNames` adds; re-adding an existing tag is pointless noise. Unknown tag names are created.
+- `note` 是**覆盖**。资产已有备注时，除非你把原内容并进去，否则会毁掉用户写的东西。
+- `tagNames` 是追加；重复添加已有标签没有意义，只是噪音。不存在的标签名会被创建。
 
-One call can do both — pass `note` and `tagNames` together rather than making two round-trips.
+一次调用可以同时做两件事——把 `note` 和 `tagNames` 一起传，不要分两次调用。
 
-It also writes a batch: `assetKeys` for a list, or `folder` for a whole library folder
-(subfolders included unless `includeSubfolders: false`). Tagging a 300-asset pack is one call, not
-300 — and one approval instead of 300. Above 200 assets, `folder_selection.hasMore` comes back
-with `nextFolderOffset`; pass it as `folderOffset` to continue. Remember `note` overwrites *every*
-asset in the batch.
+它也支持批量写：`assetKeys` 传一个列表，或用 `folder` 指定整个资产库文件夹
+（默认包含子文件夹，除非 `includeSubfolders: false`）。给 300 个资产的素材包打标签是一次调用，
+不是 300 次——也只需一次审批，而不是 300 次。超过 200 个资产时，会返回 `folder_selection.hasMore`
+和 `nextFolderOffset`；把它作为 `folderOffset` 传入即可继续。记住 `note` 会覆盖批量中的*每一个*资产。
 
-`hasNoTags: true` finds everything unlabelled — the natural starting point for "帮我把素材库整理
-一下". Propose a tag scheme from what you find and get agreement before applying it in bulk; a
-library retagged to someone else's scheme is worse than an untagged one.
+`hasNoTags: true` 能找出所有没有标签的资产——"帮我把素材库整理
+一下"的自然起点。根据发现的情况提出一套标签方案，征得同意后再批量应用；
+按别人的方案重打标签的资产库，比没打标签的更糟。
 
-**Read `list_tags` before you write tags.** Unknown tag names are created silently and land
-outside the user's tag groups, so guessing produces 树 / 树木 / Tree as three separate tags and
-quietly shreds their scheme. `list_tags` shows what exists, which group each tag belongs to, and
-how many assets carry it — high counts are the real categories, ones and twos are usually strays
-worth merging. It is also where the exact spelling for `search_assets`'s `tags` filter comes from.
+**写标签前先读 `list_tags`。** 不存在的标签名会被静默创建，并且落在用户的标签分组之外，
+所以靠猜会得到 树 / 树木 / Tree 三个独立标签，悄悄毁掉他们的体系。
+`list_tags` 显示现有标签、每个标签所属分组，以及带有该标签的资产数——
+数量高的是真正的分类，只有一两个的通常是该合并的游离标签。
+`search_assets` 的 `tags` 过滤要用的准确写法，也出自这里。
 
-**Tags are editable, so the mess is fixable.** `manage_tags` renames one (`newName`, associations
-survive — every asset keeps the tag), recolours it, or marks it a favourite. `delete_tags` takes
-them out: with `mergeInto` it moves the assets onto the target tag first, which is how 树 / 树木 /
-Tree become one tag without any asset losing a label; without it the tag is simply gone and the
-assets are one label poorer.
+**标签是可编辑的，所以乱了可以修。** `manage_tags` 可以重命名（`newName`，关联保留——
+每个资产都保留该标签）、改颜色，或标为收藏。`delete_tags` 用来删除：
+带 `mergeInto` 时，会先把资产转到目标标签上，这就是把 树 / 树木 /
+Tree 合并成一个标签而不让任何资产丢标签的办法；不带时标签直接消失，
+相关资产就少了一个标签。
 
-There is **no recycle bin for tags** — a deleted tag does not come back. Read out the list and
-each tag's asset count from `list_tags` and get agreement before deleting or merging.
+标签**没有回收站**——删掉的标签找不回来。删除或合并之前，
+把 `list_tags` 里的列表和每个标签的资产数读给用户，征得同意。
 
-`assetKey` is how every write identifies its target, and it only comes from a search result. There
-is no way to guess it.
+`assetKey` 是每次写操作定位目标的方式，只能从搜索结果里取得。
+没有办法猜出来。
 
-## Organising: folders and moving
+## 整理：文件夹与移动
 
-`create_folders` makes the folder, `move_assets` puts things in it. Neither touches the disk —
-library folders are a classification, not directories, and the files stay where they are.
+`create_folders` 创建文件夹，`move_assets` 把东西放进去。两者都不动磁盘——
+资产库文件夹只是分类，不是目录，文件留在原处。
 
-`move_assets` takes a `targetFolder` (name, full path, or `folderKey`) plus either `assetKeys` or
-`sourceFolder`. Assets already in the target come back as `already_there`, which is not a failure.
-A tidy-up is usually one `search_assets` per group, then one `move_assets` per group — not one
-call per asset.
+`move_assets` 接受 `targetFolder`（名称、完整路径或 `folderKey`），
+再加 `assetKeys` 或 `sourceFolder` 之一。已在目标里的资产返回 `already_there`，这不算失败。
+一次整理通常是每组一次 `search_assets`，再每组一次 `move_assets`——不是每个资产一次调用。
 
-`sourceFolder` empties one folder into another without you listing its contents first. It moves
-**only that folder's own assets**; `includeSubfolders: true` sweeps the whole subtree, which
-flattens it into the target — say that out loud before doing it. Above 200 assets it moves the
-first batch and sets `source_folder.hasMore`; call again with the *same* arguments to continue
-(what moved is no longer in the source, so there is no offset to pass).
+`sourceFolder` 能把一个文件夹清空到另一个里，不用你先列出其内容。它**只移动该文件夹自己的资产**；
+`includeSubfolders: true` 会扫走整棵子树，把它压平到目标里——动手前要明说。
+超过 200 个资产时，它先移动第一批并设置 `source_folder.hasMore`；用*相同*参数再调一次即可继续
+（已移动的不再在源里，所以没有 offset 可传）。
 
-Say what you are about to reorganise before you do it. "把素材库整理一下" is not agreement to a
-particular scheme; a library rearranged into someone else's scheme is worse than a messy one.
+动手整理之前，先说明你要怎么整理。"把素材库整理一下"不等于同意某个具体方案；
+按别人的方案重排的资产库，比乱的更糟。
 
-## Deleting
+## 删除
 
-`delete_assets` takes `assetKeys` and moves those entries to the library's recycle bin. It is a
-soft delete: the user can restore them in the UI, and **nothing on disk is touched**. Every call
-asks the user for approval, so batch the keys instead of calling it once per asset.
+`delete_assets` 接受 `assetKeys`，把这些条目移入资产库的回收站。这是软删除：
+用户可以在界面里恢复，**磁盘上的东西一律不动**。每次调用都会请用户审批，
+所以要把 key 批量合并，不要每个资产调一次。
 
-Read the result rather than assuming it worked. Each key comes back with its own `status`:
-`deleted`, `not_found`, `denied`, `failed`, or `unconfirmed` — the last one means the delete ran
-but the record was still there on read-back, which is not a success and must be said out loud.
+要读结果，不要默认成功了。每个 key 都带各自的 `status`：
+`deleted`、`not_found`、`denied`、`failed` 或 `unconfirmed`——最后一个表示删除执行了，
+但回读时记录仍在，这不算成功，必须明说。
 
-Names repeat in a library. Before deleting more than one thing, list what you are about to remove
-(name, path, `assetKey`) and get agreement — `assetKey` is the only thing that distinguishes two
-assets called `tree.glb`.
+资产库里名字会重复。删除多个条目之前，列出要删的内容
+（名称、路径、`assetKey`）并征得同意——区分两个都叫 `tree.glb` 的资产，
+只能靠 `assetKey`。
 
-### Undoing a delete
+### 撤销删除
 
-`restore_assets` takes the same `assetKeys` back out of the recycle bin. `delete_assets` returns
-every key it removed, so when a delete turns out to be wrong — a name collision, the user changes
-their mind — restore it yourself instead of telling them to go dig through the UI.
+`restore_assets` 用同样的 `assetKeys` 把资产从回收站取回。`delete_assets` 会返回
+它删掉的每个 key，所以发现删错了——名字撞了、用户改主意了——自己恢复，
+不要让用户去界面里翻。
 
-`search_assets` with `deleted: true` lists what is in the recycle bin when you no longer have the
-keys.
+不再持有 key 时，用 `search_assets` 加 `deleted: true` 列出回收站里有什么。
 
-### Duplicate registrations
+### 重复登记
 
-The same folder imported twice leaves two rows for one file: same path, same size, two
-`assetKey`s. Spot them by listing the library (`search_assets` with no keyword, paging with
-`nextOffset`) and grouping on `path` + `size`. Keep one key per group and delete the rest.
+同一个文件夹导入两次，一个文件会留下两行：路径相同、大小相同、`assetKey` 不同。
+列出整个库（不带关键词的 `search_assets`，用 `nextOffset` 翻页），按 `path` + `size` 分组，
+就能发现它们。每组保留一个 key，其余删除。
 
-Duplicates share the file they point at, so `delete_assets` may return `shared_file_warnings`.
-That means the surviving row uses the same file as the one you just removed: leaving the deleted
-entries in the recycle bin is fine, but **emptying the recycle bin would delete that file** and
-leave the survivor pointing at nothing. Pass that on to the user.
+重复项共用它们指向的文件，所以 `delete_assets` 可能返回 `shared_file_warnings`。
+意思是留下的那行和你刚删掉的那行用的是同一个文件：删掉的条目留在回收站里没问题，
+但**清空回收站会删掉那个文件**，让留下的那行指向空。把这点告诉用户。
 
-## Folders
+## 文件夹
 
-`create_folders` makes folders **inside the library** — database records, not directories on disk.
-`parentFolderKey: "ALL"` puts them at the root, and children nest in one call. Nothing moves on
-the user's filesystem; use `move_assets` to put assets into them.
+`create_folders` 在**资产库内部**创建文件夹——是数据库记录，不是磁盘上的目录。
+`parentFolderKey: "ALL"` 放在根下，子级可以一次调用嵌套创建。
+用户的文件系统上什么都不会动；用 `move_assets` 把资产放进去。
 
-`rename_folder` fixes a name, `delete_folders` removes one. Deleting a folder is not just the
-folder: **its subfolders and every asset inside go to the recycle bin with it**. The result says
-how many assets that was — tell the user that number, not just "folder deleted".
+`rename_folder` 改名，`delete_folders` 删除。删除文件夹不只是删文件夹本身：
+**它的子文件夹和里面所有资产都会一起进回收站**。结果会说明涉及多少个资产——
+把这个数字告诉用户，不要只说"文件夹已删除"。
 
-`restore_folders` is the undo for it, and it restores the whole tree — the folder, its subfolders
-and the assets that went down with them. Call it with no arguments to list what is in the folder
-recycle bin (that is read-only), then pass `folders` with a name, full path or `folderKey`. Use
-this rather than `restore_assets` after a folder delete: restoring the assets alone brings them
-back without the structure they lived in.
+`restore_folders` 是它的撤销，会恢复整棵树——文件夹、子文件夹，以及随之一起删掉的资产。
+不带参数调用会列出文件夹回收站里的内容（只读），然后用 `folders` 传名称、完整路径或 `folderKey`。
+删文件夹之后用它，不要用 `restore_assets`：只恢复资产，
+会让它们回来却没有原来所在的层级结构。
 
-On a **network vault** both refuse and say so: renaming and deleting there also have to move real
-directories on the share, which these tools cannot do. Half of that operation would leave the
-library and the disk disagreeing, so the user does it in the UI instead.
+在**网络资产库**上两者都会拒绝并说明原因：那里的重命名和删除还要移动共享上的真实目录，
+这些工具做不到。只做一半会让资产库和磁盘各说各话，所以请用户在界面里操作。
