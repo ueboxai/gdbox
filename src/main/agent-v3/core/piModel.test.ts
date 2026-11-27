@@ -556,10 +556,10 @@ describe('toPiModel', () => {
         baseUrl: 'https://relay.example.com'
       }
       for (const id of [
-        'claude-fable-5-2',
+        'claude-fable-5-9',
         'claude-opus-6',
         'claude-sonnet-5-7-20270101',
-        'anthropic/claude-fable-5.2'
+        'anthropic/claude-fable-5.9'
       ]) {
         expect(adaptiveOf(toPiModel(relay, { id })), id).toBe(true)
       }

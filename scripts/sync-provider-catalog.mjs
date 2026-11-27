@@ -1881,6 +1881,9 @@ const THINKING_OVERRIDES = {
    */
   anthropic: {
     'claude-fable-5-1': { adaptive: true, thinking: { xhigh: 'xhigh', max: 'max' } },
+    // Fable 5.2：GDBox 还停在 pi 1.5.0，它的目录里没有这一型（上游靠 pi 1.5.2 补上）。
+    // 不写这条，目录收了它却没标自适应，请求走老式预算，对面整轮 400「requires adaptive thinking」
+    'claude-fable-5-2': { adaptive: true, thinking: { xhigh: 'xhigh', max: 'max' } },
     // Opus 5.5 的思考关不掉：发 `thinking: disabled` 在任何档位都是 400，
     // 所以 `off` 写成不存在（pi 给 Fable 5 也是这么标的）。
     // https://platform.claude.com/docs/en/build-with-claude/effort (2026-09-23)
