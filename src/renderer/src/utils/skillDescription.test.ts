@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import zhCN from '@renderer/i18n/locales/zh-CN'
 import enUS from '@renderer/i18n/locales/en-US'
-import { skillDescription } from './skillDescription'
+import { skillDescription, skillDisplayName } from './skillDescription'
 
 function i18n(locale: 'zh-CN' | 'en-US'): {
   te: (k: string) => boolean
@@ -55,6 +55,31 @@ describe('skillDescription', () => {
       .filter((d) => d.isDirectory() && existsSync(`resources/skills/${d.name}/SKILL.md`))
       .map((d) => d.name)
     const zh = (zhCN as unknown as { skillDescriptions: Record<string, string> }).skillDescriptions
+    expect(names.filter((n) => !zh[n])).toEqual([])
+  })
+})
+
+describe('skillDisplayName', () => {
+  const builtin = { name: 'godot-tilemap-level', description: '', source: 'builtin' as const }
+
+  it('中文界面的内置技能显示中文名', () => {
+    const { te, t } = i18n('zh-CN')
+    expect(skillDisplayName(builtin, te, t)).toBe('TileMap 关卡')
+  })
+
+  it('英文界面显示英文名，用户技能显示原名', () => {
+    const en = i18n('en-US')
+    expect(skillDisplayName(builtin, en.te, en.t)).toBe('TileMap Levels')
+    const zh = i18n('zh-CN')
+    expect(skillDisplayName({ ...builtin, source: 'user' }, zh.te, zh.t)).toBe('godot-tilemap-level')
+  })
+
+  it('每个内置技能都有中文名', async () => {
+    const { readdirSync, existsSync } = await import('node:fs')
+    const names = readdirSync('resources/skills', { withFileTypes: true })
+      .filter((d) => d.isDirectory() && existsSync(`resources/skills/${d.name}/SKILL.md`))
+      .map((d) => d.name)
+    const zh = (zhCN as unknown as { skillNames: Record<string, string> }).skillNames
     expect(names.filter((n) => !zh[n])).toEqual([])
   })
 })

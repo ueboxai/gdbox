@@ -17,6 +17,17 @@ export function parseTeamCommand(prompt: string): string | null {
 }
 
 /**
+ * `/pm <要求>`：项目经理模式。底下是同一套团队，只是用户当甲方：先出确认单、
+ * 按阶段交付、甲方签收。认法同 `parseTeamCommand`。
+ * 设计稿：UEBox docs/项目经理模式设计-2026-11-22.md。
+ */
+export function parsePmCommand(prompt: string): string | null {
+  const match = /^\s*\/pm\b[ \t]*([\s\S]*)$/.exec(prompt)
+  if (!match) return null
+  return (match[1] ?? '').trim() || null
+}
+
+/**
  * 这一轮挂哪一套：`/goal` 的复核还是工作室的交付闸。
  *
  * 两套都跨轮沿用，又各有一道收尾闸 —— 叠在一起的话收尾时两道都往回推，

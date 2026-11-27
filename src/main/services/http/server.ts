@@ -889,6 +889,16 @@ export class HttpServer {
         // 台架上跑出来的提示词就不是用户那份（同 `thinkingLevel` 的道理）
         uiLanguage: currentMainLanguage(),
         modelRequest: { role: 'agent', agentType: 'agent-v3', ...(pin ? { pin } : {}) },
+        // 工头一个模型、`task` 子任务另一个（子任务拆分对比的混搭组）
+        ...(typeof req.body?.subAgentModel?.providerId === 'string' &&
+        typeof req.body?.subAgentModel?.modelId === 'string'
+          ? {
+              subAgentModel: {
+                providerId: req.body.subAgentModel.providerId,
+                modelId: req.body.subAgentModel.modelId
+              }
+            }
+          : {}),
         ...(wrapTools ? { wrapTools } : {}),
         // 评测跑在真实工程上，所以**不能**用 yolo。
         //
@@ -988,6 +998,11 @@ export class HttpServer {
                 .map((b) => b.text ?? '')
                 .join('\n')
                 .slice(0, 400)
+              // `task` 子任务的请求不进主对话的 usage，不单独留这份，子任务花的钱就看不见
+              const subUsage = (event.result as { details?: { usage?: unknown } })?.details?.usage
+              if (event.toolName === 'task' && subUsage) {
+                ;(entry as { subUsage?: unknown }).subUsage = subUsage
+              }
             }
             break
           }

@@ -32,8 +32,8 @@ export interface ChatMediaFile {
   kind: 'video' | 'audio'
 }
 
-/** 和主进程 `parseGoalCommand` / `parseTeamCommand` 同一个认法 */
-const MODE_COMMAND = /^\s*\/(goal|team)\b/
+/** 和主进程 `parseGoalCommand` / `parseTeamCommand` / `parsePmCommand` 同一个认法 */
+const MODE_COMMAND = /^\s*\/(goal|team|pm)\b/
 
 /**
  * 把附件上下文并进用户这条消息。

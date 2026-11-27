@@ -74,6 +74,14 @@ describe('skill slash commands', () => {
     expect(filterSkillCommands(skills, 'missing')).toEqual([])
   })
 
+  it('中文名和中文说明能搜到英文原名的技能', () => {
+    const localized = (skill: { name: string }): string[] =>
+      skill.name === 'asset-organizer' ? ['资产整理'] : []
+    expect(filterSkillCommands(skills, '资产整理', localized).map((skill) => skill.name)).toEqual([
+      'asset-organizer'
+    ])
+  })
+
   it('选择后写入模型可识别的显式技能标记', () => {
     expect(skillMention('ue-project-audit')).toBe('$ue-project-audit ')
   })

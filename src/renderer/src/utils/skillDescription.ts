@@ -20,3 +20,19 @@ export function skillDescription(
   const key = `skillDescriptions.${skill.name}`
   return te(key) ? t(key) : skill.description
 }
+
+/**
+ * 技能在界面上显示的名字。
+ *
+ * `name` 是 kebab-case 英文（`ue-pcg-scattering`），也是 `$名字` 提及和加载器认的键，不能改；
+ * 界面上内置技能换成语言包 `skillNames.<name>` 里的中文名，其余照旧显示 `name`。
+ */
+export function skillDisplayName(
+  skill: SkillLike,
+  te: (key: string) => boolean,
+  t: (key: string) => string
+): string {
+  if (skill.source !== 'builtin') return skill.name
+  const key = `skillNames.${skill.name}`
+  return te(key) ? t(key) : skill.name
+}

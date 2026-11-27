@@ -17,6 +17,7 @@ import { ipcMain, app } from 'electron'
 import { promises as fs } from 'fs'
 import { join } from 'path'
 import { ChatSessionFiles, serialQueue, type SessionWrite } from './chatSessionFiles'
+import { ChatSearchIndex } from './chatSearch'
 
 /** key 是白名单，不是渲染层随便传的 —— 路径穿越的问题从源头就不存在 */
 const KEYS = ['chat-sessions', 'follow-up-queue'] as const
@@ -97,4 +98,16 @@ export function registerChatHistoryIPC(): void {
       }))
     )
   )
+
+  const searchIndex = new ChatSearchIndex()
+  ipcMain.handle('chat-history:search', async (_event, query: string) => {
+    try {
+      return {
+        success: true,
+        data: await searchIndex.search(sessions.files(), String(query ?? ''))
+      }
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
 }

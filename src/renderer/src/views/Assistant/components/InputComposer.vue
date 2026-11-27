@@ -294,6 +294,16 @@
         >
           <PhUsersThree /> {{ t('assistant.composer.teamMode') }}
         </button>
+        <button
+          v-if="isPmMode"
+          type="button"
+          class="tool-indicator goal-mode"
+          :title="t('assistant.composer.exitPmMode')"
+          aria-pressed="true"
+          @click="cancelPmMode"
+        >
+          <PhClipboardText /> {{ t('assistant.composer.pmMode') }}
+        </button>
         <a-textarea
           ref="textareaRef"
           v-model:value="composerContent"
@@ -835,6 +845,7 @@ import {
   PhStop,
   PhTarget,
   PhUsersThree,
+  PhClipboardText,
   PhWarning,
   PhX,
   PhXCircle,
@@ -874,6 +885,8 @@ import {
   matchRunCommand,
   parseGoalCommandDraft,
   parseTeamCommandDraft,
+  parsePmCommandDraft,
+  buildPmCommandDraft,
   slashCommandInsertion,
   type SlashCommand
 } from './slashCommands'
@@ -1042,14 +1055,21 @@ const teamCommandText = computed(() =>
   isImageGenerationMode.value ? null : parseTeamCommandDraft(content.value)
 )
 const isTeamMode = computed(() => teamCommandText.value !== null)
+// `/pm ` 同上
+const pmCommandText = computed(() =>
+  isImageGenerationMode.value ? null : parsePmCommandDraft(content.value)
+)
+const isPmMode = computed(() => pmCommandText.value !== null)
 const composerContent = computed<string>({
-  get: () => goalCommandText.value ?? teamCommandText.value ?? content.value,
+  get: () => goalCommandText.value ?? teamCommandText.value ?? pmCommandText.value ?? content.value,
   set: (value) => {
     content.value = isGoalMode.value
       ? buildGoalCommandDraft(value)
       : isTeamMode.value
         ? buildTeamCommandDraft(value)
-        : value
+        : isPmMode.value
+          ? buildPmCommandDraft(value)
+          : value
   }
 })
 
@@ -1065,6 +1085,12 @@ function cancelTeamMode(): void {
   content.value = objective
 }
 
+function cancelPmMode(): void {
+  const objective = parsePmCommandDraft(content.value)
+  if (objective === null) return
+  content.value = objective
+}
+
 /** 去掉输入框前面的模式标签。有标签可去时返回 true */
 function removeModeTag(): boolean {
   if (isGoalMode.value) {
@@ -1073,6 +1099,10 @@ function removeModeTag(): boolean {
   }
   if (isTeamMode.value) {
     cancelTeamMode()
+    return true
+  }
+  if (isPmMode.value) {
+    cancelPmMode()
     return true
   }
   if (isImageGenerationMode.value) {

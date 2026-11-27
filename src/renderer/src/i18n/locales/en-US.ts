@@ -41,6 +41,13 @@ export default {
   },
   // Sidebar "AI Chat" list: grouped by Godot project, pinning, project-less chats
   chatSidebar: {
+    search: {
+      title: 'Search chats',
+      placeholder: 'Search all chats',
+      empty: 'No matching chats',
+      failed: 'Search failed',
+      hitCount: '{count} matches'
+    },
     pinned: 'Pinned',
     projects: 'Projects',
     archive: 'Archive chat',
@@ -2577,6 +2584,48 @@ First work out why the install failed from the output above. If you can run comm
       failed: 'failed',
       turn: 'Turn {n}'
     },
+    pmDesk: {
+      title: 'Awaiting your confirmation',
+      brief: 'Requirements sheet · v{version}',
+      project: 'Project',
+      changes: 'Changes from the previous version',
+      commitments: 'In scope',
+      outOfScope: 'Out of scope',
+      protected: 'Do not touch',
+      stages: 'Stages',
+      signoff: 'Needs your confirmation',
+      assumptions: 'Assumptions',
+      decisions: 'Your decisions',
+      affects: 'Affects stage {stages}',
+      recommendedOption: '{option} (recommended)',
+      start: 'Confirm and start',
+      confirmVersion: 'Confirm v{version}',
+      stage: 'Stage {index} · {title}',
+      delivery: 'Delivery',
+      done: 'Done',
+      howToCheck: 'How to check',
+      evidence: 'Results',
+      checklist: 'Against the sheet',
+      knownIssues: 'Known issues',
+      stageDecisions: 'Decisions in this stage',
+      waiting: 'Later stages continue after you confirm',
+      confirm: 'Confirm',
+      seen: 'Looks good',
+      feedback: 'Give feedback',
+      signOff: 'Sign off',
+      rework: 'Request rework',
+      failed: 'Action failed',
+      message: {
+        start: 'Requirements sheet v{version}: confirmed, start work.',
+        confirmVersion: 'Requirements sheet v{version}: confirmed.',
+        answer: '"{question}": {answer}',
+        confirmStage: 'Stage {index} results: confirmed, continue with the next stages.',
+        seenStage: 'Stage {index} results: reviewed, no issues.',
+        signOff: 'Delivery: accepted and signed off.',
+        rework: 'The delivery needs rework: ',
+        feedback: 'Feedback on stage {index} results: '
+      }
+    },
     teamBoard: {
       external: {
         label: 'Driven by Claude Code',
@@ -2838,6 +2887,8 @@ First work out why the install failed from the output above. If you can run comm
       cancelGoalFailed: 'Could not cancel the goal',
       teamMode: 'Team',
       exitTeamMode: 'Exit team mode',
+      pmMode: 'Project manager',
+      exitPmMode: 'Exit project manager mode',
       modelGen: 'Model Gen',
       preset: 'Preset',
       presetQuick: 'Quick',
@@ -2944,6 +2995,9 @@ First work out why the install failed from the output above. If you can run comm
         team_hire: 'Add teammate',
         team_dismiss: 'Dismiss teammate',
         team_snapshot: 'Save project snapshot',
+        pm_brief: 'Send requirements sheet',
+        pm_report: 'Submit stage results',
+        pm_ask: 'Ask the client to decide',
         generate_image: 'Generate Image',
         search_assets: 'Search Assets',
         generate_3d_model: 'Generate 3D Model',
@@ -5419,6 +5473,8 @@ First work out why the install failed from the output above. If you can run comm
       goal: 'Goal mode — reviews the result automatically and continues until the goal is met',
       team: 'Team mode — hand it a complex task; it assembles a team and works through to a playable build',
       teamArg: '<complex team task>',
+      pm: 'Project manager mode — confirm requirements first, deliver in stages, you sign off',
+      pmArg: '<requirements or a requirements doc>',
       image: 'Switch to image generation',
       compact: "Compact this chat's history to free up context",
       goalArg: '<objective>',
@@ -7360,6 +7416,25 @@ First work out why the install failed from the output above. If you can run comm
   libraryBrowser: {
     selectedCount: '{count} selected',
     clearSelection: 'Clear selection'
+  },
+  skillNames: {
+    'agent-complaint': 'Friction Report',
+    'ai-3d-asset-production': 'AI 3D Assets',
+    'asset-library': 'Asset Library',
+    'deep-research': 'Deep Research',
+    'godot-2d-character': '2D Character',
+    'godot-art-style': 'Art Style',
+    'godot-game-audio': 'Game Audio',
+    'godot-team-scenes': 'Shared Scenes',
+    'godot-tilemap-level': 'TileMap Levels',
+    'godot-verify-changes': 'Verify Changes',
+    'image-generation': 'Image Generation',
+    'knowledge-base-and-projects': 'Knowledge Base & Projects',
+    'local-files': 'Local Files',
+    'skill-creator': 'Create Skills',
+    'sound-effects': 'Sound Effects',
+    'task-to-video': 'Task Video',
+    'video-sprite-animation': 'Video to Sprite Animation'
   },
   skillDescriptions: {
     'agent-complaint':

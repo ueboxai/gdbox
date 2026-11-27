@@ -56,6 +56,7 @@
           <div v-if="textContent" class="message-text">
             <span v-if="commandMode" class="command-mode">
               <PhTarget v-if="commandMode.name === 'goal'" aria-hidden="true" />
+              <PhClipboardText v-else-if="commandMode.name === 'pm'" aria-hidden="true" />
               <PhUsersThree v-else aria-hidden="true" />
               {{ t(`assistant.composer.${commandMode.name}Mode`) }}
             </span>
@@ -104,8 +105,15 @@ import type {
 import { useI18n } from 'vue-i18n'
 import { openImageViewer } from '@renderer/services/imageViewer'
 import AttachmentCard from './AttachmentCard.vue'
-import { PhCheck, PhCopy, PhPencilSimple, PhTarget, PhUsersThree } from '@phosphor-icons/vue'
-import { parseGoalCommandDraft, parseTeamCommandDraft } from './slashCommands'
+import {
+  PhCheck,
+  PhClipboardText,
+  PhCopy,
+  PhPencilSimple,
+  PhTarget,
+  PhUsersThree
+} from '@phosphor-icons/vue'
+import { parseGoalCommandDraft, parsePmCommandDraft, parseTeamCommandDraft } from './slashCommands'
 
 const { t } = useI18n()
 
@@ -171,6 +179,8 @@ const commandMode = computed(() => {
   if (goal?.trim()) return { name: 'goal', text: goal }
   const team = parseTeamCommandDraft(textContent.value)
   if (team?.trim()) return { name: 'team', text: team }
+  const pm = parsePmCommandDraft(textContent.value)
+  if (pm?.trim()) return { name: 'pm', text: pm }
   return null
 })
 

@@ -108,7 +108,15 @@ import {
   createGoalLoop,
   parseGoalCommand
 } from '../agent-v3/core/goalLoop'
-import { activeLoop, parseTeamCommand } from '../agent-v3/core/team/teamCommand'
+import { activeLoop, parsePmCommand, parseTeamCommand } from '../agent-v3/core/team/teamCommand'
+import {
+  applyPmResponse,
+  pmWaitingOnClient,
+  readPmContract,
+  renderPmStatus,
+  updatePmContract,
+  type PmResponse
+} from '../agent-v3/core/team/pmContract'
 import { runWithEditorKey } from '../agent-v3/core/team/editorKey'
 import { runningHybridTeam } from '../agent-v3/core/team/hybridTeam'
 import { awaitTeamWork } from '../agent-v3/core/team/teamWait'
@@ -651,6 +659,22 @@ async function prepareTeam(
     live,
     // 队员交回改动时存一份工程快照，制作人用 team_snapshot 列出来、退回
     snapshots: createTeamSnapshots(),
+    ...(team.mode === 'pm'
+      ? {
+          pm: {
+            // 交付（pm_report final）前要过验收，且验收之后没再改过工程
+            verdict: async () => {
+              const current = options.team ?? team
+              const activity = await store.activity(TEAM_ACTIVITY_LOOKBACK).catch(() => [])
+              return {
+                verdict: current.verdict,
+                stale: verdictIsStale(current.verdictAt, current.lastWriteAt, activity)
+              }
+            },
+            onChange: changed
+          }
+        }
+      : {}),
     onVerdict: async (verdict) => {
       options.team = applyVerdict(options.team ?? team, verdict)
       await saveExecutionOptions(ctx.sessionId, options)
@@ -744,6 +768,7 @@ async function readTeamState(sessionId: string): Promise<TeamStateView | null> {
   ])
   return {
     objective: team.objective,
+    ...(team.mode === 'pm' ? { pm: await readPmContract(store.dirs.stateDir) } : {}),
     ...(team.latestRequest ? { latestRequest: team.latestRequest } : {}),
     verdict: team.verdict,
     ...(team.verdictAt !== undefined ? { verdictAt: team.verdictAt } : {}),
@@ -842,7 +867,13 @@ function attachTeamGate(
       followUp: (text) => agent.followUp({ role: 'user', content: text, timestamp: 0 }),
       report: (message) =>
         emit('agent-v3:notice', { sessionId: ctx.sessionId, message, level: 'info' }),
-      awaitTeam: (signal) => awaitTeamWork(ctx.team, signal),
+      awaitTeam: (signal) => awaitTeamWork(ctx.team, signal, () => agent.hasQueuedMessages()),
+      ...(options.team.mode === 'pm'
+        ? {
+            waitingOnClient: async () =>
+              pmWaitingOnClient(await readPmContract(team.store.dirs.stateDir))
+          }
+        : {}),
       checkBoard: async (state) => {
         const since = state.roundStartedAt
         if (since === undefined) return null
@@ -866,10 +897,22 @@ async function teamCarryOverBlock(
   const since = options.team?.roundStartedAt
   if (!ctx.team) return ''
   // 用户在任务板上辞了人：告诉制作人一声（只说一次），免得它接着给这个人派活
-  const dismissed = await ctx.team.store
+  let dismissed = await ctx.team.store
     .takeUnnotifiedDismissals()
     .then(formatUserDismissals)
     .catch(() => '')
+  // 项目经理模式：每轮开局把确认单和阶段成果的现状摆出来 —— 甲方点了确认、回答了哪一问，都在这里
+  if (options.team?.mode === 'pm') {
+    const status = renderPmStatus(await readPmContract(ctx.team.store.dirs.stateDir))
+    if (status) {
+      dismissed = [
+        dismissed,
+        `<pm_contract>\nGDBox note, not the user: the confirmation sheet and stage results as they stand now.\n${status}\n</pm_contract>`
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+    }
+  }
   if (since === undefined) return dismissed
   try {
     const board = formatBoardCarryOver(
@@ -1732,6 +1775,34 @@ export function registerAgentV3IPC(): void {
     teams: await listExternalTeams()
   }))
 
+  /**
+   * 项目经理模式：甲方在卡片上点了确认、选了一项、确认或签收了一份成果。
+   * 记进 `pm.json`（代码闸门读它），界面随后把同一件事作为一条消息发给项目经理。
+   * 旧卡片（作废的版本、被取代的成果）点了会被拒。
+   */
+  ipcMain.handle(
+    'agent-v3:pm-respond',
+    async (event, args: { sessionId?: string; response?: PmResponse }) => {
+      const sessionId = args?.sessionId
+      const response = args?.response
+      if (typeof sessionId !== 'string' || !sessionId || !response) {
+        return { success: false, error: 'sessionId 和 response 都要给' }
+      }
+      if ((await loadExecutionOptions(sessionId))?.team?.mode !== 'pm') {
+        return { success: false, error: '这条对话不是项目经理模式' }
+      }
+      try {
+        await updatePmContract(teamDirsFor(sessionId).stateDir, (contract) =>
+          applyPmResponse(contract, response)
+        )
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : String(error) }
+      }
+      event.sender.send('agent-v3:team-board', { sessionId })
+      return { success: true }
+    }
+  )
+
   ipcMain.handle('agent-v3:team-state', async (_event, args: { sessionId?: string }) => {
     if (typeof args?.sessionId !== 'string' || !args.sessionId) return { success: true, team: null }
     return { success: true, team: await readTeamState(args.sessionId) }
@@ -2212,7 +2283,9 @@ export function registerAgentV3IPC(): void {
     const goalObjective = parseGoalCommand(prompt)
     // `/team <一句话>`：开启工作室模式。和 `/goal` 并列，同样只吃掉命令词
     const teamObjective = goalObjective ? null : parseTeamCommand(prompt)
-    const promptText = goalObjective ?? teamObjective ?? prompt
+    // `/pm <要求>`：项目经理模式，底下是同一套团队（UEBox docs/项目经理模式设计-2026-11-22.md）
+    const pmObjective = goalObjective || teamObjective ? null : parsePmCommand(prompt)
+    const promptText = goalObjective ?? teamObjective ?? pmObjective ?? prompt
     void recordSkillMentions(prompt, scope.connectedProject?.projectPath)
 
     const emit = (channel: string, payload: unknown): void => {
@@ -2350,7 +2423,7 @@ export function registerAgentV3IPC(): void {
        * 两套只挂一套（`activeLoop`）：新敲的命令替掉旧的。
        */
       const loop = activeLoop(
-        goalObjective ? 'goal' : teamObjective ? 'team' : null,
+        goalObjective ? 'goal' : teamObjective || pmObjective ? 'team' : null,
         previousOptions
       )
       const goalSource =
@@ -2376,6 +2449,8 @@ export function registerAgentV3IPC(): void {
           ? undefined
           : teamObjective
             ? startTeamRound(newTeamState(teamObjective))
+            : pmObjective
+              ? startTeamRound(newTeamState(pmObjective, 'pm'))
             : previousOptions?.team
               ? // 沿用老团队的这一轮，记下用户刚说的话：验收员看不到对话，靠它知道目标改过什么。
                 // 截取的口径同上面的 `goal.latestRequest`

@@ -7,9 +7,11 @@ import AppMenuDivider from '@renderer/components/AppMenuDivider.vue'
 import AppMenuItem from '@renderer/components/AppMenuItem.vue'
 import { nextTick, onMounted, onUnmounted, ref, computed, watch } from 'vue'
 import { Layout, Menu } from 'ant-design-vue'
-import { PhDotsThree, PhNotePencil, PhPencilSimple } from '@phosphor-icons/vue'
+import { PhDotsThree, PhMagnifyingGlass, PhNotePencil, PhPencilSimple } from '@phosphor-icons/vue'
 import UserSection from './UserSection.vue'
 import ChatSessionList from './ChatSessionList.vue'
+import ChatSearchModal from './ChatSearchModal.vue'
+import { requestMessageJump } from '@renderer/utils/chatMessageJump'
 import SidebarToolsCustomize from './SidebarToolsCustomize.vue'
 import BrandMark from '@renderer/components/BrandMark.vue'
 import { useRouter } from 'vue-router'
@@ -421,6 +423,13 @@ function openChat(id: string): void {
   )
 }
 
+const chatSearchOpen = ref(false)
+
+function openSearchResult(sid: string, messageId: string | null): void {
+  if (messageId) requestMessageJump(sid, messageId)
+  openChat(sid)
+}
+
 // 对话的重命名、删除、置顶、归入工程都在 ChatSessionList 里，这里只负责导航。
 </script>
 
@@ -485,7 +494,20 @@ function openChat(id: string): void {
         </template>
         <span>{{ t('menu.newChat') }}</span>
       </AppButton>
+      <AppTooltip :title="t('chatSidebar.search.title')" placement="bottom">
+        <AppButton
+          class="new-chat-btn chat-search-btn"
+          :aria-label="t('chatSidebar.search.title')"
+          @click="chatSearchOpen = true"
+        >
+          <template #icon>
+            <PhMagnifyingGlass />
+          </template>
+        </AppButton>
+      </AppTooltip>
     </div>
+
+    <ChatSearchModal v-model:open="chatSearchOpen" @pick="openSearchResult" />
 
     <div class="menu-scroll-wrap">
       <div ref="menuScrollRef" class="menu-scroll" @scroll="handleScroll">
@@ -1044,6 +1066,8 @@ function openChat(id: string): void {
 }
 
 .new-chat {
+  display: flex;
+  gap: var(--space-2);
   // 与下面两个列表用同一个左右缩进，按钮和菜单行左边缘对齐
   padding: 10px var(--space-2) 0;
   margin-bottom: var(--space-2);
@@ -1068,6 +1092,12 @@ function openChat(id: string): void {
     background: var(--color-bg-surface-hover) !important;
     border: none !important;
   }
+}
+
+.chat-search-btn {
+  flex: none;
+  width: 36px;
+  padding: 0 !important;
 }
 
 .new-chat-icon {

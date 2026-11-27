@@ -8,6 +8,8 @@ import {
   parseGoalCommandDraft,
   parseTeamCommandDraft,
   buildTeamCommandDraft,
+  parsePmCommandDraft,
+  buildPmCommandDraft,
   slashCommandInsertion
 } from './slashCommands'
 
@@ -27,6 +29,7 @@ describe('slashCommands', () => {
     expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).toEqual([
       'goal',
       'team',
+      'pm',
       'image',
       'wiki'
     ])
@@ -128,5 +131,13 @@ describe('slashCommands', () => {
     expect(parseTeamCommandDraft('/goal 做一个塔防游戏')).toBeNull()
     expect(parseGoalCommandDraft('/team 做一个塔防游戏')).toBeNull()
     expect(buildTeamCommandDraft('做一个塔防游戏')).toBe('/team 做一个塔防游戏')
+  })
+
+  it('/pm 草稿同一个折法，和 /team 互不串', () => {
+    expect(parsePmCommandDraft('/pm 按文档做')).toBe('按文档做')
+    expect(parsePmCommandDraft('/pmx 做')).toBeNull()
+    expect(parsePmCommandDraft('/team 做')).toBeNull()
+    expect(parseTeamCommandDraft('/pm 做')).toBeNull()
+    expect(buildPmCommandDraft('按文档做')).toBe('/pm 按文档做')
   })
 })

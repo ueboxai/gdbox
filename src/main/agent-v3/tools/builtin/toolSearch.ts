@@ -100,7 +100,11 @@ export const ALWAYS_RESIDENT_TOOL_NAMES = new Set<string>([
   'team_deliver',
   'team_message',
   'team_snapshot',
-  'team_status'
+  'team_status',
+  // 项目经理模式（`/pm`）的三个，同上：只有那种会话里才有
+  'pm_brief',
+  'pm_report',
+  'pm_ask'
 ])
 
 /** 没人动过设置时，这个工具是不是常驻。设置页拿它当每一条的默认值 */

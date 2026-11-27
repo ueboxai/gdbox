@@ -96,6 +96,8 @@ const optionsSchema = z.object({
   team: z
     .object({
       objective: z.string().min(1),
+      // `pm` = 项目经理模式（`/pm`），见 `TeamState.mode`。老记录里没有，按制作人模式
+      mode: z.literal('pm').optional(),
       // 开团之后用户最近那句话，见 `TeamState.latestRequest`。`/team` 那一轮和老记录里没有
       latestRequest: z.string().optional(),
       verdict: z.enum(['pass', 'fail', 'blocked']).nullable(),

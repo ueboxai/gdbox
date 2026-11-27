@@ -109,7 +109,7 @@
           @click="selectAt(skillStart + index)"
         >
           <span class="skill-command-name"
-            ><span class="skill-prefix">$</span>{{ skill.name }}</span
+            ><span class="skill-prefix">$</span>{{ nameOf(skill) }}</span
           >
           <span class="skill-command-meta">
             <span class="skill-source">{{ sourceLabel(skill.source) }}</span>
@@ -124,7 +124,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { skillDescription } from '@renderer/utils/skillDescription'
+import { skillDescription, skillDisplayName } from '@renderer/utils/skillDescription'
 import { useI18n } from 'vue-i18n'
 import { PhPaperclip } from '@phosphor-icons/vue'
 import type { AgentV3SkillSummary } from '@/api/agentV3'
@@ -161,13 +161,18 @@ const emit = defineEmits<{
 const { t, te } = useI18n()
 const describeSkill = (skill: Parameters<typeof skillDescription>[0]): string =>
   skillDescription(skill, te, t)
+const nameOf = (skill: Parameters<typeof skillDisplayName>[0]): string =>
+  skillDisplayName(skill, te, t)
 const menuRef = ref<HTMLElement | null>(null)
 const selectedIndex = ref(0)
 const filteredCommands = computed(() =>
   props.showCommands ? filterSlashCommands(props.query) : []
 )
 const filteredSkills = computed(() =>
-  props.loading || props.error ? [] : filterSkillCommands(props.skills, props.query)
+  props.loading || props.error ? [] : filterSkillCommands(props.skills, props.query, (skill) => [
+        nameOf(skill),
+        describeSkill(skill)
+      ])
 )
 
 /**

@@ -68,6 +68,13 @@ export const BUILTIN_SLASH_COMMANDS: readonly SlashCommand[] = [
     descriptionKey: 'assistantInputComposer.slashCommands.team'
   },
   {
+    // 项目经理模式：同一套团队，用户当甲方。见 UEBox docs/项目经理模式设计-2026-11-22.md
+    name: 'pm',
+    kind: 'insert',
+    argHintKey: 'assistantInputComposer.slashCommands.pmArg',
+    descriptionKey: 'assistantInputComposer.slashCommands.pm'
+  },
+  {
     name: 'image',
     kind: 'run',
     argHintKey: '',
@@ -155,6 +162,18 @@ export function parseTeamCommandDraft(value: string): string | null {
 /** 把界面上的一句话还原为主进程认得的 `/team <一句话>` 命令。 */
 export function buildTeamCommandDraft(objective: string): string {
   return `${TEAM_COMMAND_PREFIX}${objective}`
+}
+
+const PM_COMMAND_PREFIX = slashCommandInsertion('pm')
+
+/** 同 `parseTeamCommandDraft`，认的是 `/pm ` */
+export function parsePmCommandDraft(value: string): string | null {
+  return value.startsWith(PM_COMMAND_PREFIX) ? value.slice(PM_COMMAND_PREFIX.length) : null
+}
+
+/** 把界面上的要求还原为主进程认得的 `/pm <要求>` 命令。 */
+export function buildPmCommandDraft(objective: string): string {
+  return `${PM_COMMAND_PREFIX}${objective}`
 }
 
 /**
