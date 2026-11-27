@@ -2451,14 +2451,14 @@ export function registerAgentV3IPC(): void {
             ? startTeamRound(newTeamState(teamObjective))
             : pmObjective
               ? startTeamRound(newTeamState(pmObjective, 'pm'))
-            : previousOptions?.team
-              ? // 沿用老团队的这一轮，记下用户刚说的话：验收员看不到对话，靠它知道目标改过什么。
-                // 截取的口径同上面的 `goal.latestRequest`
-                startTeamRound({
-                  ...previousOptions.team,
-                  latestRequest: tailOf(promptText, LATEST_REQUEST_MAX_CHARS)
-                })
-              : undefined
+              : previousOptions?.team
+                ? // 沿用老团队的这一轮，记下用户刚说的话：验收员看不到对话，靠它知道目标改过什么。
+                  // 截取的口径同上面的 `goal.latestRequest`
+                  startTeamRound({
+                    ...previousOptions.team,
+                    latestRequest: tailOf(promptText, LATEST_REQUEST_MAX_CHARS)
+                  })
+                : undefined
 
       /*
        * 落盘的是**归属表**里那份，不是文件里那份。

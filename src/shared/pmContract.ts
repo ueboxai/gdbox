@@ -190,14 +190,19 @@ export function waitingOnClient(contract: PmContract): PmWaitingItem[] {
     items.push({
       kind: 'brief',
       title: `确认单第 ${pending.version} 版`,
-      blockedStages: pending.version === 1 ? pending.stages.map((s) => s.index) : pending.changeAffectsStages
+      blockedStages:
+        pending.version === 1 ? pending.stages.map((s) => s.index) : pending.changeAffectsStages
     })
   }
   const brief = effectiveBrief(contract)
   if (brief) {
     for (const decision of brief.decisions) {
       if (decision.answer) continue
-      items.push({ kind: 'decision', title: decision.question, blockedStages: decision.affectsStages })
+      items.push({
+        kind: 'decision',
+        title: decision.question,
+        blockedStages: decision.affectsStages
+      })
     }
     for (const stage of brief.stages) {
       const report = latestReportFor(contract, stage.index)

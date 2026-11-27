@@ -216,10 +216,7 @@ const decisionInput = z.object({
 const briefInput = z.object({
   project: z.string().optional().describe('在哪个工程里做'),
   sources: z.array(z.string()).describe('整理自哪里：用户原话、用户给的文档路径'),
-  commitments: z
-    .array(z.string().min(1))
-    .min(1)
-    .describe('要做：用户写清了的照抄，验收时逐条核对'),
+  commitments: z.array(z.string().min(1)).min(1).describe('要做：用户写清了的照抄，验收时逐条核对'),
   out_of_scope: z.array(z.string()).optional().default([]),
   protected_paths: z
     .array(z.string())
@@ -395,16 +392,16 @@ export function createPmReportTool(deps: PmToolDeps): UnrealAgentTool<PmReport> 
         : stage.signoff
           ? `阶段 ${stage.index} 是签字点：用户确认前，后面阶段的活派不出去。先做不依赖它的事，没有就结束这一轮等用户。`
           : '用户看不看都不耽误，接着推进下一阶段。'
-      return { text: `阶段 ${stage.index} 的成果已交给用户（${report.id}）。${after}`, details: report }
+      return {
+        text: `阶段 ${stage.index} 的成果已交给用户（${report.id}）。${after}`,
+        details: report
+      }
     }
   })
 }
 
 const askInput = z.object({
-  question: z
-    .string()
-    .min(1)
-    .describe('要用户决定或动手的事，写清现状和为什么非他不可'),
+  question: z.string().min(1).describe('要用户决定或动手的事，写清现状和为什么非他不可'),
   options: z.array(z.string().min(1)).min(2).describe('可选的做法，每项写清会发生什么'),
   recommended: z.number().int().min(0).optional().describe('推荐项在 options 里的下标'),
   affects_stages: z

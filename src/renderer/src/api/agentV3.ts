@@ -506,7 +506,10 @@ export const agentV3API = {
   },
 
   /** 项目经理模式的卡片按钮。同上，失败就地说，不抛 */
-  pmRespond(sessionId: string, response: PmResponse): Promise<{ success: boolean; error?: string }> {
+  pmRespond(
+    sessionId: string,
+    response: PmResponse
+  ): Promise<{ success: boolean; error?: string }> {
     return window.api.agentV3.pmRespond({ sessionId, response })
   },
 

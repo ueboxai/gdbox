@@ -70,7 +70,12 @@ describe('确认单闸门', () => {
       briefs: [
         brief({
           decisions: [
-            { id: 'd1', question: '回放角色会被打死吗', options: ['会', '不会'], affectsStages: [2] }
+            {
+              id: 'd1',
+              question: '回放角色会被打死吗',
+              options: ['会', '不会'],
+              affectsStages: [2]
+            }
           ]
         })
       ],
@@ -105,7 +110,9 @@ describe('等甲方的事', () => {
     const items = waitingOnClient({
       briefs: [
         brief({
-          decisions: [{ id: 'd1', question: '视角', options: ['俯视', '第三人称'], affectsStages: [2] }]
+          decisions: [
+            { id: 'd1', question: '视角', options: ['俯视', '第三人称'], affectsStages: [2] }
+          ]
         })
       ],
       reports: [report(), report({ id: 'r2', stage: 3, final: true })]

@@ -296,7 +296,10 @@ async function answer(brief: PmBrief, decision: PmDecision, text: string): Promi
   })
   // 待确认的确认单里答的那几问，等点「确认开工」时一起告诉项目经理，免得它被一问一句地叫醒
   if (ok && brief.status === 'confirmed') {
-    emit('send', t('assistant.pmDesk.message.answer', { question: decision.question, answer: text }))
+    emit(
+      'send',
+      t('assistant.pmDesk.message.answer', { question: decision.question, answer: text })
+    )
   }
 }
 

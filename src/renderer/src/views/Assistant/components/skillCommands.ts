@@ -55,9 +55,7 @@ export function filterSkillCommands(
             : name.includes(normalized)
               ? 2
               : description.includes(normalized) ||
-                  (localized?.(skill) ?? []).some((text) =>
-                    text.toLowerCase().includes(normalized)
-                  )
+                  (localized?.(skill) ?? []).some((text) => text.toLowerCase().includes(normalized))
                 ? 3
                 : Number.POSITIVE_INFINITY
       return { skill, index, score }

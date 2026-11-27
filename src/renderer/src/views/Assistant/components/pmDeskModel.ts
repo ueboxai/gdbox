@@ -67,7 +67,9 @@ export function pmDeskCards(contract: PmContract): PmDeskCard[] {
 }
 
 /** 卡片上的选项：推荐项排第一 */
-export function orderedOptions(decision: PmDecision): Array<{ text: string; recommended: boolean }> {
+export function orderedOptions(
+  decision: PmDecision
+): Array<{ text: string; recommended: boolean }> {
   const options = decision.options.map((text, index) => ({
     text,
     recommended: index === decision.recommended

@@ -169,7 +169,9 @@ const filteredCommands = computed(() =>
   props.showCommands ? filterSlashCommands(props.query) : []
 )
 const filteredSkills = computed(() =>
-  props.loading || props.error ? [] : filterSkillCommands(props.skills, props.query, (skill) => [
+  props.loading || props.error
+    ? []
+    : filterSkillCommands(props.skills, props.query, (skill) => [
         nameOf(skill),
         describeSkill(skill)
       ])

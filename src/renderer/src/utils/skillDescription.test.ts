@@ -71,7 +71,9 @@ describe('skillDisplayName', () => {
     const en = i18n('en-US')
     expect(skillDisplayName(builtin, en.te, en.t)).toBe('TileMap Levels')
     const zh = i18n('zh-CN')
-    expect(skillDisplayName({ ...builtin, source: 'user' }, zh.te, zh.t)).toBe('godot-tilemap-level')
+    expect(skillDisplayName({ ...builtin, source: 'user' }, zh.te, zh.t)).toBe(
+      'godot-tilemap-level'
+    )
   })
 
   it('每个内置技能都有中文名', async () => {
