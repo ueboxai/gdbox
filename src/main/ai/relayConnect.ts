@@ -34,8 +34,8 @@ interface BucketSpec {
   label: string
   kind: ProviderKind
   protocol: ProviderProtocol
-  /** Anthropic SDK 自己拼 `/v1/messages`，那一路地址不带 `/v1` */
-  withV1: boolean
+  /** 用 OpenAI 兼容地址原样；false 是 Anthropic 那一路（见 `anthropicBaseOf`） */
+  openAiBase: boolean
 }
 
 const BUCKETS: Record<RelayBucket, BucketSpec> = {
@@ -44,35 +44,35 @@ const BUCKETS: Record<RelayBucket, BucketSpec> = {
     label: '',
     kind: 'chat',
     protocol: 'openai-completions',
-    withV1: true
+    openAiBase: true
   },
   anthropic: {
     suffix: '-claude',
     label: ' · Anthropic',
     kind: 'chat',
     protocol: 'anthropic-messages',
-    withV1: false
+    openAiBase: false
   },
   responses: {
     suffix: '-responses',
     label: ' · Responses',
     kind: 'chat',
     protocol: 'openai-responses',
-    withV1: true
+    openAiBase: true
   },
   image: {
     suffix: '-image',
     label: ' · Image',
     kind: 'image',
     protocol: 'openai-completions',
-    withV1: true
+    openAiBase: true
   },
   embedding: {
     suffix: '-embedding',
     label: ' · Embedding',
     kind: 'embedding',
     protocol: 'openai-completions',
-    withV1: true
+    openAiBase: true
   }
 }
 
@@ -102,12 +102,60 @@ export const RELAY_PREFERRED: Record<'chat' | 'image' | 'embedding', readonly st
   embedding: ['text-embedding-3-large', 'text-embedding-3-small']
 }
 
-/** 用户粘过来的地址 → 中转站根地址（不带 `/v1`、不带具体端点） */
-export function normalizeRelayRoot(input: string): string {
-  let url = input.trim().replace(/\/+$/, '')
-  url = url.replace(/\/(chat\/completions|completions|messages|responses|models|embeddings)$/i, '')
-  url = url.replace(/\/v1$/i, '')
-  return url.replace(/\/+$/, '')
+/** 用户粘过来的地址 → 去掉末尾的具体端点（`/chat/completions`、`/models`…），版本段原样保留 */
+export function stripRelayEndpoint(input: string): string {
+  const url = input.trim().replace(/\/+$/, '')
+  return url
+    .replace(/\/(chat\/completions|completions|messages|responses|models|embeddings)$/i, '')
+    .replace(/\/+$/, '')
+}
+
+/** 内置目录里走 OpenAI 兼容协议的对话服务商地址：用户只填了主机名时拿来当候选 */
+function catalogChatBases(): string[] {
+  return PROVIDER_CATALOG.filter(
+    (entry) => entry.kind === 'chat' && entry.protocol.startsWith('openai') && !!entry.baseUrl
+  ).map((entry) => entry.baseUrl as string)
+}
+
+/**
+ * 地址要不要带 `/v1`、要带别的版本段（火山 `/api/v3`、智谱 `/api/paas/v4`），各家不一样，
+ * 用户也说不清。不猜：按顺序列出几个候选，调用方逐个拿 `/models`（只给模型 ID 时发真实请求）去试，
+ * 哪个通用哪个。
+ * 1. 用户给的路径原样；只填了主机名时先补 `/v1`（绝大多数中转站是这样）
+ * 2. 带 `/v1` 的再试去掉，不带的再试补上
+ * 3. 内置目录里同一个主机的官方地址（用户只填了 `https://open.bigmodel.cn` 这种）
+ */
+export function relayBaseCandidates(
+  input: string,
+  catalogBases: readonly string[] = catalogChatBases()
+): string[] {
+  const entered = stripRelayEndpoint(input)
+  let url: URL
+  try {
+    url = new URL(entered)
+  } catch {
+    return [entered]
+  }
+  const path = url.pathname.replace(/\/+$/, '')
+  const list =
+    path === ''
+      ? [`${entered}/v1`, entered]
+      : /\/v1$/i.test(path)
+        ? [entered, entered.replace(/\/v1$/i, '')]
+        : [entered, `${entered}/v1`]
+  for (const base of catalogBases) {
+    try {
+      if (new URL(base).host === url.host) list.push(base.replace(/\/+$/, ''))
+    } catch {
+      /* 目录里的地址都是合法的，这里只是防御 */
+    }
+  }
+  return [...new Set(list)]
+}
+
+/** OpenAI 兼容地址 → Anthropic 那一路的地址：Anthropic SDK 自己拼 `/v1/messages` */
+function anthropicBaseOf(base: string): string {
+  return base.replace(/\/v1$/i, '')
 }
 
 /** 根地址 → 来源 id 用的短名 */
@@ -176,7 +224,7 @@ export interface RelayListItem {
  * 只补新模型。
  */
 export function planRelayProviders(
-  root: string,
+  base: string,
   items: readonly RelayListItem[],
   existing: readonly ProviderConfig[]
 ): Array<Omit<ProviderConfig, 'apiKey'>> {
@@ -205,8 +253,8 @@ export function planRelayProviders(
     buckets.set(bucket, [...(buckets.get(bucket) ?? []), model])
   }
 
-  const slug = relaySlug(root)
-  const host = relayHost(root)
+  const slug = relaySlug(base)
+  const host = relayHost(base)
   const plans: Array<Omit<ProviderConfig, 'apiKey'>> = []
   for (const bucket of BUCKET_ORDER) {
     const listed = (buckets.get(bucket) ?? []).sort((a, b) => a.id.localeCompare(b.id))
@@ -225,7 +273,7 @@ export function planRelayProviders(
       displayName: previous?.displayName ?? `${host}${spec.label}`,
       kind: spec.kind,
       protocol: spec.protocol,
-      baseUrl: spec.withV1 ? `${root}/v1` : root,
+      baseUrl: spec.openAiBase ? base : anthropicBaseOf(base),
       ...(previous?.headers ? { headers: previous.headers } : {}),
       models
     })
@@ -235,20 +283,20 @@ export function planRelayProviders(
 
 /** 只用一个模型 ID 配（中转站拉不到列表时） */
 export function planSingleModel(
-  root: string,
+  base: string,
   modelId: string,
   existing: readonly ProviderConfig[]
 ): Array<Omit<ProviderConfig, 'apiKey'>> {
-  return planRelayProviders(root, [{ id: modelId }], existing)
+  return planRelayProviders(base, [{ id: modelId }], existing)
 }
 
 export type RelayListResult =
   | { ok: true; items: RelayListItem[] }
   | { ok: false; error: ProbeFailure }
 
-export async function fetchRelayModels(root: string, apiKey: string): Promise<RelayListResult> {
+export async function fetchRelayModels(base: string, apiKey: string): Promise<RelayListResult> {
   try {
-    const response = await fetch(`${root}/v1/models`, {
+    const response = await fetch(`${base}/models`, {
       headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
       signal: AbortSignal.timeout(20_000)
     })
@@ -260,8 +308,17 @@ export async function fetchRelayModels(root: string, apiKey: string): Promise<Re
       }
       return { ok: false, error: describeProbeError(new Error(`${response.status} ${body}`)) }
     }
-    const payload = (await response.json()) as { data?: RelayListItem[] }
-    const items = Array.isArray(payload.data) ? payload.data : []
+    // 地址不对时不少网关回 200 加一个网页（new-api 根路径就是后台首页）：不是模型列表，按「这个地址没有」算
+    let payload: { data?: unknown }
+    try {
+      payload = JSON.parse(await response.text()) as { data?: unknown }
+    } catch {
+      return { ok: false, error: { code: 'listHttpError', raw: 'not a model list' } }
+    }
+    if (!Array.isArray(payload?.data)) {
+      return { ok: false, error: { code: 'listHttpError', raw: 'not a model list' } }
+    }
+    const items = payload.data as RelayListItem[]
     if (items.length === 0) return { ok: false, error: { code: 'listEmpty' } }
     return { ok: true, items }
   } catch (error) {

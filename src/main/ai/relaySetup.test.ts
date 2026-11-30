@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { AiProviderSettings } from './types'
+import type { AiProviderSettings, ProviderConfig } from './types'
 
 let settings: AiProviderSettings
 const listResult = vi.fn()
@@ -128,6 +128,55 @@ describe('connectRelay', () => {
     expect(settings.providers).toEqual([])
   })
 
+  it('地址上拉不到列表就换下一个候选：火山这种不带 /v1 的地址原样能用', async () => {
+    listResult.mockImplementation(async (base: string) =>
+      base === 'https://ark.cn-beijing.volces.com/api/v3'
+        ? { ok: true, items: ITEMS }
+        : { ok: false, error: { code: 'listHttpError', raw: '404' } }
+    )
+    ensureCheckup.mockResolvedValue(passed)
+
+    const result = await connectRelay({
+      baseUrl: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
+      apiKey: 'sk-x'
+    })
+
+    expect(result.ok).toBe(true)
+    expect(listResult.mock.calls[0][0]).toBe('https://ark.cn-beijing.volces.com/api/v3')
+    expect(
+      settings.providers
+        .filter((p) => p.protocol !== 'anthropic-messages')
+        .every((p) => p.baseUrl === 'https://ark.cn-beijing.volces.com/api/v3')
+    ).toBe(true)
+  })
+
+  it('只填主机名、/v1 上没有列表：去掉 /v1 再试，用拉到的那个地址', async () => {
+    listResult.mockImplementation(async (base: string) =>
+      base === 'https://api.relay.cn'
+        ? { ok: true, items: ITEMS }
+        : { ok: false, error: { code: 'listHttpError', raw: 'not a model list' } }
+    )
+    ensureCheckup.mockResolvedValue(passed)
+
+    await connectRelay({ baseUrl: 'https://api.relay.cn', apiKey: 'sk-x' })
+
+    expect(listResult.mock.calls.map((call) => call[0])).toEqual([
+      'https://api.relay.cn/v1',
+      'https://api.relay.cn'
+    ])
+    expect(settings.providers.find((p) => p.id === 'relay-api-relay-cn')?.baseUrl).toBe(
+      'https://api.relay.cn'
+    )
+  })
+
+  it('密钥错：换地址也一样，不再试下一个', async () => {
+    listResult.mockResolvedValue({ ok: false, error: { code: 'unauthorized' } })
+
+    await connectRelay({ baseUrl: 'https://api.relay.cn', apiKey: 'bad' })
+
+    expect(listResult).toHaveBeenCalledTimes(1)
+  })
+
   it('拉不到模型列表：改问模型 ID', async () => {
     listResult.mockResolvedValue({ ok: false, error: { code: 'listHttpError', raw: '404' } })
 
@@ -167,7 +216,19 @@ describe('connectRelay', () => {
     })
 
     expect(result).toEqual({ ok: false, error: { code: 'modelNotFound' } })
-    expect(ensureCheckup).toHaveBeenCalledTimes(3)
+    // 两个候选地址 × 三种协议，Anthropic 那一路两个地址落到同一处，只试一次
+    expect(
+      ensureCheckup.mock.calls.map(([provider]) => [
+        (provider as ProviderConfig).protocol,
+        (provider as ProviderConfig).baseUrl
+      ])
+    ).toEqual([
+      ['openai-completions', 'https://api.relay.cn/v1'],
+      ['anthropic-messages', 'https://api.relay.cn'],
+      ['openai-responses', 'https://api.relay.cn/v1'],
+      ['openai-completions', 'https://api.relay.cn'],
+      ['openai-responses', 'https://api.relay.cn']
+    ])
     expect(settings.providers).toEqual([])
     // 只写过临时位置，而且用完删了
     expect(savedKeys.mock.calls.map((call) => call[0])).toEqual(['relay:api-relay-cn:trial'])

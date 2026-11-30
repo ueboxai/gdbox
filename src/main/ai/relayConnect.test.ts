@@ -27,24 +27,62 @@ vi.mock('./probe', () => ({
 import {
   classifyRelayModel,
   materializeRelay,
-  normalizeRelayRoot,
+  relayBaseCandidates,
+  stripRelayEndpoint,
   planRelayProviders,
   preferredCandidates,
   relaySlug
 } from './relayConnect'
 import type { ProviderConfig } from './types'
 
-describe('normalizeRelayRoot', () => {
+describe('stripRelayEndpoint', () => {
   it.each([
-    ['https://api.relay.cn', 'https://api.relay.cn'],
     ['https://api.relay.cn/', 'https://api.relay.cn'],
-    ['https://api.relay.cn/v1', 'https://api.relay.cn'],
-    ['https://api.relay.cn/v1/', 'https://api.relay.cn'],
-    ['https://api.relay.cn/v1/chat/completions', 'https://api.relay.cn'],
-    ['https://api.relay.cn/v1/messages', 'https://api.relay.cn'],
-    ['  https://api.relay.cn/proxy/v1  ', 'https://api.relay.cn/proxy']
+    ['https://api.relay.cn/v1/', 'https://api.relay.cn/v1'],
+    ['https://api.relay.cn/v1/chat/completions', 'https://api.relay.cn/v1'],
+    ['https://api.relay.cn/v1/messages', 'https://api.relay.cn/v1'],
+    ['https://ark.cn-beijing.volces.com/api/v3/models', 'https://ark.cn-beijing.volces.com/api/v3'],
+    ['  https://api.relay.cn/proxy/v1  ', 'https://api.relay.cn/proxy/v1']
   ])('%s → %s', (input, expected) => {
-    expect(normalizeRelayRoot(input)).toBe(expected)
+    expect(stripRelayEndpoint(input)).toBe(expected)
+  })
+})
+
+describe('relayBaseCandidates', () => {
+  const catalog = [
+    'https://open.bigmodel.cn/api/paas/v4',
+    'https://ark.cn-beijing.volces.com/api/v3',
+    'http://localhost:11434/v1'
+  ]
+  it.each([
+    // 只填主机名：先补 /v1，再试原样
+    ['https://api.relay.cn', ['https://api.relay.cn/v1', 'https://api.relay.cn']],
+    // 带了 /v1：先原样，再试去掉
+    ['https://api.relay.cn/v1', ['https://api.relay.cn/v1', 'https://api.relay.cn']],
+    // 粘成完整端点的：先去掉端点
+    [
+      'https://api.relay.cn/v1/chat/completions',
+      ['https://api.relay.cn/v1', 'https://api.relay.cn']
+    ],
+    // 别的路径或版本段：先原样，再试补 /v1
+    [
+      'https://ark.cn-beijing.volces.com/api/v3',
+      ['https://ark.cn-beijing.volces.com/api/v3', 'https://ark.cn-beijing.volces.com/api/v3/v1']
+    ],
+    ['https://relay.cn/openai', ['https://relay.cn/openai', 'https://relay.cn/openai/v1']],
+    // 只填了官方主机名：目录里同一主机的地址排在后面
+    [
+      'https://open.bigmodel.cn',
+      [
+        'https://open.bigmodel.cn/v1',
+        'https://open.bigmodel.cn',
+        'https://open.bigmodel.cn/api/paas/v4'
+      ]
+    ],
+    // 目录地址和用户给的一样时不重复
+    ['http://localhost:11434/v1/', ['http://localhost:11434/v1', 'http://localhost:11434']]
+  ])('%s', (input, expected) => {
+    expect(relayBaseCandidates(input, catalog)).toEqual(expected)
   })
 })
 
@@ -98,7 +136,7 @@ describe('planRelayProviders', () => {
   ]
 
   it('同一把密钥下的模型按用途和协议拆成几个来源', () => {
-    const plans = planRelayProviders('https://api.relay.cn', items, [])
+    const plans = planRelayProviders('https://api.relay.cn/v1', items, [])
     expect(plans.map((p) => [p.id, p.kind, p.protocol, p.baseUrl])).toEqual([
       ['relay-api-relay-cn-claude', 'chat', 'anthropic-messages', 'https://api.relay.cn'],
       ['relay-api-relay-cn', 'chat', 'openai-completions', 'https://api.relay.cn/v1'],
@@ -116,8 +154,15 @@ describe('planRelayProviders', () => {
     ])
   })
 
+  it('地址不带 /v1 的网关：OpenAI 兼容各路用原地址，Anthropic 那一路也用原地址', () => {
+    const plans = planRelayProviders('https://ark.cn-beijing.volces.com/api/v3', items, [])
+    expect(new Set(plans.map((p) => p.baseUrl))).toEqual(
+      new Set(['https://ark.cn-beijing.volces.com/api/v3'])
+    )
+  })
+
   it('目录认得的模型照目录补规格（生图的 imageApi、对话的上下文）', () => {
-    const plans = planRelayProviders('https://api.relay.cn', items, [])
+    const plans = planRelayProviders('https://api.relay.cn/v1', items, [])
     const image = plans.find((p) => p.kind === 'image')?.models[0]
     expect(image).toEqual({ id: 'gpt-image-2', imageApi: 'gpt-images' })
     const claude = plans.find((p) => p.protocol === 'anthropic-messages')?.models[0]
@@ -136,7 +181,7 @@ describe('planRelayProviders', () => {
         models: [{ id: 'old-model' }, { id: 'gpt-6.2-sol', displayName: '我的 GPT' }]
       }
     ] as ProviderConfig[]
-    const plan = planRelayProviders('https://api.relay.cn', items, existing).find(
+    const plan = planRelayProviders('https://api.relay.cn/v1', items, existing).find(
       (p) => p.id === 'relay-api-relay-cn'
     )
     expect(plan?.displayName).toBe('公司中转')
@@ -148,7 +193,7 @@ describe('planRelayProviders', () => {
 describe('materializeRelay', () => {
   it('几个来源共用一把密钥；没填密钥的不存', async () => {
     const plans = planRelayProviders(
-      'https://api.relay.cn',
+      'https://api.relay.cn/v1',
       [
         { id: 'claude-opus-5-5', supported_endpoint_types: ['anthropic'] },
         { id: 'gpt-image-2', supported_endpoint_types: ['image-generation'] }
