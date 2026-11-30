@@ -389,6 +389,59 @@ First work out why the install failed from the output above. If you can run comm
     sources: {
       title: 'Providers'
     },
+    mode: {
+      label: 'Configuration mode',
+      simple: 'Simple',
+      advanced: 'Advanced'
+    },
+    simple: {
+      addProvider: '+ Add provider',
+      addTitle: 'Add provider',
+      relay: 'API relay',
+      officialGroup: 'Official providers',
+      searchPlaceholder: 'Search providers',
+      noMatch: 'No matching providers',
+      back: 'Back',
+      baseUrl: 'API URL',
+      apiKey: 'API key',
+      getKey: 'Get an API key',
+      modelId: 'Model ID',
+      needModelId: 'Could not get the model list. Enter a model ID.',
+      connect: 'Connect',
+      connecting: 'Connecting…',
+      login: 'Sign in',
+      loggingIn: 'Waiting for browser sign-in…',
+      cancel: 'Cancel',
+      baseUrlInvalid: 'The API URL is not valid.',
+      groups: {
+        chat: 'Chat',
+        image: 'Image',
+        embedding: 'Embedding',
+        other: 'Other'
+      },
+      status: {
+        ok: 'Available',
+        notools: 'No tool support',
+        fail: 'Unavailable'
+      },
+      checking: 'Checking {model}…',
+      noTools: '{model} does not support tools and cannot be the main model.',
+      unusable: '{model} is unavailable.',
+      optionNoTools: ' (no tool support)',
+      optionFail: ' (unavailable)',
+      searchModels: 'Search models',
+      changeKey: 'Change',
+      newKey: 'New API key',
+      keyStillOld: ' The previous key is still in use.',
+      keyUpdated: 'API key updated.',
+      delete: 'Delete',
+      deleteTitle: 'Delete "{name}"?',
+      deleteRoles: '{roles} will be unset.',
+      loggedIn: 'Signed in',
+      otherRoles: 'Other uses',
+      advancedLink: 'Advanced configuration',
+      sameAsMain: 'Same as main model'
+    },
     list: {
       modelCount: '{count} models',
       empty: 'No providers yet',
@@ -3152,6 +3205,8 @@ First work out why the install failed from the output above. If you can run comm
       resumeFailed: "Couldn't resume: {reason}",
       autoResume:
         'Lost the connection to the model. Picking up again in {seconds}s (attempt {attempt}/{max}). Finished steps will not be redone.',
+      thinkingDowngraded: '{model} rejected the {from} thinking level. Using {to} instead.',
+      thinkingDisabled: '{model} rejected the {from} thinking level. Thinking is now off.',
       modelRetry:
         'The model gateway is not responding ({model}: {reason}). Resent automatically, still waiting. If this keeps up, stop and switch to another model or provider.',
       autoResumePersistent:

@@ -63,6 +63,7 @@ export function registerAppSettingsIPC(setAppIconTheme: SetAppIconTheme): void {
         autoRecoverEditorCrash?: boolean
         assetCrossVaultSearch?: boolean
         agentBrowserAllowLocalNetwork?: boolean
+        modelConfigMode?: 'simple' | 'advanced'
       }
     ) => {
       if (typeof settings.autoLaunch === 'boolean') {
@@ -142,6 +143,9 @@ export function registerAppSettingsIPC(setAppIconTheme: SetAppIconTheme): void {
       }
       if (typeof settings.agentBrowserAllowLocalNetwork === 'boolean') {
         appSettingsManager.setAgentBrowserAllowLocalNetwork(settings.agentBrowserAllowLocalNetwork)
+      }
+      if (settings.modelConfigMode === 'simple' || settings.modelConfigMode === 'advanced') {
+        appSettingsManager.setModelConfigMode(settings.modelConfigMode)
       }
       return { success: true }
     }

@@ -629,6 +629,26 @@ describe('agentEventDispatcher', () => {
       unregisterAgentHandler(SID)
     })
 
+    it('思考档位被降：说清是哪个模型、从哪一档降到哪一档', () => {
+      const onNotifyUsers = vi.fn()
+      registerAgentHandler({ sessionId: SID, chatSid: CHAT, onNotifyUsers })
+
+      bus.emit('agent-v3:thinking-downgraded', {
+        sessionId: SID,
+        model: 'Claude Opus 5.5',
+        from: 'max',
+        to: 'xhigh'
+      })
+
+      expect(onNotifyUsers).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'warning',
+          message: expect.stringMatching(/Claude Opus 5\.5.*max.*xhigh/)
+        })
+      )
+      unregisterAgentHandler(SID)
+    })
+
     it('工具进度带上工具名', () => {
       const onNotifyUsers = vi.fn()
       registerAgentHandler({ sessionId: SID, chatSid: CHAT, onNotifyUsers })

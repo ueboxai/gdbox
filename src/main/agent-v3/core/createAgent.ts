@@ -359,6 +359,8 @@ export interface SessionContext {
    * 用户看不出是工具卡了还是模型网关没回话 —— 实测干等了近十分钟以为死机了
    */
   onModelRetry?: (info: { attempt: number; reason: string; model: string }) => void
+  /** 用户选的思考档位发不出去，实际用了更低的一档（见 `streamFn.ts` 的 AgentModelHooks） */
+  onThinkingDowngraded?: (info: { model: string; from: string; to: string }) => void
   /** 子 agent 的工具命名空间白名单 */
   namespaces?: string[]
   /**
@@ -780,7 +782,10 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
     ctx.auditorJudges
   )
     ctx.toolSearchEnabled = false
-  const runtime = await resolveAgentModel(ctx.modelRequest, ctx.thinkingLevel, ctx.fastMode)
+  const runtime = await resolveAgentModel(ctx.modelRequest, ctx.thinkingLevel, ctx.fastMode, {
+    // ctx 上的回调是 agent 建好之后才挂上的，这里晚绑定
+    onThinkingDowngraded: (info) => ctx.onThinkingDowngraded?.(info)
+  })
   const { selection, models, summaryModel } = runtime
   // 工作室模式：模型请求按网关的实际反应自适应排队、卡死重发（见 `core/team/requestGate.ts`）。
   // 子 agent 经 `...parent` 继承这个开关，队员、验收员、`task` 子任务共用同一个名额池。

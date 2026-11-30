@@ -11,7 +11,18 @@ export interface AgentToolPreferences {
   residentTools: Record<string, boolean>
 }
 
+export type ModelConfigMode = 'simple' | 'advanced'
+
 export const appSettingsAPI = {
+  async getModelConfigMode(): Promise<ModelConfigMode> {
+    return (await window.api.appSettings.get()).modelConfigMode === 'advanced'
+      ? 'advanced'
+      : 'simple'
+  },
+  async setModelConfigMode(mode: ModelConfigMode): Promise<void> {
+    const result = await window.api.appSettings.set({ modelConfigMode: mode })
+    unwrapResult({ ...result, data: undefined })
+  },
   async getToolSearchEnabled(): Promise<boolean> {
     return (await window.api.appSettings.get()).agentToolSearchEnabled === true
   },

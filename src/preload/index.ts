@@ -134,6 +134,8 @@ const GENERIC_EVENT_CHANNELS = new Set([
   'agent-v3:auto-resume',
   // 模型请求卡住、网关已自动重发。不说一声的话最后一张卡片一直转圈，看着像死机
   'agent-v3:model-retry',
+  // 用户选的思考档位被服务商拒了，已改用更低的一档。不说的话用户以为还在按原来那档跑
+  'agent-v3:thinking-downgraded',
   // agent 反问用户。界面在时间线上长一张选项卡片，用户点完经 question-reply 回传
   'agent-v3:question-required',
   // 这条内核 session **真的**空出来了（锁放了、run 摘了）。界面上排队的跟进消息等的是
@@ -1911,6 +1913,13 @@ const api = {
     test: (draft: unknown, modelId: string) =>
       ipcRenderer.invoke('ai-provider:test', draft, modelId),
     listModels: (draft: unknown) => ipcRenderer.invoke('ai-provider:list-models', draft),
+    /** 精简配置：按地址和密钥连一个中转站，自动拆来源、给空着的角色挑模型 */
+    relayConnect: (input: { baseUrl: string; apiKey: string; modelId?: string }) =>
+      ipcRenderer.invoke('ai-provider:relay-connect', input),
+    /** 体检一个已保存的模型（用到才测，结果有缓存） */
+    checkup: (providerId: string, modelId: string, force?: boolean) =>
+      ipcRenderer.invoke('ai-provider:checkup', providerId, modelId, force),
+    checkups: () => ipcRenderer.invoke('ai-provider:checkups'),
     revealConfig: () => ipcRenderer.invoke('ai-provider:reveal-config'),
     /**
      * 用系统浏览器走一次 OAuth。

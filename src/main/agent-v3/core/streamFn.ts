@@ -16,6 +16,7 @@ import {
 
 import { isOpenCodeEndpoint, openCodeHeaders } from '../../ai/opencode'
 import { isFreeOnFailureModel } from '../../ai/creatorPlan/apply'
+import { openModelLearned } from '../../ai/modelLearned'
 import { readSettings } from '../../ai/store'
 import {
   ModelNotConfiguredError,
@@ -26,7 +27,9 @@ import {
 } from '../../ai/resolveModel'
 import type { AiProviderSettings, ModelRequest, ModelRole } from '../../ai/types'
 import { classifyProviderError } from '../host/providerError'
+import { parseOverflowNumbers } from './contextOverflow'
 import { thinkingOffFields, toPiProvider } from './piModel'
+import { capThinkingLevel, rejectedBetween, thinkingFallbacks } from './thinkingFallback'
 import { isTransientBadRequest } from './team/requestGate'
 import { labelToolResultImages } from './toolImageLabels'
 import { currentTurnHasImages } from './visionRouting'
@@ -284,6 +287,39 @@ function learnImageRejection(retry: AssistantMessageEventStream, model: Model<Ap
     .catch(() => {})
 }
 
+/** 这条流收尾之后：正常结束调 `ok`，以报错结束调 `failed`（被用户停掉的两边都不调） */
+function whenSettled(
+  stream: AssistantMessageEventStream,
+  ok: () => void,
+  failed: () => void
+): void {
+  const result = (stream as { result?: () => Promise<unknown> })?.result
+  if (typeof result !== 'function') return
+  void Promise.resolve(result.call(stream))
+    .then((value) => value as { stopReason?: string })
+    .then((message) => {
+      if (message?.stopReason === 'aborted') return
+      if (message?.stopReason === 'error') failed()
+      else ok()
+    })
+    .catch(() => {})
+}
+
+/** Claude 的思考请求现在按哪种格式发。只有 Anthropic Messages 那条路读这一位（见 piModel.ts 的 compatFor） */
+function thinkingFormatOf(model: Model<Api>): 'adaptive' | 'budget' {
+  const compat = model.compat as { forceAdaptiveThinking?: boolean } | undefined
+  return compat?.forceAdaptiveThinking ? 'adaptive' : 'budget'
+}
+
+/** 换一种思考请求格式发。别的协议没有这回事，原样返回 */
+function withThinkingFormat(model: Model<Api>, format: 'adaptive' | 'budget'): Model<Api> {
+  if (model.api !== 'anthropic-messages' || thinkingFormatOf(model) === format) return model
+  return {
+    ...model,
+    compat: { ...(model.compat ?? {}), forceAdaptiveThinking: format === 'adaptive' }
+  } as Model<Api>
+}
+
 /**
  * 有的厂商把错误原因放在响应体顶层（硅基流动：`{"code":20041,"message":"…not a VLM…"}`），
  * OpenAI SDK 只认 `{"error":{…}}`，于是报错只剩一句 `400 status code (no body)`，
@@ -447,10 +483,19 @@ function withPin(stored: AiProviderSettings, request: ModelRequest): AiProviderS
     : stored
 }
 
+export interface AgentModelHooks {
+  /**
+   * 用户选的思考档位发不出去，实际用了更低的一档。一次运行只说一次：
+   * 之后每个请求都照着降过的发，逐条说只会刷屏。
+   */
+  onThinkingDowngraded?: (info: { model: string; from: string; to: string }) => void
+}
+
 export async function resolveAgentModel(
   request: ModelRequest = {},
   thinkingLevel?: ThinkingLevelChoice,
-  fastMode = false
+  fastMode = false,
+  hooks: AgentModelHooks = {}
 ): Promise<AgentModelRuntime> {
   const settings = withPin(await readSettings(), request)
   const models = getModels(settings)
@@ -462,6 +507,15 @@ export async function resolveAgentModel(
   }
 
   const reasoning = toPiReasoning(thinkingLevel)
+  const learned = await openModelLearned()
+  /** 这次运行里，思考档位换着试了一整圈都不通的模型：不再试 */
+  const fallbackExhausted = new Set<string>()
+  let downgradeNoted = false
+  const noteDowngrade = (model: Model<Api>, from: string, to: string): void => {
+    if (downgradeNoted) return
+    downgradeNoted = true
+    hooks.onThinkingDowngraded?.({ model: model.name || model.id, from, to })
+  }
 
   /** 这次请求实际发给谁。平时就是 selection；这一轮带图而它看不了，换成视觉模型 */
   interface Target {
@@ -511,10 +565,20 @@ export async function resolveAgentModel(
     imageFallback: boolean
   ): AssistantMessageEventStream => {
     // 记下来收不了图的，按纯文本模型发：pi 会把图换成占位文字
-    const model: Model<Api> =
+    const plain: Model<Api> =
       acceptsImages(target.model) && !seesImages(target.model)
         ? { ...target.model, input: ['text'] }
         : target.model
+    // 这个模型上次试出来的发法（见 ai/modelLearned.ts）：思考格式照试通的那种发
+    const learnedKey = {
+      providerId: target.providerId,
+      modelId: target.modelId,
+      baseUrl: plain.baseUrl
+    }
+    const known = learned.get(learnedKey)
+    const model: Model<Api> = known?.thinkingFormat
+      ? withThinkingFormat(plain, known.thinkingFormat)
+      : plain
     // 对话里的多媒体引用，这个模型能直接收哪几类链接，见 promptMedia.ts
     const urlKinds = mediaUrlKinds(settings, target.providerId, target.modelId)
     const projected = projectSafely(context, target.providerId)
@@ -542,45 +606,120 @@ export async function resolveAgentModel(
           return { ...current, service_tier: 'priority' }
         }
       : options?.onPayload
-    // 「不思考」在有几家端点上光传 off 不管用，要补自家字段（见 thinkingOffFields）
-    const offFields = thinkingLevel === 'off' ? thinkingOffFields(model.baseUrl) : undefined
+    // 用户选的这一档记过被拒：直接用试出来通的那一档，不再先撞一次 400
+    const supportedLevels = getSupportedThinkingLevels(model) as string[]
+    const adaptable = !!reasoning && String(reasoning) !== 'off' && model.reasoning === true
+    const level: string | undefined = adaptable
+      ? capThinkingLevel(reasoning, supportedLevels, known?.rejectedLevels ?? [])
+      : reasoning
+    if (adaptable && level !== reasoning) noteDowngrade(model, reasoning, level as string)
     // OpenCode 要一段对话一个稳定的会话 id；pi 给的缓存键正好是这个粒度，
     // 压缩后换键时前缀缓存本来也失效了。凭据层那个随机 id 只给一次性请求兜底
     const sessionHeaders =
       options?.sessionId && isOpenCodeEndpoint(model.baseUrl)
         ? { headers: { ...options.headers, ...openCodeHeaders(options.sessionId) } }
         : {}
-    const baseOptions = {
-      ...options,
-      ...sessionHeaders,
-      // Google 两个适配器见到非全局 fetch 直接抛错（同 requestDiagnostics），只给 OpenAI 系
-      ...(String(model.api).startsWith('openai-')
-        ? {
-            fetch: withTopLevelErrorMessage(
-              options?.fetch ?? ((input, init) => globalThis.fetch(input, init))
-            )
-          }
-        : {}),
-      ...(reasoning ? { reasoning } : {}),
-      ...(offFields ? { samplingParams: { ...options?.samplingParams, ...offFields } } : {}),
-      ...(priority ? { onPayload: previousOnPayload } : {})
-    }
-    const firstTry = models.streamSimple(model, outgoing, {
-      ...baseOptions,
-      ...(hasMedia
-        ? {
-            onPayload: async (payload: unknown, payloadModel: Model<Api>) => {
-              const upstream = await previousOnPayload?.(payload, payloadModel)
-              const current = upstream === undefined ? payload : upstream
-              const rewritten = await rewriteMediaInPayload(current, {
-                urlFor: mediaUrlFor,
-                isRemoved: isObjectRemoved
-              })
-              return rewritten === undefined ? upstream : rewritten
+    /** 按某一档思考发时的请求选项。平时只用一次；思考被拒换着试时每一档各算一份 */
+    const optionsFor = (attemptLevel: string | undefined): NonNullable<Parameters<StreamFn>[2]> => {
+      // 「不思考」在有几家端点上光传 off 不管用，要补自家字段（见 thinkingOffFields）
+      const offFields = attemptLevel === 'off' ? thinkingOffFields(model.baseUrl) : undefined
+      return {
+        ...options,
+        ...sessionHeaders,
+        // Google 两个适配器见到非全局 fetch 直接抛错（同 requestDiagnostics），只给 OpenAI 系
+        ...(String(model.api).startsWith('openai-')
+          ? {
+              fetch: withTopLevelErrorMessage(
+                options?.fetch ?? ((input, init) => globalThis.fetch(input, init))
+              )
             }
+          : {}),
+        ...(attemptLevel ? { reasoning: attemptLevel as ThinkingLevel } : {}),
+        ...(offFields ? { samplingParams: { ...options?.samplingParams, ...offFields } } : {}),
+        ...(priority ? { onPayload: previousOnPayload } : {})
+      }
+    }
+    const baseOptions = optionsFor(level)
+    const mediaPayload = hasMedia
+      ? {
+          onPayload: async (payload: unknown, payloadModel: Model<Api>) => {
+            const upstream = await previousOnPayload?.(payload, payloadModel)
+            const current = upstream === undefined ? payload : upstream
+            const rewritten = await rewriteMediaInPayload(current, {
+              urlFor: mediaUrlFor,
+              isRemoved: isObjectRemoved
+            })
+            return rewritten === undefined ? upstream : rewritten
           }
-        : {})
-    })
+        }
+      : {}
+    const start = (
+      attemptModel: Model<Api>,
+      attemptLevel: string | undefined
+    ): AssistantMessageEventStream =>
+      models.streamSimple(attemptModel, outgoing, { ...optionsFor(attemptLevel), ...mediaPayload })
+
+    /*
+     * 带着思考档位的请求被拒（400）：换着发几次看哪种通（顺序见 thinkingFallback.ts），
+     * 通了就记下来，下次直接照着发。只看第一个事件，所以这时还没有任何输出、也没执行过工具。
+     * 多媒体链接拉不下来、上下文超长的 400 各有各的处理，不在这里试。
+     * 这次运行里整条试完都不通过一次，就不再试：那不是思考档位的问题，重试只是白发请求。
+     */
+    const fallbackKey = `${target.providerId}/${target.modelId}`
+    const attempts =
+      adaptable && level && level !== 'off' && !fallbackExhausted.has(fallbackKey)
+        ? thinkingFallbacks({
+            level,
+            supported: supportedLevels,
+            canFlipFormat: model.api === 'anthropic-messages',
+            rejected: known?.rejectedLevels
+          })
+        : []
+    const flipped = thinkingFormatOf(model) === 'adaptive' ? 'budget' : 'adaptive'
+    const withFallback = (
+      current: AssistantMessageEventStream,
+      index: number
+    ): AssistantMessageEventStream => {
+      const attempt = attempts[index]
+      if (!attempt) return current
+      return retryOnFirstError(
+        current,
+        model,
+        (message) =>
+          classifyProviderError(message).statusCode === 400 &&
+          !isMediaFetchError(message) &&
+          !isTransientBadRequest(model, message) &&
+          Object.keys(parseOverflowNumbers(message)).length === 0,
+        (message) => {
+          console.warn(
+            `[streamFn] ${fallbackKey} 带 ${level} 思考的请求被拒（${message.slice(0, 120)}），` +
+              (attempt.flipFormat ? `换成 ${flipped} 格式重发` : `改用 ${attempt.level} 重发`)
+          )
+          const next = start(
+            attempt.flipFormat ? withThinkingFormat(model, flipped) : model,
+            attempt.level
+          )
+          whenSettled(
+            next,
+            () => {
+              if (attempt.flipFormat) {
+                learned.note(learnedKey, { thinkingFormat: flipped })
+                return
+              }
+              learned.note(learnedKey, {
+                rejectedLevels: rejectedBetween(level as string, attempt.level, supportedLevels)
+              })
+              noteDowngrade(model, reasoning as string, attempt.level)
+            },
+            () => {
+              if (index === attempts.length - 1) fallbackExhausted.add(fallbackKey)
+            }
+          )
+          return withFallback(next, index + 1)
+        }
+      )
+    }
+    const firstTry = withFallback(start(model, level), 0)
     const stream = hasMedia
       ? retryOnFirstError(firstTry, model, isMediaFetchError, () => {
           const keys = mediaRefKeys(outgoing)

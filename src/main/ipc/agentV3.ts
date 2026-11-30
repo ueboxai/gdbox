@@ -392,6 +392,16 @@ function notifyModelRetry(
   })
 }
 
+/** 思考档位被降了一档：界面在时间线上说一声。文案归渲染层（双语） */
+function notifyThinkingDowngraded(
+  sender: WebContents,
+  sessionId: string,
+  info: { model: string; from: string; to: string }
+): void {
+  if (sender.isDestroyed()) return
+  sender.send('agent-v3:thinking-downgraded', { sessionId, ...info })
+}
+
 export interface AgentV3ExecuteArgs {
   sessionId: string
   prompt: string
@@ -1167,6 +1177,7 @@ export function registerAgentV3IPC(): void {
       })
       ctx.autoResumeAttempt = () => autoResume.attempts
       ctx.onModelRetry = (info) => notifyModelRetry(sender, sessionId, info, autoResume.attempts)
+      ctx.onThinkingDowngraded = (info) => notifyThinkingDowngraded(sender, sessionId, info)
       const deliver = autoResume.wrap(bridge)
       agent.subscribe(async (event) => {
         // 同步标记，赶在下面那次落盘的 await 之前：见 `ActiveAgentRun.ending`
@@ -1585,6 +1596,7 @@ export function registerAgentV3IPC(): void {
       })
       ctx.autoResumeAttempt = () => autoResume.attempts
       ctx.onModelRetry = (info) => notifyModelRetry(sender, sessionId, info, autoResume.attempts)
+      ctx.onThinkingDowngraded = (info) => notifyThinkingDowngraded(sender, sessionId, info)
       const deliver = autoResume.wrap(bridge)
       agent.subscribe(async (e) => {
         // 同步标记，赶在下面那次落盘的 await 之前：见 `ActiveAgentRun.ending`

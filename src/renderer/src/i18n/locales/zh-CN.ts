@@ -397,6 +397,59 @@ export default {
     sources: {
       title: '服务商'
     },
+    mode: {
+      label: '配置方式',
+      simple: '精简',
+      advanced: '高级'
+    },
+    simple: {
+      addProvider: '+ 添加服务商',
+      addTitle: '添加服务商',
+      relay: '中转站',
+      officialGroup: '官方服务商',
+      searchPlaceholder: '搜索服务商',
+      noMatch: '没有匹配的服务商',
+      back: '返回',
+      baseUrl: 'API 地址',
+      apiKey: 'API 密钥',
+      getKey: '获取 API 密钥',
+      modelId: '模型 ID',
+      needModelId: '未能获取模型列表，请填写模型 ID。',
+      connect: '连接',
+      connecting: '连接中…',
+      login: '登录',
+      loggingIn: '等待浏览器登录…',
+      cancel: '取消',
+      baseUrlInvalid: 'API 地址格式不正确。',
+      groups: {
+        chat: '对话',
+        image: '生图',
+        embedding: '嵌入',
+        other: '其他'
+      },
+      status: {
+        ok: '可用',
+        notools: '不支持工具',
+        fail: '无法使用'
+      },
+      checking: '正在检测 {model}…',
+      noTools: '{model} 不支持工具，不能作为主模型。',
+      unusable: '{model} 无法使用。',
+      optionNoTools: '（不支持工具）',
+      optionFail: '（无法使用）',
+      searchModels: '搜索模型',
+      changeKey: '修改',
+      newKey: '新的 API 密钥',
+      keyStillOld: '仍在使用原来的密钥。',
+      keyUpdated: 'API 密钥已更新。',
+      delete: '删除',
+      deleteTitle: '删除「{name}」？',
+      deleteRoles: '{roles}将变为未设置。',
+      loggedIn: '已登录',
+      otherRoles: '其他用途',
+      advancedLink: '高级配置',
+      sameAsMain: '同主模型'
+    },
     list: {
       modelCount: '{count} 个模型',
       empty: '暂无服务商',
@@ -3078,6 +3131,8 @@ export default {
       resumeFailed: '无法从断点继续：{reason}',
       autoResume:
         '模型连接中断，{seconds} 秒后自动继续（第 {attempt}/{max} 次）。已完成的步骤不会重复执行。',
+      thinkingDowngraded: '{model} 的 {from} 思考档位请求被拒，已改用 {to}。',
+      thinkingDisabled: '{model} 的 {from} 思考档位请求被拒，已改为不思考。',
       modelRetry:
         '模型网关无响应（{model}：{reason}），已自动重发，正在等待。如持续出现，可停止后更换模型或渠道。',
       autoResumePersistent:

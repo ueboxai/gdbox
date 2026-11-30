@@ -989,6 +989,41 @@ export interface ProviderLinkPreview {
   groups: ProviderLinkGroup[]
 }
 
+/** 精简配置连中转站时，自动挑主模型试过的那几个 */
+export interface RelayConnectTried {
+  modelId: string
+  passed: boolean
+  /** 请求不通时的原因 */
+  failure?: ProbeFailure
+  /** 通了但不会调工具 */
+  toolsRejected?: boolean
+}
+
+export type RelayConnectResponse =
+  | {
+      ok: true
+      data: {
+        view: SettingsView
+        providerIds: string[]
+        /** 这次自动绑上的角色（原来空着的） */
+        bound: ModelRole[]
+        tried: RelayConnectTried[]
+      }
+    }
+  /** `needsModelId`：拉不到模型列表，界面改问一个模型 ID */
+  | { ok: false; error: ProbeFailure; needsModelId?: boolean }
+
+/** 体检缓存里的一条（设置页和团队页共用一份） */
+export interface ModelCheckupView {
+  providerId: string
+  modelId: string
+  at: number
+  reachable: boolean
+  tools: 'ok' | 'fail'
+  vision?: 'ok' | 'fail'
+  failure?: ProbeFailure
+}
+
 export interface ProviderDraft {
   id: string
   displayName: string

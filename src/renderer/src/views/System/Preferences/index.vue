@@ -18,6 +18,9 @@ import ProfileTools from './panels/ProfileTools.vue'
 import ProfileUsage from './panels/Usage/ProfileUsage.vue'
 import ProfileTeam from './panels/ProfileTeam.vue'
 import AIProviderSettings from './panels/AIProviders/AIProviderSettings.vue'
+import SimpleModelSettings from './panels/AIProviders/SimpleModelSettings.vue'
+import AppSegmented from '@renderer/components/AppSegmented.vue'
+import { useModelConfigMode } from './panels/AIProviders/useModelConfigMode'
 import AgentV3DebugPanel from './panels/AgentV3Debug/AgentV3DebugPanel.vue'
 import McpSettings from './panels/Mcp/McpSettings.vue'
 import ProfileProject from './panels/ProfileProject.vue'
@@ -34,6 +37,9 @@ const { t } = useI18n()
 
 // 当前激活的菜单 key
 const activeKey = ref<string>('general')
+/** 「模型」页用精简还是高级界面，页头右上角切换 */
+const modelConfig = useModelConfigMode()
+const MODEL_CONFIG_MODES = ['simple', 'advanced'] as const
 const route = useRoute()
 const router = useRouter()
 
@@ -153,6 +159,15 @@ function handleMenuChange(key: string): void {
         <!-- 顶部 Header -->
         <header class="preferences-header">
           <h2 class="header-title">{{ currentTitle }}</h2>
+          <AppSegmented
+            v-if="activeKey === 'models' && modelConfig.ready.value"
+            :model-value="modelConfig.mode.value"
+            :options="MODEL_CONFIG_MODES"
+            :aria-label="t('aiProvider.mode.label')"
+            @update:model-value="modelConfig.setMode"
+          >
+            <template #default="{ option }">{{ t(`aiProvider.mode.${option}`) }}</template>
+          </AppSegmented>
         </header>
 
         <!-- 内容滚动区 -->
@@ -199,7 +214,12 @@ function handleMenuChange(key: string): void {
             <ProfileUsage v-else-if="activeKey === 'usage'" />
 
             <!-- 模型：服务商与默认模型，内容多，单独一页 -->
-            <AIProviderSettings v-else-if="activeKey === 'models'" />
+            <template v-else-if="activeKey === 'models'">
+              <template v-if="modelConfig.ready.value">
+                <SimpleModelSettings v-if="modelConfig.mode.value === 'simple'" />
+                <AIProviderSettings v-else />
+              </template>
+            </template>
 
             <!-- 团队：各模型在团队模式里的检测结论和履历，和制作人招人时看的是同一份账 -->
             <ProfileTeam v-else-if="activeKey === 'team'" />

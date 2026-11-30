@@ -1,6 +1,14 @@
 import { unwrapResult } from '@renderer/common/utils'
 import { invalidateModelLimitsCache } from '@renderer/services/notebook/contextBudget'
-import type { AiProviderResult, ModelBinding, SettingsView } from '@core/shared/aiProvider'
+import type { ModelCheckup } from '@core/shared/agentTeam'
+import type {
+  AiProviderResult,
+  ModelBinding,
+  ModelCheckupView,
+  ProbeFailure,
+  RelayConnectResponse,
+  SettingsView
+} from '@core/shared/aiProvider'
 
 function unwrapAiProviderResult<T>(result: AiProviderResult<T>, defaultError: string): T {
   if (result.ok) {
@@ -19,6 +27,33 @@ function unwrapAiProviderResult<T>(result: AiProviderResult<T>, defaultError: st
 export const aiProviderAPI = {
   getSettings(): Promise<SettingsView> {
     return window.api.aiProvider.getSettings()
+  },
+
+  /*
+   * 下面三个不走 unwrap：失败要由界面就地说清楚原因（密钥错、拉不到列表要改问模型 ID、
+   * 某个模型不会调工具），抛成一句通用错误就丢了这些信息。
+   */
+
+  /** 精简配置：按地址和密钥连一个中转站 */
+  relayConnect(input: {
+    baseUrl: string
+    apiKey: string
+    modelId?: string
+  }): Promise<RelayConnectResponse> {
+    return window.api.aiProvider.relayConnect({ ...input })
+  },
+
+  /** 体检一个已保存的模型。有新鲜结论直接回，没有才真去测 */
+  checkup(
+    providerId: string,
+    modelId: string,
+    force = false
+  ): Promise<{ ok: true; data: ModelCheckup } | { ok: false; error: ProbeFailure }> {
+    return window.api.aiProvider.checkup(providerId, modelId, force)
+  },
+
+  checkups(): Promise<ModelCheckupView[]> {
+    return window.api.aiProvider.checkups()
   },
 
   async setAgentRole(

@@ -669,6 +669,24 @@ export function initAgentEventDispatcher(): void {
     )
   })
 
+  // ── 思考档位被拒，已改用更低的一档 ──────────────────────────────────
+  on(
+    'agent-v3:thinking-downgraded',
+    (data: { sessionId: string; model: string; from: string; to: string }) => {
+      if (!data?.sessionId) return
+      notify(
+        data.sessionId,
+        i18n.global.t(
+          data.to === 'off'
+            ? 'assistant.agentMode.thinkingDisabled'
+            : 'assistant.agentMode.thinkingDowngraded',
+          { model: data.model, from: data.from, to: data.to }
+        ),
+        'warning'
+      )
+    }
+  )
+
   // ── 结束 ────────────────────────────────────────────────────────────
   on('agent-v3:done', (data: { sessionId: string }) => {
     if (!data?.sessionId) return
