@@ -497,6 +497,21 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
     }
   }
 
+  /** 去掉某张提问卡片的自动作答时刻：有人开始答了，倒计时撤掉 */
+  function holdQuestion(agentSessionId: string, toolCallId: string): void {
+    const state = getStreamByAgentSession(agentSessionId)
+    if (!state) return
+
+    for (const entry of state.agentProcess) {
+      if (entry.type !== 'question' || entry.data?.toolCallId !== toolCallId) continue
+      if (entry.data.autoAnswerAt === undefined) return
+      const next = { ...entry.data }
+      delete next.autoAnswerAt
+      entry.data = next
+      return
+    }
+  }
+
   /**
    * 这条对话有没有一张还没答的提问卡片。**按 chatSid 查**，给侧边栏用。
    *
@@ -744,6 +759,7 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
     pushQuestion,
     hasPendingQuestion,
     resolveQuestion,
+    holdQuestion,
     closePendingQuestions,
     updateLastAgentProcess,
     flushBuffer,

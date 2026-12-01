@@ -148,6 +148,8 @@ const GENERIC_EVENT_CHANNELS = new Set([
   'agent-v3:runs-elsewhere',
   // 提问卡片在别的窗口里答过了，发起窗口要把自己那张也收成只读
   'agent-v3:question-settled',
+  // 有人开始答提问卡片了，倒计时撤掉。答题的窗口可能不是发起窗口
+  'agent-v3:question-held',
   'agent-v3:start',
   'agent-v3:stopped',
   'agent-v3:step',
@@ -1427,6 +1429,10 @@ const api = {
       answers?: string[]
     }): void => {
       ipcRenderer.send('agent-v3:question-reply', args)
+    },
+    /** 用户开始答提问卡片了：撤掉「全部权限」档的自动作答倒计时，一直等他答完 */
+    holdQuestion: (args: { toolCallId: string }): void => {
+      ipcRenderer.send('agent-v3:question-hold', args)
     },
     /**
      * 刷新页面后重新接回还在跑的内核 session。

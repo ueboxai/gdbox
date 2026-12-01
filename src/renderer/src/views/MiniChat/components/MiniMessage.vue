@@ -42,6 +42,7 @@
             v-else-if="block.kind === 'question'"
             :question="block.question"
             @answer="(action, answers) => onQuestionAnswer(block.question, action, answers)"
+            @hold="onQuestionHold(block.question)"
           />
           <div v-else-if="block.kind === 'text'" class="assistant-text">
             <MarkdownRenderer :content="block.text" :streaming="message.status === 'typing'" />
@@ -115,7 +116,10 @@ import type { StepPart } from '@renderer/views/Assistant/components/agentSteps'
 import MessageSources from '@renderer/views/Assistant/components/MessageSources.vue'
 import UserBubble from '@renderer/views/Assistant/components/UserBubble.vue'
 import AskUserCard from '@renderer/views/Assistant/components/AskUserCard.vue'
-import { answerAgentQuestion } from '@renderer/views/Assistant/composables/agentEventDispatcher'
+import {
+  answerAgentQuestion,
+  holdAgentQuestion
+} from '@renderer/views/Assistant/composables/agentEventDispatcher'
 import { AGENT_RESUME_ACTION } from '@renderer/views/Assistant/composables/agentHandlerShared'
 import { finalReplyText } from '@renderer/views/Assistant/composables/finalReplyText'
 import { useReadAloud } from '@renderer/views/Assistant/composables/useReadAloud'
@@ -232,6 +236,10 @@ function onQuestionAnswer(
 ): void {
   if (!question.sessionId) return
   answerAgentQuestion(question.sessionId, question.toolCallId, action, answers)
+}
+
+function onQuestionHold(question: AgentQuestionItem): void {
+  if (question.sessionId) holdAgentQuestion(question.sessionId, question.toolCallId)
 }
 
 const timelineText = computed(() => joinTimelineText(props.message.agentProcess || []))

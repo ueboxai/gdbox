@@ -37,6 +37,9 @@
  * `autoAnswerAfterMs`：到点没人答，就按每一问的推荐项（第一个选项）作答，
  * 回给模型时注明是自动选的。卡片上画倒计时，人在场时照样能抢先改选。
  *
+ * 人一碰卡片（点选项、打字、翻页），倒计时就撤掉、改回一直等：人在场，就等他答完，
+ * 不拿三分钟去催一个正在答题的人（issue #93）。渲染层经 `agent-v3:question-hold` 告知。
+ *
  * ## 为什么是三态而不是两态
  *
  * MCP 的 elicitation 规范强制 accept / decline / cancel 三态，理由是
@@ -62,6 +65,7 @@ import {
 import { notifyAgentRun } from './runObserver'
 
 const REPLY_CHANNEL = 'agent-v3:question-reply'
+const HOLD_CHANNEL = 'agent-v3:question-hold'
 
 /** 用户对一次提问的处置。语义见文件头 */
 export type QuestionAction = AgentQuestionAction
@@ -165,6 +169,7 @@ export function createQuestionRequester(
         settled = true
         if (autoTimer) clearTimeout(autoTimer)
         ipcMain.removeListener(REPLY_CHANNEL, handler)
+        ipcMain.removeListener(HOLD_CHANNEL, onHold)
         signal?.removeEventListener('abort', onAbort)
         sender.off('destroyed', onSenderGone)
         pendingQuestions.delete(req.toolCallId)
@@ -231,7 +236,23 @@ export function createQuestionRequester(
         finish({ action: 'cancel' })
       }
 
+      /** 人开始答了：撤掉倒计时，改回一直等。补发用的那份也去掉截止时刻，刷新后不再倒数 */
+      const onHold = (_event: Electron.IpcMainEvent, data: { toolCallId?: string }): void => {
+        if (data?.toolCallId !== req.toolCallId || !autoTimer) return
+        clearTimeout(autoTimer)
+        autoTimer = undefined
+        const entry = pendingQuestions.get(req.toolCallId)
+        if (entry) delete entry.payload.autoAnswerAt
+        if (!sender.isDestroyed()) {
+          sender.send('agent-v3:question-held', {
+            sessionId: req.sessionId,
+            toolCallId: req.toolCallId
+          })
+        }
+      }
+
       ipcMain.on(REPLY_CHANNEL, handler)
+      ipcMain.on(HOLD_CHANNEL, onHold)
       signal?.addEventListener('abort', onAbort, { once: true })
       sender.once('destroyed', onSenderGone)
 

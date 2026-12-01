@@ -1,17 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const ipcHandlers = new Set<(...args: unknown[]) => void>()
+/** 监听器 -> 通道。回答和「开始答了」走两条通道，不能互相串 */
+const ipcHandlers = new Map<(...args: unknown[]) => void, string>()
 
 vi.mock('electron', () => ({
   ipcMain: {
-    on: (_channel: string, handler: (...args: unknown[]) => void) => {
-      ipcHandlers.add(handler)
+    on: (channel: string, handler: (...args: unknown[]) => void) => {
+      ipcHandlers.set(handler, channel)
     },
     removeListener: (_channel: string, handler: (...args: unknown[]) => void) => {
       ipcHandlers.delete(handler)
     }
   }
 }))
+
+function emitIpc(channel: string, payload: unknown): void {
+  for (const [handler, ch] of [...ipcHandlers]) {
+    if (ch === channel) handler({} as never, payload)
+  }
+}
 
 import {
   createQuestionRequester,
@@ -75,9 +82,7 @@ function request(overrides: Partial<QuestionRequest> = {}): QuestionRequest {
 
 /** 回复一次提问：模拟渲染层点了按钮 */
 function reply(toolCallId: string, action: QuestionAction, answers?: string[]): void {
-  for (const handler of [...ipcHandlers]) {
-    handler({} as never, { toolCallId, action, answers })
-  }
+  emitIpc('agent-v3:question-reply', { toolCallId, action, answers })
 }
 
 describe('createQuestionRequester', () => {
@@ -224,6 +229,45 @@ describe('createQuestionRequester', () => {
     vi.advanceTimersByTime(3 * 60_000)
 
     await expect(pending).resolves.toEqual({ action: 'accept', answers: ['顺带改音频概览'] })
+  })
+
+  it('人开始答了就撤掉倒计时，一直等他答完（issue #93）', async () => {
+    const sender = fakeSender(1)
+    const pending = createQuestionRequester(sender as never)(
+      request({ autoAnswerAfterMs: 3 * 60_000 })
+    )
+
+    emitIpc('agent-v3:question-hold', { toolCallId: 'call-1' })
+    expect(sender.send).toHaveBeenLastCalledWith('agent-v3:question-held', {
+      sessionId: 'session-1',
+      toolCallId: 'call-1'
+    })
+
+    vi.advanceTimersByTime(60 * 60_000)
+    expect(hasPendingQuestion('session-1')).toBe(true)
+
+    // 刷新后补发的那份不再带截止时刻
+    sender.send.mockClear()
+    resendPendingQuestions(sender as never, ['session-1'])
+    expect(sender.send).toHaveBeenCalledWith(
+      'agent-v3:question-required',
+      expect.not.objectContaining({ autoAnswerAt: expect.anything() })
+    )
+
+    reply('call-1', 'accept', ['顺带改音频概览'])
+    await expect(pending).resolves.toEqual({ action: 'accept', answers: ['顺带改音频概览'] })
+  })
+
+  it('别的提问的 hold 不影响这一问的倒计时', async () => {
+    const sender = fakeSender(1)
+    const pending = createQuestionRequester(sender as never)(
+      request({ autoAnswerAfterMs: 3 * 60_000 })
+    )
+
+    emitIpc('agent-v3:question-hold', { toolCallId: 'call-other' })
+    vi.advanceTimersByTime(3 * 60_000)
+
+    await expect(pending).resolves.toMatchObject({ action: 'accept', auto: true })
   })
 
   it('答完之后告诉发起窗口这张卡片怎么答的', async () => {

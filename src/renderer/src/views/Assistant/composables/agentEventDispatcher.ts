@@ -557,6 +557,13 @@ export function initAgentEventDispatcher(): void {
     }
   )
 
+  // 有人开始答提问卡片了（可能是在独立对话窗口里），这边的倒计时也撤掉
+  on('agent-v3:question-held', (data: { sessionId?: string; toolCallId?: string }) => {
+    if (!data?.sessionId || !data.toolCallId) return
+    getStreamStore().holdQuestion(data.sessionId, data.toolCallId)
+    paintStreamingMessage(data.sessionId)
+  })
+
   // ── 上下文用量：内核算的真数 ─────────────────────────────────────────
   // 界面上原本那个计数是渲染层按屏幕上的消息估的，算不到系统提示词、
   // 工具定义、工具返回值和压缩摘要 —— 和模型真正看到的差着数量级。
@@ -717,6 +724,13 @@ export function answerAgentQuestion(
 ): void {
   agentV3API.replyQuestion(toolCallId, action, answers)
   getStreamStore().resolveQuestion(sessionId, toolCallId, action, answers)
+  paintStreamingMessage(sessionId)
+}
+
+/** 用户开始答一张带倒计时的提问卡片：主进程撤掉自动作答，卡片上的倒计时随即消失 */
+export function holdAgentQuestion(sessionId: string, toolCallId: string): void {
+  agentV3API.holdQuestion(toolCallId)
+  getStreamStore().holdQuestion(sessionId, toolCallId)
   paintStreamingMessage(sessionId)
 }
 

@@ -1,5 +1,10 @@
 <template>
-  <div class="ask-user-card" :class="{ answered: !pending }">
+  <div
+    class="ask-user-card"
+    :class="{ answered: !pending }"
+    @pointerdown="holdCountdown"
+    @keydown="holdCountdown"
+  >
     <div class="ask-user-head">
       <span class="ask-user-title">{{ t('assistant.askUser.title') }}</span>
       <!-- 多问时才显示进度。只有一问还标个「1 / 1」是在制造不存在的步骤感 -->
@@ -127,6 +132,8 @@ const props = defineProps<{ question: AgentQuestionItem }>()
 
 const emit = defineEmits<{
   (e: 'answer', action: 'accept' | 'decline', answers?: string[]): void
+  /** 人开始答了，请撤掉自动作答倒计时 */
+  (e: 'hold'): void
 }>()
 
 const { t } = useI18n()
@@ -258,6 +265,14 @@ watch(
 onBeforeUnmount(() => {
   if (ticker) clearInterval(ticker)
 })
+
+/**
+ * 人一碰卡片就撤掉倒计时：人在场就等他答完，三问慢慢看也来得及（issue #93）。
+ * 倒计时只为「人不在」准备，不该催一个正在答题的人。
+ */
+function holdCountdown(): void {
+  if (pending.value && props.question.autoAnswerAt) emit('hold')
+}
 
 /** 剩余时间，m:ss。到点后主进程会作答并收掉卡片，这里停在 0:00 等那一下 */
 const countdown = computed(() => {

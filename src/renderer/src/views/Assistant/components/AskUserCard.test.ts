@@ -153,6 +153,18 @@ describe('AskUserCard', () => {
     expect(optionButtons(wrapper)).toHaveLength(0)
   })
 
+  it('带倒计时的卡片被碰一下就请求撤掉倒计时', async () => {
+    const wrapper = render(item({ autoAnswerAt: Date.now() + 60_000 }))
+    await optionButtons(wrapper)[1].trigger('pointerdown')
+    expect(wrapper.emitted('hold')).toHaveLength(1)
+  })
+
+  it('没有倒计时的卡片不发 hold', async () => {
+    const wrapper = render(item())
+    await optionButtons(wrapper)[1].trigger('pointerdown')
+    expect(wrapper.emitted('hold')).toBeUndefined()
+  })
+
   it('还没答时显示「等你回答」', () => {
     expect(render(item()).text()).toContain('等待回答')
   })

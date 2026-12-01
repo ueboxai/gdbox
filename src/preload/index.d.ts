@@ -2876,6 +2876,8 @@ declare global {
         /** 与提问同序，空串表示这一问没选。只在 accept 时有意义 */
         answers?: string[]
       }) => void
+      /** 用户开始答提问卡片了：撤掉自动作答倒计时 */
+      holdQuestion: (args: { toolCallId: string }) => void
       /**
        * 刷新页面后重新接回还在跑的内核 session。
        *

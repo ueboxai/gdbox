@@ -98,6 +98,7 @@
             v-else-if="block.kind === 'question'"
             :question="block.question"
             @answer="(action, answers) => onQuestionAnswer(block.question, action, answers)"
+            @hold="onQuestionHold(block.question)"
           />
           <MarkdownRenderer
             v-else
@@ -685,7 +686,11 @@ import { isCreatorPlanAction, runCreatorPlanAction } from '../composables/creato
 import { routerKey } from 'vue-router'
 import type { AgentReviewFinding } from '@core/shared/agentReview'
 import type { AgentQuestionItem } from '@core/shared/agentQuestion'
-import { answerAgentQuestion, cancelUserSteer } from '../composables/agentEventDispatcher'
+import {
+  answerAgentQuestion,
+  cancelUserSteer,
+  holdAgentQuestion
+} from '../composables/agentEventDispatcher'
 import { agentV3API } from '@renderer/api/agentV3'
 import { basenameOf, shortDirOf, useFilePathMenu } from '@renderer/composables/useFilePathMenu'
 import {
@@ -863,6 +868,10 @@ function onQuestionAnswer(
     return
   }
   answerAgentQuestion(question.sessionId, question.toolCallId, action, answers)
+}
+
+function onQuestionHold(question: AgentQuestionItem): void {
+  if (question.sessionId) holdAgentQuestion(question.sessionId, question.toolCallId)
 }
 
 /**
