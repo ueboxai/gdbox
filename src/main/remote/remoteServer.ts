@@ -11,6 +11,7 @@
 
 import { randomBytes } from 'node:crypto'
 import { hostname } from 'node:os'
+import { open } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Server } from 'node:http'
 import type { IncomingMessage } from 'node:http'
@@ -32,7 +33,13 @@ import { AuthThrottle } from '../networkV2/ServerAuth'
 import { RemoteUploads } from './remoteUploads'
 import { listenOnce } from '../services/http/listen'
 import type { RemoteAuth, RemoteDevice } from './remoteAuth'
-import { chatIdForAgentSession, findChatMedia, listRemoteChats, readRemoteChat } from './remoteData'
+import {
+  chatIdForAgentSession,
+  findChatMedia,
+  listRemoteChats,
+  readRemoteChat,
+  findChatOutput
+} from './remoteData'
 import { REMOTE_PAGE_HTML } from './remotePage'
 
 export type { RemoteCommand, RemoteCommandResult }
@@ -63,7 +70,8 @@ const FEATURES = [
   'media',
   'steer',
   'rewind',
-  'upload'
+  'upload',
+  'outputs'
 ]
 
 export interface RemoteServerDeps {
@@ -110,6 +118,20 @@ function projectRef(value: unknown): RemoteProjectRef | undefined {
 type RemoteEvent = AgentRunSignal & { chatId: string }
 
 const MAX_TEXT_LENGTH = 20_000
+/** 下载产出时一片的字节数（base64 后约 680KB，塞得进中转一帧） */
+const OUTPUT_PART_BYTES = 512 * 1024
+
+async function readPart(path: string, offset: number, length: number): Promise<Buffer> {
+  const handle = await open(path, 'r')
+  try {
+    const buffer = Buffer.alloc(length)
+    const { bytesRead } = await handle.read(buffer, 0, length, offset)
+    return buffer.subarray(0, bytesRead)
+  } finally {
+    await handle.close()
+  }
+}
+
 /** 一条消息最多带几个附件 */
 const MAX_ATTACHMENTS = 10
 
@@ -382,6 +404,25 @@ export class RemoteServer {
         return res.status(result.error === 'notFound' ? 404 : 409).json(result)
       }
       return res.json({ ok: true, id: result.id, name: result.name, size: result.size })
+    })
+
+    // 音频、视频、模型按片下：经中转一帧最多 1MB，大小在消息的 `outputs` 里
+    app.get('/rc/chats/:id/outputs/:outputId', authed, async (req, res) => {
+      const path = await findChatOutput(
+        this.deps.userData,
+        String(req.params.id),
+        String(req.params.outputId)
+      )
+      const part = Number(req.query.part ?? 0)
+      if (!path || !Number.isInteger(part) || part < 0) {
+        return res.status(404).json({ error: 'notFound' })
+      }
+      const bytes = await readPart(path, part * OUTPUT_PART_BYTES, OUTPUT_PART_BYTES).catch(
+        () => null
+      )
+      if (!bytes || bytes.length === 0) return res.status(404).json({ error: 'notFound' })
+      res.setHeader('Cache-Control', 'private, max-age=86400')
+      return res.type('application/octet-stream').send(bytes)
     })
 
     app.post('/rc/chats', authed, operate, async (req, res) => {

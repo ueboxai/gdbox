@@ -85,10 +85,48 @@ beforeEach(async () => {
             { fileName: '数值表.xlsx', kind: 'excel', rowCount: 3 },
             { fileName: 'clip.mp4', kind: 'video' }
           ]
+        },
+        {
+          id: 'a3',
+          role: 'assistant',
+          content: '做好了两首',
+          agentProcess: [
+            {
+              type: 'tool-result',
+              data: {
+                toolName: 'generate_task_music',
+                result: {
+                  path: join(dir, 'out', 'dawn-a.mp3'),
+                  tracks: [
+                    { path: join(dir, 'out', 'dawn-a.mp3'), seconds: 100 },
+                    { path: join(dir, 'out', 'dawn-b.mp3'), seconds: 100 }
+                  ]
+                }
+              }
+            },
+            {
+              type: 'tool-result',
+              data: {
+                toolName: 'generate_3d_model',
+                result: JSON.stringify({ success: true, model_path: join(dir, 'out', 'chest.glb') })
+              }
+            },
+            {
+              type: 'tool-result',
+              data: {
+                toolName: 'generate_video',
+                result: { video_path: join(dir, 'out', 'gone.mp4') }
+              }
+            }
+          ]
         }
       ]
     })
   )
+  mkdirSync(join(dir, 'out'))
+  writeFileSync(join(dir, 'out', 'dawn-a.mp3'), Buffer.alloc(600 * 1024, 1))
+  writeFileSync(join(dir, 'out', 'dawn-b.mp3'), Buffer.alloc(10, 2))
+  writeFileSync(join(dir, 'out', 'chest.glb'), Buffer.alloc(20, 3))
   auth = new RemoteAuth(join(dir, 'devices.json'))
   sendCommand = vi.fn(async () => ({ ok: true }))
   server = new RemoteServer({
@@ -442,5 +480,28 @@ describe('RemoteServer', () => {
         attachments: [expect.objectContaining({ name: '笔记.txt' })]
       })
     )
+  })
+
+  it('工具产出的音乐、模型给编号和大小，按片下载；文件不在了的不给', async () => {
+    const token = await pair('read')
+    const detail = (await (await get('/rc/chats/chat1', token)).json()) as {
+      messages: { id: string; outputs?: unknown }[]
+    }
+    expect(detail.messages.find((m) => m.id === 'a3')?.outputs).toEqual([
+      { id: '4.o0', kind: 'audio', name: 'dawn-a.mp3', size: 600 * 1024 },
+      { id: '4.o1', kind: 'audio', name: 'dawn-b.mp3', size: 10 },
+      { id: '4.o2', kind: 'model', name: 'chest.glb', size: 20 }
+    ])
+    expect(JSON.stringify(detail)).not.toContain(join(dir, 'out'))
+
+    const first = Buffer.from(
+      await (await get('/rc/chats/chat1/outputs/4.o0', token)).arrayBuffer()
+    )
+    expect(first.length).toBe(512 * 1024)
+    const second = await get('/rc/chats/chat1/outputs/4.o0?part=1', token)
+    expect(Buffer.from(await second.arrayBuffer()).length).toBe(88 * 1024)
+    expect((await get('/rc/chats/chat1/outputs/4.o0?part=2', token)).status).toBe(404)
+    expect((await get('/rc/chats/chat1/outputs/4.o3', token)).status).toBe(404)
+    expect((await get('/rc/chats/chat1/outputs/1.0', token)).status).toBe(404)
   })
 })

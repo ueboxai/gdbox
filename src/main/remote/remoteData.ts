@@ -4,12 +4,12 @@
  * 渲染层每 2 秒节流写一次盘，所以正在跑的那一轮在盘上会落后一点；实时进度走
  * `runObserver` 的信号，跑完再来这里读一次就齐了。
  *
- * 只给手机看得懂的东西：正文、用过的工具名、工具产出的图。附件、思考过程、元数据都不出这台机器；
- * 图只给编号，手机按编号来要，这边再从对话记录里认回路径 —— 手机没法点名要任意文件。
+ * 只给手机看得懂的东西：正文、用过的工具名、工具产出的图和音视频、模型。思考过程、元数据都不出这台机器；
+ * 产出只给编号，手机按编号来要，这边再从对话记录里认回路径 —— 手机没法点名要任意文件。
  */
 
 import { promises as fs } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 import { fileNameFor } from '../ipc/chatSessionFiles'
 
@@ -28,6 +28,15 @@ export interface RemoteChatMedia {
   /** 工具产出的图是 `<消息序号>.<第几张>`，用户发的图是 `<消息序号>.u<第几张>`，按它来要图 */
   id: string
   kind: 'image'
+}
+
+/** 工具产出的音频、视频、模型。手机按编号分片下载 */
+export interface RemoteChatOutput {
+  /** `<消息序号>.o<第几个>` */
+  id: string
+  kind: 'audio' | 'video' | 'model'
+  name: string
+  size: number
 }
 
 /** 用户消息带的文件（气泡上那排附件） */
@@ -49,6 +58,7 @@ export interface RemoteChatMessage {
   tools: string[]
   media?: RemoteChatMedia[]
   files?: RemoteChatFile[]
+  outputs?: RemoteChatOutput[]
   /** 只在这条回复里有插话时给：插话要显示在它发生的位置，光有正文和工具名排不出来 */
   timeline?: RemoteTimelineItem[]
   status?: string
@@ -215,6 +225,80 @@ async function readMessages(userData: string, chatId: string): Promise<unknown[]
   }
 }
 
+const AUDIO_FILE = /\.(mp3|wav|flac|ogg|m4a|aac|opus)$/i
+const VIDEO_FILE = /\.(mp4|mov|webm|mkv|m4v)$/i
+const MODEL_FILE = /\.(glb|gltf|fbx|obj|usdz|stl)$/i
+
+function filePath(value: unknown, pattern: RegExp): string | null {
+  return typeof value === 'string' && ABSOLUTE.test(value) && pattern.test(value) ? value : null
+}
+
+/**
+ * 工具产出的音频、视频、模型：配乐的 `tracks[].path`（和第一首 `path`）、生视频的 `video_path`、
+ * 3D 的 `model_path`。和桌面气泡认同一批字段，扩展名对不上的不要。
+ */
+function outputPathsOf(process: unknown): { path: string; kind: RemoteChatOutput['kind'] }[] {
+  if (!Array.isArray(process)) return []
+  const found: { path: string; kind: RemoteChatOutput['kind'] }[] = []
+  const add = (path: string | null, kind: RemoteChatOutput['kind']): void => {
+    if (path && !found.some((item) => item.path === path)) found.push({ path, kind })
+  }
+  for (const item of process) {
+    if (item?.type !== 'tool-result') continue
+    let result: unknown = item.data?.result
+    if (typeof result === 'string') {
+      try {
+        result = JSON.parse(result)
+      } catch {
+        continue
+      }
+    }
+    if (!result || typeof result !== 'object') continue
+    const record = result as Record<string, unknown>
+    if (Array.isArray(record.tracks)) {
+      for (const track of record.tracks) add(filePath(track?.path, AUDIO_FILE), 'audio')
+    }
+    add(filePath(record.path, AUDIO_FILE), 'audio')
+    add(filePath(record.audio_path, AUDIO_FILE), 'audio')
+    add(filePath(record.video_path, VIDEO_FILE), 'video')
+    add(filePath(record.model_path, MODEL_FILE), 'model')
+  }
+  return found
+}
+
+async function outputsOf(
+  process: unknown,
+  index: number
+): Promise<{ outputs?: RemoteChatOutput[] }> {
+  const paths = outputPathsOf(process)
+  if (!paths.length) return {}
+  const outputs = await Promise.all(
+    paths.map(async ({ path, kind }, k) => {
+      const size = await fs.stat(path).then(
+        (stat) => stat.size,
+        () => 0
+      )
+      return { id: `${index}.o${k}`, kind, name: basename(path), size }
+    })
+  )
+  // 文件已经不在了（用户删了、挪了）就不给，免得手机上点了下不下来
+  const present = outputs.filter((output) => output.size > 0)
+  return present.length ? { outputs: present } : {}
+}
+
+/** 编号认回工具产出的音频、视频、模型的本机路径。认不出回 null */
+export async function findChatOutput(
+  userData: string,
+  chatId: string,
+  outputId: string
+): Promise<string | null> {
+  const match = /^(\d+)\.o(\d+)$/.exec(outputId)
+  if (!match) return null
+  const messages = await readMessages(userData, chatId)
+  const message = messages?.[Number(match[1])] as StoredMessage | undefined
+  return outputPathsOf(message?.agentProcess)[Number(match[2])]?.path ?? null
+}
+
 /** 编号认回图：工具产出的回本机路径，用户发的回 data URL。认不出回 null */
 export async function findChatMedia(
   userData: string,
@@ -236,21 +320,26 @@ export async function readRemoteChat(
 ): Promise<RemoteChatMessage[] | null> {
   const messages = (await readMessages(userData, chatId)) as StoredMessage[] | null
   if (!messages) return null
-  return messages
-    .map((message, index) => ({ message, index }))
-    .filter(({ message }) => message?.role === 'user' || message?.role === 'assistant')
-    .map(({ message, index }) => ({
-      id: str(message.id) || String(index),
-      role: message.role as RemoteChatMessage['role'],
-      text: textOf(message.content),
-      tools: toolsOf(message.agentProcess),
-      ...(message.role === 'user'
-        ? { ...userMediaOf(message.content, index), ...filesOf(message.excelFiles) }
-        : mediaOf(message.agentProcess, index)),
-      ...timelineOf(message.agentProcess),
-      ...(str(message.status) ? { status: str(message.status) } : {}),
-      ...(str(message.outcome) ? { outcome: str(message.outcome) } : {})
-    }))
+  return Promise.all(
+    messages
+      .map((message, index) => ({ message, index }))
+      .filter(({ message }) => message?.role === 'user' || message?.role === 'assistant')
+      .map(async ({ message, index }) => ({
+        id: str(message.id) || String(index),
+        role: message.role as RemoteChatMessage['role'],
+        text: textOf(message.content),
+        tools: toolsOf(message.agentProcess),
+        ...(message.role === 'user'
+          ? { ...userMediaOf(message.content, index), ...filesOf(message.excelFiles) }
+          : {
+              ...mediaOf(message.agentProcess, index),
+              ...(await outputsOf(message.agentProcess, index))
+            }),
+        ...timelineOf(message.agentProcess),
+        ...(str(message.status) ? { status: str(message.status) } : {}),
+        ...(str(message.outcome) ? { outcome: str(message.outcome) } : {})
+      }))
+  )
 }
 
 function userMediaOf(content: unknown, index: number): { media?: RemoteChatMedia[] } {
