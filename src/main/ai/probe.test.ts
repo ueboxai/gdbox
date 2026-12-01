@@ -280,6 +280,49 @@ describe('testProvider 的探测方式', () => {
     expect(calls).toBe(2)
   })
 
+  describe('一键导入只留用途对得上的模型（#15）', () => {
+    const MIXED = [
+      { id: 'qwen3-max' },
+      { id: 'Qwen/Qwen-Image' },
+      { id: 'Kwai-Kolors/Kolors' },
+      { id: 'BAAI/bge-m3' },
+      { id: 'BAAI/bge-reranker-v2-m3' },
+      { id: 'relay-chat', supported_endpoint_types: ['openai'] },
+      { id: 'relay-draw', supported_endpoint_types: ['image-generation'] }
+    ]
+    const ids = async (kind: ProviderConfig['kind']): Promise<string[]> => {
+      globalThis.fetch = (async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ data: MIXED })
+      })) as unknown as typeof fetch
+      const result = await listRemoteModels(providerWith([], kind))
+      return result.ok ? result.models.map((model) => model.id) : []
+    }
+
+    it('对话来源不收生图、向量、重排模型', async () => {
+      expect(await ids('chat')).toEqual(['qwen3-max', 'relay-chat'])
+    })
+
+    it('生图、向量来源只留认得出的那类', async () => {
+      expect(await ids('image')).toEqual(['Kwai-Kolors/Kolors', 'Qwen/Qwen-Image', 'relay-draw'])
+      expect(await ids('embedding')).toEqual(['BAAI/bge-m3'])
+    })
+
+    it('生图来源一个都认不出时整张表照旧给出', async () => {
+      globalThis.fetch = (async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [{ id: 'house-model-b' }, { id: 'house-model-a' }] })
+      })) as unknown as typeof fetch
+      const result = await listRemoteModels(providerWith([], 'image'))
+      expect(result.ok && result.models.map((model) => model.id)).toEqual([
+        'house-model-a',
+        'house-model-b'
+      ])
+    })
+  })
+
   it('用途是向量化的 Provider 打 /embeddings，不带末尾双斜杠', async () => {
     const urls: string[] = []
     stubEmbeddings(urls)

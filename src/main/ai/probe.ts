@@ -7,6 +7,7 @@ import {
   type ProbeCaveat,
   type ProbeFailure,
   type ProbeSkipCode,
+  type ProviderKind,
   type ProviderProtocol
 } from '../../shared/aiProvider'
 import { CODEBUDDY_ORIGIN } from './codebuddy'
@@ -16,6 +17,7 @@ import { requestEmbeddings } from './embedding'
 import { requestJudgement } from './judge'
 import { requestSpeech } from './speech'
 import { probeStt } from './stt'
+import { listedModelCategory } from './modelCategory'
 import { complete, completeText, resolveModel, userMessage } from './piCompletion'
 import type { ModelConfig, ProviderConfig } from './types'
 
@@ -333,7 +335,11 @@ export async function listRemoteModels(
       apiKey ? { Authorization: `Bearer ${apiKey}` } : {}
     ]
     for (const auth of attempts) {
-      const result = await fetchModelList(url, { ...(provider.headers || {}), ...auth })
+      const result = await fetchModelList(
+        url,
+        { ...(provider.headers || {}), ...auth },
+        provider.kind
+      )
       if (result.ok) return result
     }
     return { ok: false, error: { code: 'listUnsupportedProtocol' } }
@@ -358,7 +364,7 @@ export async function listRemoteModels(
   } catch (error) {
     return { ok: false, error: describeProbeError(error) }
   }
-  return fetchModelList(`${provider.baseUrl}/models`, headers)
+  return fetchModelList(`${provider.baseUrl}/models`, headers, provider.kind)
 }
 
 /**
@@ -379,9 +385,28 @@ export function modelFromListItem(
   return model
 }
 
+/**
+ * 只留这个来源用途对得上的模型（#15：对话来源一键导入混进了生图模型）。
+ *
+ * 对话来源严格只留对话模型。生图、向量来源按名字认不全（Kolors、各家自起的名字），
+ * 一个都认不出时整张表照旧给出，让用户自己删，免得把能用的全滤掉。
+ */
+export function keepForKind<T extends { id?: unknown; supported_endpoint_types?: unknown }>(
+  items: T[],
+  kind: ProviderKind
+): T[] {
+  const category = (item: T): string =>
+    listedModelCategory(String(item?.id ?? ''), item?.supported_endpoint_types)
+  if (kind === 'chat') return items.filter((item) => category(item) === 'chat')
+  if (kind !== 'image' && kind !== 'embedding') return items
+  const matched = items.filter((item) => category(item) === kind)
+  return matched.length > 0 ? matched : items
+}
+
 async function fetchModelList(
   url: string,
-  headers: Record<string, string>
+  headers: Record<string, string>,
+  kind: ProviderKind
 ): Promise<{ ok: true; models: ModelConfig[] } | { ok: false; error: ProbeFailure }> {
   try {
     const response = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) })
@@ -390,9 +415,9 @@ async function fetchModelList(
     }
 
     const payload = (await response.json()) as {
-      data?: Array<{ id?: unknown; box_spec?: unknown }>
+      data?: Array<{ id?: unknown; box_spec?: unknown; supported_endpoint_types?: unknown }>
     }
-    const models = (payload.data || [])
+    const models = keepForKind(payload.data || [], kind)
       .map(modelFromListItem)
       .filter((model): model is ModelConfig => model !== null)
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
