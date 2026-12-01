@@ -24,6 +24,7 @@ import { createTeamStore, type TeamStore } from './teamStore'
 import { createTeamTools, type RunMemberInput, type TeamToolDeps } from './teamTools'
 import {
   assignMemberModel,
+  assignMemberThinking,
   describeCandidates,
   loadTeamModels,
   pickModel,
@@ -247,6 +248,104 @@ describe('招人挑模型、派活用模型', () => {
     await expect(
       call('team_hire', { name: 'A', role: 'a', model: 'deepseek/deepseek-ocr', model_reason: 'x' })
     ).rejects.toThrow(/没有「deepseek\/deepseek-ocr」.*可选：anthropic\/claude-opus-5-5、deepseek/)
+  })
+
+  describe('思考档位', () => {
+    // DeepSeek 只有 off / high，其余模型问不到（按「不知道」放行）
+    const thinkingLevels: TeamModels['thinkingLevels'] = async (m) =>
+      m.providerId === 'deepseek' ? ['off', 'high'] : undefined
+
+    it('招人时钉上，派活带给队员；follow 清掉', async () => {
+      const { call } = tools({ models: teamModels({ thinkingLevels }) })
+      await expect(
+        call('team_hire', { name: '策划', role: '想', thinking: 'xhigh' })
+      ).resolves.toMatch(/已招入 策划（Claude Opus 5\.5；思考 xhigh）/)
+      await call('team_send', { to: '策划', message: '出方案' })
+      expect(runs[0]!.member.thinkingLevel).toBe('xhigh')
+      // 改设定不提：不变
+      await call('team_hire', { name: '策划', role: '想清楚' })
+      expect((await store.findMember('策划'))?.thinkingLevel).toBe('xhigh')
+      await call('team_hire', { name: '策划', role: '想清楚', thinking: 'follow' })
+      expect((await store.findMember('策划'))?.thinkingLevel).toBeUndefined()
+    })
+
+    it('它的模型没有的档位：退回并列出有哪几档，不招', async () => {
+      const { call } = tools({ models: teamModels({ thinkingLevels }) })
+      await expect(
+        call('team_hire', {
+          name: '搭建',
+          role: '搭',
+          model: 'deepseek/deepseek-chat',
+          model_reason: '量大',
+          thinking: 'max'
+        })
+      ).rejects.toThrow('DeepSeek V4 没有「max」这一档思考。可选：auto、off、high、follow')
+      expect(await store.findMember('搭建')).toBeUndefined()
+    })
+
+    it('换了模型而新模型没有原来那一档：清掉，回执里说', async () => {
+      const { call } = tools({ models: teamModels({ thinkingLevels }) })
+      await call('team_hire', { name: '搭建', role: '搭', thinking: 'max' })
+      await expect(
+        call('team_hire', {
+          name: '搭建',
+          role: '搭',
+          model: 'deepseek/deepseek-chat',
+          model_reason: '量大'
+        })
+      ).resolves.toMatch(/它原来的思考档位 max 新模型没有，已改回跟团队那一档/)
+      expect((await store.findMember('搭建'))?.thinkingLevel).toBeUndefined()
+    })
+
+    it('用户在任务板上定：模型没有的不收；null 清掉；换模型时没有的那一档清掉', async () => {
+      await store.putMember({
+        name: '搭建',
+        persona: 'a',
+        tier: 'strong',
+        model: DEEPSEEK,
+        readOnly: false,
+        hiredAt: 1
+      })
+      await expect(
+        assignMemberThinking(store, '搭建', 'max', thinkingLevels)
+      ).resolves.toMatchObject({ success: false })
+      await expect(assignMemberThinking(store, '没这人', 'high')).resolves.toMatchObject({
+        success: false
+      })
+      await expect(assignMemberThinking(store, '搭建', 'high', thinkingLevels)).resolves.toEqual({
+        success: true
+      })
+      expect((await store.findMember('搭建'))?.thinkingLevel).toBe('high')
+      await assignMemberThinking(store, '搭建', null, thinkingLevels)
+      expect((await store.findMember('搭建'))?.thinkingLevel).toBeUndefined()
+
+      // GPT 只有 low：从 DeepSeek 的 high 换过去就清掉
+      await assignMemberThinking(store, '搭建', 'high', thinkingLevels)
+      await assignMemberModel(
+        store,
+        teamModelCandidates(PROVIDERS),
+        '搭建',
+        GPT,
+        undefined,
+        async () => ['low']
+      )
+      expect(await store.findMember('搭建')).toMatchObject({ model: GPT })
+      expect((await store.findMember('搭建'))?.thinkingLevel).toBeUndefined()
+    })
+
+    it('team_status 的名册行带上档位', async () => {
+      await store.putMember({
+        name: '策划',
+        persona: 'a',
+        tier: 'strong',
+        model: CLAUDE,
+        thinkingLevel: 'high',
+        readOnly: false,
+        hiredAt: 1
+      })
+      const text = await buildTeamStatus({ store, models: teamModels(), sessionId: 's1' })
+      expect(text).toContain('- 策划（Claude Opus 5.5，思考 high）：空闲')
+    })
   })
 
   it('改设定不提模型：模型、理由、谁定的都不变', async () => {

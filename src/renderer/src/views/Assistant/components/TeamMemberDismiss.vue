@@ -116,7 +116,7 @@ function confirm(): void {
   }
 
   &.is-pixel {
-    color: var(--q-paper);
+    color: var(--q-muted);
 
     &:hover:not(:disabled) {
       color: var(--q-red);

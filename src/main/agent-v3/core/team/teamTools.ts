@@ -46,7 +46,9 @@ import {
 import {
   ACCEPTOR,
   DISMISSAL_GROUNDS,
+  MEMBER_THINKING_LEVELS,
   sameTeamModel,
+  type MemberThinkingLevel,
   type TeamDismissal,
   type TeamUsage
 } from '../../../../shared/agentTeam'
@@ -60,6 +62,7 @@ import {
   describeCheckup,
   modelLabel,
   routeMember,
+  supportsThinking,
   type MemberRoute,
   type TeamModels
 } from './teamModels'
@@ -351,6 +354,9 @@ function createDismissTool(
 /** `team_hire` 说明里候选名单的开头。混合团队把名单挪进 `team_open` 的回话，按它切（`hybridTeamTools.ts`） */
 export const HIRE_CANDIDATES_HEADING = '可用模型：\n'
 
+/** `team_hire` 的 `thinking` 里表示「不钉，跟团队那一档」的那个值 */
+const FOLLOW_TEAM = 'follow'
+
 function createHireTool(deps: TeamToolDeps, now: () => number): UnrealAgentTool<TeamMember> {
   const models = deps.models
   const choosable = canChooseModels(models)
@@ -380,6 +386,13 @@ function createHireTool(deps: TeamToolDeps, now: () => number): UnrealAgentTool<
       .describe(
         '岗位的粗类型，一两个字的词，如 策划、搭建、美术、程序、审核、试玩。同一类岗位用同一个词：' +
           '盒子按它把每个模型干过的活分开记，以后招人时你看得到谁干哪类活靠谱'
+      ),
+    thinking: z
+      .enum([...MEMBER_THINKING_LEVELS, FOLLOW_TEAM])
+      .optional()
+      .describe(
+        `它的思考强度。${FOLLOW_TEAM} = 跟团队那一档，auto = 模型自己的默认。` +
+          `新招的省略 = ${FOLLOW_TEAM}；改设定时省略 = 不变。它的模型没有的档位会被退回并告诉你有哪几档`
       )
   })
   const fullInput = baseInput.extend({
@@ -416,7 +429,16 @@ function createHireTool(deps: TeamToolDeps, now: () => number): UnrealAgentTool<
           describeCandidates(models)
         : ''),
     input: hireInput,
-    execute: async ({ name, role, model, model_reason, namespaces, read_only, role_type }) => {
+    execute: async ({
+      name,
+      role,
+      model,
+      model_reason,
+      namespaces,
+      read_only,
+      role_type,
+      thinking
+    }) => {
       if (name.trim().toLowerCase() === PRODUCER) {
         throw new Error(`"${PRODUCER}" 是留给制作人（你）的名字，换一个`)
       }
@@ -438,12 +460,19 @@ function createHireTool(deps: TeamToolDeps, now: () => number): UnrealAgentTool<
         choosable ? model : undefined,
         model_reason
       )
+      const pace = await pickMemberThinking(
+        models,
+        existing,
+        choice.model ?? models?.producer,
+        thinking
+      )
       const roleType = role_type?.trim() || existing?.roleType
       const member: TeamMember = {
         name: existing?.name ?? name.trim(),
         persona: role,
         tier: existing?.tier ?? 'strong',
         ...choice,
+        ...(pace.level ? { thinkingLevel: pace.level } : {}),
         ...(roleType ? { roleType } : {}),
         ...(namespaces?.length ? { namespaces } : {}),
         readOnly: Boolean(read_only),
@@ -467,6 +496,7 @@ function createHireTool(deps: TeamToolDeps, now: () => number): UnrealAgentTool<
             ]
           : []),
         ...(!member.model && member.tier === 'fast' ? ['fast'] : []),
+        ...(member.thinkingLevel ? [`思考 ${member.thinkingLevel}`] : []),
         ...(member.readOnly ? ['只读'] : []),
         ...(member.namespaces ? [`工具：${member.namespaces.join('/')}`] : [])
       ]
@@ -475,6 +505,9 @@ function createHireTool(deps: TeamToolDeps, now: () => number): UnrealAgentTool<
           `${existing ? '已更新' : '已招入'} ${member.name}` +
           (flags.length ? `（${flags.join('；')}）` : '') +
           `。\n团队现在 ${roster.length} 人：${roster.map((m) => m.name).join('、')}` +
+          (pace.dropped
+            ? `\n它原来的思考档位 ${pace.dropped} 新模型没有，已改回跟团队那一档`
+            : '') +
           (dismissed
             ? `\n注意：${dismissed.by === 'user' ? '用户' : '你'}辞退过同名队员，理由：${dismissed.reason}。` +
               '这次是新人，不记得之前的活' +
@@ -536,6 +569,31 @@ async function pickMemberModel(
     }
   }
   return { model, ...(why ? { modelReason: why } : {}), modelBy: 'producer' }
+}
+
+/**
+ * 招人或改设定时，这个队员的思考档位怎么定。
+ *
+ * - 指定了：`follow` 就是不钉；别的档位它的模型得有，没有就退回并列出有哪几档。
+ * - 没指定：新人不钉，老队员不变。老队员这次换了模型而新模型没有原来那一档，
+ *   清掉并在回执里说（`dropped`）—— 留着的话请求发出去会被悄悄夹到别的档。
+ */
+async function pickMemberThinking(
+  models: TeamModels | undefined,
+  existing: TeamMember | undefined,
+  model: TeamModel | undefined,
+  requested: MemberThinkingLevel | typeof FOLLOW_TEAM | undefined
+): Promise<{ level?: MemberThinkingLevel; dropped?: MemberThinkingLevel }> {
+  if (requested === FOLLOW_TEAM) return {}
+  const level = requested ?? existing?.thinkingLevel
+  if (!level) return {}
+  const support = await supportsThinking(models?.thinkingLevels, model, level)
+  if (support.ok) return { level }
+  if (!requested) return { dropped: level }
+  throw new Error(
+    `${model ? modelLabel(models, model) : '它的模型'} 没有「${requested}」这一档思考。` +
+      `可选：${['auto', ...support.levels, FOLLOW_TEAM].join('、')}`
+  )
 }
 
 // ── 派活 ────────────────────────────────────────────────────────────────

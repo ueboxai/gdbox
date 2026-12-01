@@ -25,10 +25,16 @@ import { createTeamStore } from '../agent-v3/core/team/teamStore'
 import { runningHybridTeam } from '../agent-v3/core/team/hybridTeam'
 import { createTeamLive, type TeamLive } from '../agent-v3/core/team/teamLive'
 import { awaitTeamWork } from '../agent-v3/core/team/teamWait'
-import { assignMemberModel, loadTeamModels, recordReopen } from '../agent-v3/core/team/teamModels'
+import {
+  assignMemberModel,
+  assignMemberThinking,
+  loadTeamModels,
+  recordReopen
+} from '../agent-v3/core/team/teamModels'
 import { createTrackRecord } from '../agent-v3/core/team/trackRecord'
 import { loadModelDossiers, recheckModel } from '../agent-v3/core/team/modelDossier'
 import {
+  isMemberThinkingLevel,
   teamModelCandidates,
   type TeamChampionView,
   type TeamStateView
@@ -581,7 +587,34 @@ export function registerAgentV3TeamIPC(): void {
         models?.candidates ?? teamModelCandidates((await readAiSettings()).providers),
         name,
         { providerId, modelId },
-        models?.checkup
+        models?.checkup,
+        models?.thinkingLevels
+      )
+      if (!result.success) return result
+      event.sender.send('agent-v3:team-board', { sessionId })
+      return { success: true }
+    }
+  )
+
+  /**
+   * 用户在任务板上给一个队员定思考档位。`level` 为 null = 不钉，跟团队那一档。
+   * 同换模型：正跑着也允许，它下一件活开始用。
+   */
+  ipcMain.handle(
+    'agent-v3:team-member-thinking',
+    async (event, args: { sessionId?: string; name?: string; level?: string | null }) => {
+      const { sessionId, name, level = null } = args ?? {}
+      if (!sessionId || !name || (level !== null && !isMemberThinkingLevel(level))) {
+        return { success: false, error: 'sessionId、name 都要给，level 是档位或 null' }
+      }
+      if (!(await loadExecutionOptions(sessionId))?.team && !(await isHybridTeam(sessionId))) {
+        return { success: false, error: '这条 session 不是团队模式' }
+      }
+      const result = await assignMemberThinking(
+        createTeamStore(teamDirsFor(sessionId)),
+        name,
+        level,
+        (await loadTeamModels())?.thinkingLevels
       )
       if (!result.success) return result
       event.sender.send('agent-v3:team-board', { sessionId })

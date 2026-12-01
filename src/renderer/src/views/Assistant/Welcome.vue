@@ -301,6 +301,7 @@
           @end="teamBoard.end"
           @open-models="teamBoard.loadModels"
           @set-model="teamBoard.setMemberModel"
+          @set-thinking="teamBoard.setMemberThinking"
           @dismiss="teamBoard.dismissMember"
           @restore-champion="teamBoard.restoreChampion"
           @open-report="teamTab.openReport"

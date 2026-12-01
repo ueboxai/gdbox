@@ -40,10 +40,36 @@
       </AppMenu>
     </template>
   </AppDropdown>
+  <AppDropdown :trigger="['click']" @update:open="(open: boolean) => open && loadThinking()">
+    <button
+      type="button"
+      class="member-thinking"
+      :class="{ 'is-pixel': pixel }"
+      :title="t('assistant.teamBoard.thinking.change')"
+    >
+      {{ t('assistant.teamBoard.thinking.label', { level: thinkingLabel }) }}
+      <PhCaretDown class="member-model-icon" />
+    </button>
+    <template #overlay>
+      <AppMenu class="member-model-menu" :selected-keys="[member.thinkingLevel ?? FOLLOW]">
+        <AppMenuItem :item-key="FOLLOW" @click="pickThinking(null)">
+          {{ t('assistant.teamBoard.thinking.follow') }}
+        </AppMenuItem>
+        <AppMenuItem
+          v-for="option in thinkingOptions"
+          :key="option.value"
+          :item-key="option.value"
+          @click="pickThinking(option.value)"
+        >
+          {{ option.label }}<template v-if="option.alias">（{{ option.alias }}）</template>
+        </AppMenuItem>
+      </AppMenu>
+    </template>
+  </AppDropdown>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { PhCaretDown, PhWarning } from '@phosphor-icons/vue'
 
@@ -54,10 +80,13 @@ import AppMenuItemGroup from '@renderer/components/AppMenuItemGroup.vue'
 import {
   sameTeamModel,
   teamModelLabel,
+  type MemberThinkingLevel,
   type TeamMember,
   type TeamModel,
   type TeamModelCandidate
 } from '@core/shared/agentTeam'
+import { agentV3API } from '@renderer/api/agentV3'
+import { buildThinkingOptions, type ModelThinkingSupport } from '../composables/thinkingLevels'
 
 const props = defineProps<{
   member: TeamMember
@@ -69,6 +98,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   'open-models': []
   'set-model': [name: string, model: TeamModel]
+  /** null = 不钉，跟团队那一档 */
+  'set-thinking': [name: string, level: MemberThinkingLevel | null]
 }>()
 const { t } = useI18n()
 
@@ -129,6 +160,37 @@ const title = computed(() => {
     .join('\n')
 })
 
+/** 菜单里「跟随团队」那一项的 key */
+const FOLLOW = 'follow'
+
+/** 这个队员的模型有哪几档。打开菜单时现问；没问到时列全集（同输入框那个下拉） */
+const thinkingSupport = ref<ModelThinkingSupport | null>(null)
+watch(
+  () => props.member.model && `${props.member.model.providerId}/${props.member.model.modelId}`,
+  () => (thinkingSupport.value = null)
+)
+async function loadThinking(): Promise<void> {
+  try {
+    thinkingSupport.value = await agentV3API.thinkingLevels(props.member.model)
+  } catch {
+    thinkingSupport.value = null
+  }
+}
+
+const levelName = (level: MemberThinkingLevel): string =>
+  t(`assistantInputComposer.thinking.levels.${level}`)
+const thinkingOptions = computed(() => buildThinkingOptions(thinkingSupport.value, levelName))
+const thinkingLabel = computed(() =>
+  props.member.thinkingLevel
+    ? levelName(props.member.thinkingLevel)
+    : t('assistant.teamBoard.thinking.follow')
+)
+
+function pickThinking(level: MemberThinkingLevel | null): void {
+  if ((props.member.thinkingLevel ?? null) === level) return
+  emit('set-thinking', props.member.name, level)
+}
+
 function pick(choice: TeamModelCandidate): void {
   if (props.member.model && sameTeamModel(props.member.model, choice)) return
   emit('set-model', props.member.name, { providerId: choice.providerId, modelId: choice.modelId })
@@ -136,7 +198,8 @@ function pick(choice: TeamModelCandidate): void {
 </script>
 
 <style scoped lang="less">
-.member-model {
+.member-model,
+.member-thinking {
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -164,7 +227,8 @@ function pick(choice: TeamModelCandidate): void {
 
   /* 像素画风：一块小木牌 */
   &.is-pixel {
-    padding: 1px 6px;
+    gap: 4px;
+    padding: 2px 8px;
     background: var(--q-ink-soft);
     color: var(--q-paper);
     box-shadow:

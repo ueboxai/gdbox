@@ -15,6 +15,7 @@ import {
   sameTeamModel,
   teamModelCandidates,
   teamModelLabel,
+  type MemberThinkingLevel,
   type ModelCheckup,
   type TeamMember,
   type TeamModel,
@@ -42,6 +43,24 @@ export interface TeamModels {
   records?: Record<string, string>
   /** 记一笔履历（`trackRecord.ts`）。工程路径由它自己补 */
   record?: (entry: Omit<TrackRecordEntry, 'at' | 'project'>) => Promise<void>
+  /** 这个模型有哪几档思考（不含 `auto`）。问不到给 undefined；没有这一项就不校验档位 */
+  thinkingLevels?: ThinkingLevelsOf
+}
+
+export type ThinkingLevelsOf = (model: TeamModel) => Promise<readonly string[] | undefined>
+
+/**
+ * 这个模型有没有这一档思考。`auto` 是不指定，谁都有；模型没钉、档位问不到时按「不知道」放行 ——
+ * 请求发出去时内核还会按模型夹一次。
+ */
+export async function supportsThinking(
+  levelsOf: ThinkingLevelsOf | undefined,
+  model: TeamModel | undefined,
+  level: MemberThinkingLevel
+): Promise<{ ok: true } | { ok: false; levels: readonly string[] }> {
+  if (level === 'auto' || !levelsOf || !model) return { ok: true }
+  const levels = await levelsOf(model).catch(() => undefined)
+  return !levels || levels.includes(level) ? { ok: true } : { ok: false, levels }
 }
 
 /** 只有一个能用的模型时没得挑：招人工具里不出现这一项，派活回话里也不提模型 */
@@ -228,6 +247,12 @@ export async function loadTeamModels(producer?: TeamModel): Promise<TeamModels |
         })
       },
       knownCheckup: checkups.known,
+      // 和输入框那个下拉问的是同一处；懒加载理由同上
+      thinkingLevels: async (model) => {
+        const { listThinkingLevels } = await import('../streamFn')
+        return (await listThinkingLevels({ role: 'agent', agentType: 'agent-v3', pin: model }))
+          ?.levels
+      },
       records,
       record: (entry) => {
         const where = getWorkingProjectPath()
@@ -252,7 +277,9 @@ export async function assignMemberModel(
   name: string,
   model: TeamModel,
   /** 入职体检。没过就不换，把结论带回去让界面说清卡在哪 */
-  checkup?: (model: TeamModel) => Promise<ModelCheckup>
+  checkup?: (model: TeamModel) => Promise<ModelCheckup>,
+  /** 新模型有哪几档思考。队员钉的那一档它没有，就清掉、回到跟团队 */
+  levelsOf?: ThinkingLevelsOf
 ): Promise<{ success: true } | { success: false; error: string; checkup?: ModelCheckup }> {
   const member = await store.findMember(name)
   if (!member) return { success: false, error: `团队里没有 ${name}` }
@@ -271,6 +298,37 @@ export async function assignMemberModel(
     modelBy: 'user'
   }
   delete next.modelReason
+  if (
+    next.thinkingLevel &&
+    !(await supportsThinking(levelsOf, next.model, next.thinkingLevel)).ok
+  ) {
+    delete next.thinkingLevel
+  }
+  await store.putMember(next)
+  return { success: true }
+}
+
+/**
+ * 用户在任务板上给队员定思考档位（IPC `agent-v3:team-member-thinking`）。
+ * `null` = 不钉，跟团队那一档。它的模型没有的档位不收。
+ */
+export async function assignMemberThinking(
+  store: TeamStore,
+  name: string,
+  level: MemberThinkingLevel | null,
+  levelsOf?: ThinkingLevelsOf
+): Promise<{ success: true } | { success: false; error: string }> {
+  const member = await store.findMember(name)
+  if (!member) return { success: false, error: `团队里没有 ${name}` }
+  const next: TeamMember = { ...member }
+  if (level === null) {
+    delete next.thinkingLevel
+  } else {
+    if (!(await supportsThinking(levelsOf, member.model, level)).ok) {
+      return { success: false, error: `${name} 的模型没有「${level}」这一档思考` }
+    }
+    next.thinkingLevel = level
+  }
   await store.putMember(next)
   return { success: true }
 }

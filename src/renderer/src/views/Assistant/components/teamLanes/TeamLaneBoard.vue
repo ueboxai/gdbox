@@ -341,6 +341,7 @@ import AppTag from '@renderer/components/AppTag.vue'
 import {
   PRODUCER,
   type TeamActivity,
+  type MemberThinkingLevel,
   type TeamModel,
   type TeamModelCandidate,
   type TeamStateView
@@ -378,6 +379,7 @@ const emit = defineEmits<{
   'reopen-job': [jobId: string]
   'open-models': []
   'set-model': [name: string, model: TeamModel]
+  'set-thinking': [name: string, level: MemberThinkingLevel | null]
   dismiss: [name: string, reason: string]
 }>()
 const { t } = useI18n()

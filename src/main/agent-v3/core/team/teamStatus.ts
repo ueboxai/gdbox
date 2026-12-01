@@ -95,10 +95,15 @@ export async function buildTeamStatus(deps: TeamStatusDeps): Promise<string> {
         ...roster.map((member) => {
           const job = busy.get(member.name.toLowerCase())
           // 用户可能在任务板上换过模型，制作人看名册时要知道现在是谁在干
-          const who =
-            canChooseModels(deps.models) && member.model
-              ? `${member.name}（${modelLabel(deps.models, member.model)}${member.modelBy === 'user' ? '，用户定的' : ''}）`
-              : member.name
+          const tags = [
+            ...(canChooseModels(deps.models) && member.model
+              ? [
+                  `${modelLabel(deps.models, member.model)}${member.modelBy === 'user' ? '，用户定的' : ''}`
+                ]
+              : []),
+            ...(member.thinkingLevel ? [`思考 ${member.thinkingLevel}`] : [])
+          ]
+          const who = tags.length ? `${member.name}（${tags.join('，')}）` : member.name
           return job
             ? `- ${who}：在干「${firstLine(job.text)}」（已 ${Math.max(1, Math.round((t - job.since) / 60_000))} 分钟）`
             : `- ${who}：空闲${deps.live?.isRunning(member.name) ? '' : '（要它干活用 team_send）'}`

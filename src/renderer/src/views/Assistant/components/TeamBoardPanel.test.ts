@@ -443,4 +443,22 @@ describe('队员的模型（打开角色详情后出现）', () => {
       ['搭建', { providerId: 'anthropic', modelId: 'opus' }]
     ])
   })
+
+  it('思考档位：没钉的显示跟随团队，只有一个模型时也在；选一档报给外面，选回原样不报', async () => {
+    const wrapper = await open('搭建', { modelChoices: choices.slice(0, 1), modelsLoaded: true })
+    const chip = wrapper.find('.member-thinking')
+    expect(chip.text()).toBe('思考：跟随团队')
+    await chip.trigger('click')
+    const pick = async (label: string): Promise<void> => {
+      await wrapper
+        .findAllComponents({ name: 'AppMenuItem' })
+        .find((item) => item.text() === label)!
+        .trigger('click')
+    }
+    await pick('跟随团队')
+    expect(wrapper.emitted('set-thinking')).toBeUndefined()
+    await chip.trigger('click')
+    await pick('高')
+    expect(wrapper.emitted('set-thinking')).toEqual([['搭建', 'high']])
+  })
 })

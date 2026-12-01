@@ -541,6 +541,15 @@ export const agentV3API = {
     return window.api.agentV3.teamMemberModel({ sessionId, name, ...model })
   },
 
+  /** 任务板上给队员定思考档位，null = 跟团队。同上，失败在面板上就地说 */
+  teamMemberThinking(
+    sessionId: string,
+    name: string,
+    level: AgentV3ThinkingLevel | null
+  ): Promise<{ success: boolean; error?: string }> {
+    return window.api.agentV3.teamMemberThinking({ sessionId, name, level })
+  },
+
   /** 任务板上辞退队员。同上，不走 `unwrapResult()`：失败按 errorKey 在面板上就地说 */
   teamMemberDismiss(
     sessionId: string,

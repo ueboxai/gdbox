@@ -52,6 +52,7 @@ async function endTeam(): Promise<void> {
       @end="endTeam"
       @open-models="board.loadModels"
       @set-model="board.setMemberModel"
+      @set-thinking="board.setMemberThinking"
       @dismiss="board.dismissMember"
     />
     <AppSpin v-else-if="board.loading.value" class="detail-empty" />

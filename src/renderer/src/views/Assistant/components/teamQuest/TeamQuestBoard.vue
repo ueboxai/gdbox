@@ -189,33 +189,6 @@
             </li>
           </ol>
           <p v-else class="detail-muted">{{ t('assistant.teamBoard.noSteps') }}</p>
-          <div class="detail-meta">
-            <TeamMemberModel
-              :member="selectedCrew.member"
-              :model-choices="modelChoices"
-              :models-loaded="modelsLoaded"
-              pixel
-              @open-models="emit('open-models')"
-              @set-model="(name, m) => emit('set-model', name, m)"
-            />
-            <span
-              v-if="selectedCrew.member.persona"
-              class="detail-persona"
-              :title="selectedCrew.member.persona"
-            >
-              {{ selectedCrew.member.persona }}
-            </span>
-            <!-- 外部团队的名册在 Claude Code 那边管，盒子不替它辞人；混合团队的队员在盒子里，照常辞 -->
-            <TeamMemberDismiss
-              v-if="!team.external || team.hostedMembers"
-              class="detail-dismiss"
-              :member="selectedCrew.member"
-              :team="team"
-              :busy="!!selectedCrew.open || !!selectedCrew.assignment"
-              pixel
-              @dismiss="(name, reason) => emit('dismiss', name, reason)"
-            />
-          </div>
         </div>
         <div class="detail-col">
           <h5 class="detail-label">
@@ -270,6 +243,37 @@
             </ul>
           </template>
         </div>
+        <!-- 底栏横跨两栏：上面是人设，下面左边是它的设定、右边是辞退 -->
+        <footer class="detail-meta">
+          <p
+            v-if="selectedCrew.member.persona"
+            class="detail-persona"
+            :title="selectedCrew.member.persona"
+          >
+            {{ selectedCrew.member.persona }}
+          </p>
+          <div class="detail-controls">
+            <TeamMemberModel
+              :member="selectedCrew.member"
+              :model-choices="modelChoices"
+              :models-loaded="modelsLoaded"
+              pixel
+              @open-models="emit('open-models')"
+              @set-model="(name, m) => emit('set-model', name, m)"
+              @set-thinking="(name, level) => emit('set-thinking', name, level)"
+            />
+            <!-- 外部团队的名册在 Claude Code 那边管，盒子不替它辞人；混合团队的队员在盒子里，照常辞 -->
+            <TeamMemberDismiss
+              v-if="!team.external || team.hostedMembers"
+              class="detail-dismiss"
+              :member="selectedCrew.member"
+              :team="team"
+              :busy="!!selectedCrew.open || !!selectedCrew.assignment"
+              pixel
+              @dismiss="(name, reason) => emit('dismiss', name, reason)"
+            />
+          </div>
+        </footer>
       </section>
     </div>
 
@@ -574,6 +578,7 @@ import {
   PRODUCER,
   type BoardTask,
   type TeamActivity,
+  type MemberThinkingLevel,
   type TeamModel,
   type TeamModelCandidate,
   type TeamStateView
@@ -621,6 +626,7 @@ const emit = defineEmits<{
   'reopen-job': [jobId: string]
   'open-models': []
   'set-model': [name: string, model: TeamModel]
+  'set-thinking': [name: string, level: MemberThinkingLevel | null]
   dismiss: [name: string, reason: string]
   'open-report': [report: TeamReportTab]
 }>()
@@ -1535,20 +1541,32 @@ button.q-frame {
 }
 
 .detail-meta {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 2px dotted var(--q-rule);
+}
+
+.detail-persona {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--q-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.detail-controls {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  margin-top: 16px;
-}
-
-.detail-persona {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--q-dim);
-  font-size: 12px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  /* 木牌的描边是 2px 的外阴影，左边留出这点位置，描边才和上面的人设左对齐 */
+  padding: 2px 0 2px 2px;
 }
 
 .detail-dismiss {

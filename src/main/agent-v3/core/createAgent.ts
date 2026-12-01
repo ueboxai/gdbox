@@ -1353,6 +1353,8 @@ export async function runSubAgent(
     ...parent,
     sessionId: subId,
     isSubAgent: true,
+    // 队员钉了思考档位就用它的，没钉跟团队那一档（`...parent` 带过来的）
+    ...(input.member?.thinkingLevel ? { thinkingLevel: input.member.thinkingLevel } : {}),
     /*
      * 只读只往严的方向加：父会话已经是只读的（Ask 模式、用户跑到一半切只读）时
      * `...parent` 已经把它带过来了，这里只负责「这一路额外要只读」。

@@ -2832,6 +2832,12 @@ declare global {
         providerId: string
         modelId: string
       }) => Promise<{ success: boolean; error?: string; checkup?: ModelCheckup }>
+      /** 给一个队员定思考档位；`level` 为 null = 跟团队那一档。它的模型没有的档位不收 */
+      teamMemberThinking: (args: {
+        sessionId: string
+        name: string
+        level: AgentV3ThinkingLevel | null
+      }) => Promise<{ success: boolean; error?: string }>
       /** 辞退一个队员。理由必填；手上有活的不行（errorKey 'busy'）。档案留在团队的账里 */
       teamMemberDismiss: (args: {
         sessionId: string

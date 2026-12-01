@@ -114,6 +114,9 @@
         @reopen-job="emit('reopen-job', $event)"
         @open-models="emit('open-models')"
         @set-model="(name: string, m: TeamModel) => emit('set-model', name, m)"
+        @set-thinking="
+          (name: string, level: MemberThinkingLevel | null) => emit('set-thinking', name, level)
+        "
         @dismiss="(name: string, reason: string) => emit('dismiss', name, reason)"
         @open-report="emit('open-report', $event)"
       />
@@ -145,6 +148,7 @@ import AppTag from '@renderer/components/AppTag.vue'
 import {
   ACCEPTOR,
   PRODUCER,
+  type MemberThinkingLevel,
   type TeamActivity,
   type TeamModel,
   type TeamModelCandidate,
@@ -201,6 +205,8 @@ const emit = defineEmits<{
   'open-models': []
   /** 用户给队员换了模型 */
   'set-model': [name: string, model: TeamModel]
+  /** 用户给队员定了思考档位；null = 跟团队 */
+  'set-thinking': [name: string, level: MemberThinkingLevel | null]
   /** 用户辞退了一个队员（理由必填） */
   dismiss: [name: string, reason: string]
   /** 用户要把工程恢复到冠军那一版 */

@@ -27,6 +27,23 @@ export interface TeamModel {
   modelId: string
 }
 
+/** 队员能钉的思考档位，顺序即强度。同输入框那一档；`auto` = 不指定，模型按自己的默认来 */
+export const MEMBER_THINKING_LEVELS = [
+  'auto',
+  'off',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max'
+] as const
+export type MemberThinkingLevel = (typeof MEMBER_THINKING_LEVELS)[number]
+
+export function isMemberThinkingLevel(value: unknown): value is MemberThinkingLevel {
+  return MEMBER_THINKING_LEVELS.includes(value as MemberThinkingLevel)
+}
+
 export interface TeamMember {
   name: string
   /** 人设和职责，由制作人现场写。盒子不给模板 */
@@ -42,6 +59,11 @@ export interface TeamMember {
   modelReason?: string
   /** 模型是谁定的。用户亲手改过的，制作人除非用户开口不该再动 */
   modelBy?: 'producer' | 'user'
+  /**
+   * 它的思考档位。没有 = 跟团队那一档（盒子内团队是制作人对话输入框里选的，混合团队是开团时定的）。
+   * 换了模型而新模型没有这一档，就清掉、回到跟团队
+   */
+  thinkingLevel?: MemberThinkingLevel
   /**
    * 岗位的粗类型（策划、搭建、审核……），制作人招人时标。履历按它分开看：
    * 难的活干砸了不等于这个模型差，同一类活放在一起比才有意义

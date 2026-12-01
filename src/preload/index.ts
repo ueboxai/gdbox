@@ -1385,6 +1385,8 @@ const api = {
       providerId: string
       modelId: string
     }) => ipcRenderer.invoke('agent-v3:team-member-model', args),
+    teamMemberThinking: (args: { sessionId: string; name: string; level: string | null }) =>
+      ipcRenderer.invoke('agent-v3:team-member-thinking', args),
     teamMemberDismiss: (args: { sessionId: string; name: string; reason: string }) =>
       ipcRenderer.invoke('agent-v3:team-member-dismiss', args),
     teamEnd: (args: { sessionId: string }) => ipcRenderer.invoke('agent-v3:team-end', args),

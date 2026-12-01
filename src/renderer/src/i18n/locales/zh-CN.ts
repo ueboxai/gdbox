@@ -2765,6 +2765,12 @@ export default {
           retired: '已退役'
         }
       },
+      thinking: {
+        label: '思考：{level}',
+        follow: '跟随团队',
+        change: '点击更改思考程度，从该队员的下一项任务开始生效',
+        changeFailed: '更改思考程度失败，请稍后重试'
+      },
       dismiss: {
         action: '辞退',
         title: '辞退 {name}',

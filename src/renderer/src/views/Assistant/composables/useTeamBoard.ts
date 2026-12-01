@@ -20,6 +20,7 @@ import type { SettingsView } from '@core/shared/aiProvider'
 import {
   teamModelCandidates,
   teamModelLabel,
+  type MemberThinkingLevel,
   type TeamActivity,
   type TeamModel,
   type TeamModelCandidate,
@@ -53,6 +54,8 @@ export interface UseTeamBoard {
   loadModels: () => Promise<void>
   /** 给队员换模型，下一件活开始用 */
   setMemberModel: (name: string, model: TeamModel) => Promise<void>
+  /** 给队员定思考档位，null = 跟团队。下一件活开始用 */
+  setMemberThinking: (name: string, level: MemberThinkingLevel | null) => Promise<void>
   /** 辞退队员：理由必填，手上有活的不行。档案留在团队的账里 */
   dismissMember: (name: string, reason: string) => Promise<void>
   /** 把工程恢复到冠军那一版（先存一份当前状态，能反悔） */
@@ -199,6 +202,16 @@ export function useTeamBoard(chatSid: Ref<string>, teamId?: Ref<string>): UseTea
     message.error(t('assistant.teamBoard.model.changeFailed'))
   }
 
+  const setMemberThinking = async (
+    name: string,
+    level: MemberThinkingLevel | null
+  ): Promise<void> => {
+    const sessionId = agentSessionId.value
+    if (!sessionId) return
+    const result = await agentV3API.teamMemberThinking(sessionId, name, level).catch(() => null)
+    if (!result?.success) message.error(t('assistant.teamBoard.thinking.changeFailed'))
+  }
+
   // 成功不提示：主进程推 `agent-v3:team-board`，名册和辞退档案自己就变了
   const dismissMember = async (name: string, reason: string): Promise<void> => {
     const sessionId = agentSessionId.value
@@ -241,6 +254,7 @@ export function useTeamBoard(chatSid: Ref<string>, teamId?: Ref<string>): UseTea
     modelsLoaded: computed(() => modelSettings.value !== null),
     loadModels,
     setMemberModel,
+    setMemberThinking,
     dismissMember,
     restoreChampion
   }

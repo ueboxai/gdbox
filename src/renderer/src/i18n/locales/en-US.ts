@@ -2833,6 +2833,12 @@ First work out why the install failed from the output above. If you can run comm
           retired: 'Retired'
         }
       },
+      thinking: {
+        label: 'Thinking: {level}',
+        follow: 'same as team',
+        change: "Click to change the thinking level. Applies from this teammate's next task",
+        changeFailed: "Couldn't change the thinking level. Try again later"
+      },
       dismiss: {
         action: 'Dismiss',
         title: 'Dismiss {name}',
