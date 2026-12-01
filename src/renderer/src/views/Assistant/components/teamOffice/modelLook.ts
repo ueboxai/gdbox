@@ -17,6 +17,7 @@ export type ModelLook =
   | 'kimi'
   | 'glm'
   | 'minimax'
+  | 'mimo'
   | 'doubao'
 
 export const MODEL_LOOKS: readonly ModelLook[] = [
@@ -29,6 +30,7 @@ export const MODEL_LOOKS: readonly ModelLook[] = [
   'kimi',
   'glm',
   'minimax',
+  'mimo',
   'doubao'
 ]
 
@@ -42,6 +44,7 @@ const RULES: [RegExp, ModelLook][] = [
   [/kimi|moonshot/, 'kimi'],
   [/glm|zhipu|bigmodel/, 'glm'],
   [/minimax|abab/, 'minimax'],
+  [/mimo/, 'mimo'],
   [/doubao|(^|\/)seed-/, 'doubao'],
   [/gpt|openai|chatgpt|(^|\/)o\d/, 'gpt']
 ]

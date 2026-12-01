@@ -863,8 +863,12 @@ export interface Body {
   skin: string
   skinShade: string
   skinLine: string
+  /** 手的颜色：肤色，戴手套的是手套色 */
+  hand: string
   hair: [string, string]
   lean: number
+  /** 头相对身子的左右偏移：探身、打瞌睡、摇头 */
+  headDx: number
   nod: number
 }
 
@@ -884,7 +888,14 @@ function bodyOf(ctx: Ctx, sim: OfficeSim, actor: Actor): Body {
   // 呼吸：站着的人每两三秒肩膀起伏一格
   const breathe =
     !actor.seated && actor.pose === 'stand' && Math.sin(sim.time * 2.4 + actor.style) > 0.7 ? 1 : 0
-  const top = f - (actor.seated ? SIT_H - 1 : STAND_H - 1) - hop - walkBob + breathe
+  // 欢呼：站着的人跟着挥手的拍子一颠一颠
+  const cheerHop =
+    !actor.seated &&
+    actor.pose === 'cheer' &&
+    Math.floor(sim.time * 5 + actor.style * 1.3) % 2 === 0
+      ? 1
+      : 0
+  const top = f - (actor.seated ? SIT_H - 1 : STAND_H - 1) - hop - walkBob - cheerHop + breathe
   const x = Math.round(actor.x)
   const dir = actor.facing
   const P = (lx: number, ly: number, w: number, h: number, color: string): void => {
@@ -892,6 +903,8 @@ function bodyOf(ctx: Ctx, sim: OfficeSim, actor: Actor): Body {
     rect(ctx, color, px, top + ly, w, h)
   }
   const darkSkin = (actor.style + Math.max(0, actor.crew)) % 3 === 2
+  const asleep = actor.pose === 'sleep'
+  const lean = actor.pose === 'lean' ? -1 : actor.pose === 'look' || asleep ? 1 : 0
   const look = actor.look ? LOOKS[actor.look] : undefined
   return {
     top,
@@ -900,11 +913,18 @@ function bodyOf(ctx: Ctx, sim: OfficeSim, actor: Actor): Body {
     skin: look ? C.skinA : darkSkin ? C.skinB : C.skinA,
     skinShade: look ? C.skinAShade : darkSkin ? C.skinBShade : C.skinAShade,
     skinLine: look ? C.skinALine : darkSkin ? C.skinBLine : C.skinALine,
+    hand: look?.glove ?? (look ? C.skinA : darkSkin ? C.skinB : C.skinA),
     hair: look
       ? [look.hair[0], look.hair[1]]
       : HAIRS[[0, 2, 1, 3, 4, 0, 1, 2][actor.style % 8]! % HAIRS.length]!,
-    lean: actor.pose === 'lean' ? -1 : actor.pose === 'look' || actor.pose === 'sleep' ? 1 : 0,
-    nod: actor.pose === 'sleep' ? 4 : 0
+    lean,
+    // 捂脸时隔一会儿摇一下头；睡着时头往前栽（站着打瞌睡栽得浅）
+    headDx:
+      lean +
+      (asleep ? (actor.seated ? 2 : 1) : 0) +
+      (actor.pose === 'facepalm' && Math.floor(sim.time * 4) % 4 === 0 ? -1 : 0),
+    // 睡着的人头跟着呼吸慢慢起伏一格
+    nod: asleep ? (actor.seated ? 4 : 2) + (Math.sin(sim.time * 1.6 + actor.style) > 0 ? 1 : 0) : 0
   }
 }
 
@@ -923,8 +943,10 @@ function person(ctx: Ctx, sim: OfficeSim, actor: Actor, light: Light): void {
       walk: actor.pose === 'walk' ? Math.floor(actor.stride) % 4 : -1,
       closed: asleep || sim.blinking(actor),
       talking: actor.pose === 'chat' && Math.floor(sim.time * 6) % 2 === 0,
-      dx: b.lean + (asleep ? 2 : 0),
-      dy: b.nod
+      dx: b.headDx,
+      dy: b.nod,
+      t: sim.time,
+      seed: actor.style
     })
     return
   }
@@ -980,7 +1002,7 @@ function person(ctx: Ctx, sim: OfficeSim, actor: Actor, light: Light): void {
 }
 
 function head(sim: OfficeSim, actor: Actor, b: Body): void {
-  const dx = b.lean + (actor.pose === 'sleep' ? 2 : 0)
+  const dx = b.headDx
   const dy = b.nod
   const H = (lx: number, ly: number, w: number, h: number, color: string): void =>
     b.P(lx + dx, ly + dy, w, h, color)
@@ -1099,7 +1121,7 @@ function arms(ctx: Ctx, sim: OfficeSim, actor: Actor): void {
   const { P } = b
   const t = sim.time
   const [, sleeve, sleeveLo] = b.shirt
-  const hand = b.skin
+  const hand = b.hand
   const seed = actor.style * 1.3
   const pose: Pose = actor.pose
   switch (pose) {
@@ -1135,19 +1157,33 @@ function arms(ctx: Ctx, sim: OfficeSim, actor: Actor): void {
       P(6, 13, 6, 1, sleeveLo)
       break
     case 'drink':
-      P(7, 11, 2, 3, sleeve)
-      P(8, 8, 2, 3, sleeve)
-      P(9, 6, 3, 3, C.cream)
-      P(9, 6, 3, 1, C.woodDeep)
-      P(12, 7, 1, 1, C.cream)
+      if ((t + seed) % 3.2 < 1.3) {
+        // 举到嘴边喝一口
+        P(7, 11, 2, 3, sleeve)
+        P(8, 8, 2, 3, sleeve)
+        P(9, 6, 3, 3, C.cream)
+        P(9, 6, 3, 1, C.woodDeep)
+        P(12, 7, 1, 1, C.cream)
+      } else {
+        // 端在胸前歇着
+        P(6, 11, 4, 2, sleeve)
+        P(6, 12, 4, 1, sleeveLo)
+        P(10, 9, 3, 3, C.cream)
+        P(10, 9, 3, 1, C.woodDeep)
+        P(13, 10, 1, 1, C.cream)
+      }
       break
     case 'stretch':
-    case 'cheer':
-      P(2, -4, 2, 14, sleeve)
-      P(9, -4, 2, 14, sleeve)
-      P(2, -5, 2, 1, hand)
-      P(9, -5, 2, 1, hand)
+    case 'cheer': {
+      // 两只手举过头顶，贴着头两侧（不挡脸）；欢呼时一上一下地挥
+      const wave = pose === 'cheer' ? Math.floor(t * 5 + seed) % 2 : 0
+      P(0, 4 + wave, 2, 7 - wave, sleeve)
+      P(0, 4 + wave, 1, 7 - wave, sleeveLo)
+      P(0, 2 + wave, 2, 2, hand)
+      P(11, 5 - wave, 2, 6 + wave, sleeve)
+      P(11, 3 - wave, 2, 2, hand)
       break
+    }
     case 'water':
       P(7, 12, 3, 2, sleeve)
       P(10, 11, 4, 3, C.teal)
@@ -1467,9 +1503,16 @@ export class OfficeCat {
 
 // ── 名片上的小人 ─────────────────────────────────────────────────────────
 
-/** 名片小人的画布：左边留 2 格给马尾，头顶留 6 格给丸子头和举起的手 */
-export const PORTRAIT_W = W + 4
-export const PORTRAIT_H = STAND_H + 7
+/** 人在名片画布里从第几格开始画：左边这几格留给尾巴、翅膀和甩起来的马尾 */
+const PORTRAIT_X = 7
+/** 名片小人的画布：左边留 7 格、右边留 5 格（伸出去的手、前面的马尾），头顶留 8 格给兔耳、龙角和举起的手 */
+export const PORTRAIT_W = W + PORTRAIT_X + 5
+/**
+ * 画布两侧各有几格是「出血」：只给尾巴、马尾这些伸出去的东西用，排版时不占位置
+ * （人身子两侧各留 2 格算正常留白）。名片按这个数把画布往两边让出去，小人才站在正中
+ */
+export const PORTRAIT_BLEED = { left: PORTRAIT_X - 2, right: 3 }
+export const PORTRAIT_H = STAND_H + 9
 
 /**
  * 任务板角色卡上的小人：和办公室里是同一个人（同发型、同肤色、同衬衫），
@@ -1490,15 +1533,16 @@ export function drawPortraitV2(
     style: who.style,
     crew: who.crew,
     look: who.look,
-    x: 2,
+    x: PORTRAIT_X,
     facing: 1,
     pose,
     seated: !!who.seated,
     hop: 0,
-    stride: 0,
+    // 走路的相位在办公室里跟着位移走；名片上没有位移，按时间走，一秒六步
+    stride: pose === 'walk' ? Math.floor(time * 6) : 0,
     blinkAt: 0
   } as unknown as Actor
-  // 站着的人头顶在 floorY - 25：落在第 6 行，脚底贴着画布底（下面留 1 行给影子）
+  // 站着的人头顶在 floorY - 25：落在第 8 行，脚底贴着画布底（下面留 1 行给影子）
   const blink = (time + who.style * 0.7) % 3.6 < 0.14
   const sim = {
     layout: { floorY: PORTRAIT_H - 2 },

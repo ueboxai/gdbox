@@ -4,7 +4,12 @@
     class="crew-portrait"
     :width="PORTRAIT_W"
     :height="PORTRAIT_H"
-    :style="{ width: `${PORTRAIT_W * unit}px`, height: `${PORTRAIT_H * unit}px` }"
+    :style="{
+      width: `${PORTRAIT_W * unit}px`,
+      height: `${PORTRAIT_H * unit}px`,
+      marginLeft: `${-PORTRAIT_BLEED.left * unit}px`,
+      marginRight: `${-PORTRAIT_BLEED.right * unit}px`
+    }"
     aria-hidden="true"
   />
 </template>
@@ -16,7 +21,7 @@ import { useMotionPreference } from '@renderer/hooks/useMotionPreference'
 
 import type { ModelLook } from '../teamOffice/modelLook'
 import type { Pose } from '../teamOffice/officeSim'
-import { drawPortraitV2, PORTRAIT_H, PORTRAIT_W } from '../teamOffice/v2/drawV2'
+import { drawPortraitV2, PORTRAIT_BLEED, PORTRAIT_H, PORTRAIT_W } from '../teamOffice/v2/drawV2'
 import { cssPerPixel } from './pixelScale'
 
 /**
