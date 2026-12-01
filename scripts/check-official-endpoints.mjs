@@ -206,7 +206,8 @@ const NOT_OFFICIAL_CALLS = {
 const USER_ENABLED_OFFICIAL_SERVICES = {
   'src/main/ai/creatorPlan/endpoint.ts':
     '创作者 Token Plan 的服务地址。只有用户在「设置 → 模型」里点「连接」才会用到；' +
-    '未连接时 creator-plan:state 直接返回、不发请求（见 src/main/ai/creatorPlan/service.ts）'
+    '未连接时 creator-plan:state 直接返回、不发请求（见 src/main/ai/creatorPlan/service.ts）。' +
+    '同文件的 Rebox 中转地址只在用户打开远程控制的中转后才连（见 src/main/remote/index.ts）'
 }
 
 /** 进了「用户主动开通」一类的文件里不许出现的东西：它只该是个地址常量 */

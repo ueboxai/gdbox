@@ -22,7 +22,7 @@ import { app, ipcMain, nativeImage } from 'electron'
 
 import { findMainWindow } from '../appWindows'
 import { observeAgentRuns } from '../agent-v3/host/runObserver'
-import { CREATOR_PLAN_ORIGIN } from '../ai/creatorPlan/endpoint'
+import { CREATOR_PLAN_ORIGIN, REBOX_RELAY_ORIGINS } from '../ai/creatorPlan/endpoint'
 import type {
   RemoteAccessState,
   RemoteCommand,
@@ -34,6 +34,7 @@ import { isVirtualAdapter, rankLanAddresses } from '../../shared/remoteAccess'
 import { RemoteAuth } from './remoteAuth'
 import { REMOTE_PAGE_HTML } from './remotePage'
 import type { RelayHost } from './relayHost'
+import { combinedPlan, combinedStatus, relayLinkBase, type RelayEntry } from './relaySet'
 import type { RemoteServer } from './remoteServer'
 
 export const DEFAULT_REMOTE_PORT = 17880
@@ -61,9 +62,10 @@ let settings: RemoteSettings = defaults()
 let auth: RemoteAuth | null = null
 let server: RemoteServer | null = null
 let serverHost = ''
-let relay: RelayHost | null = null
+/** 连着的中转：官方两台都连，自建的只有一台 */
+let relays: (RelayEntry & { host: RelayHost })[] = []
+/** 没连中转时的原因（off / noPlan / noSecret）；连了以后看 relays */
 let relayStatus: RemoteRelayStatus = 'off'
-let relayPlan: { tier: 'free' | 'plan'; used: number; limit: number } | null = null
 let lastError: string | undefined
 const pendingCommands = new Map<
   string,
@@ -177,8 +179,13 @@ async function relayKey(): Promise<string> {
 /** 免费档升级：中转站的网页端，在那里订阅 Box Plan */
 const UPGRADE_URL = `${CREATOR_PLAN_ORIGIN}/`
 
-function relayOrigin(): string {
-  return settings.relayUrl || CREATOR_PLAN_ORIGIN
+function relayOrigins(): string[] {
+  return settings.relayUrl ? [settings.relayUrl] : REBOX_RELAY_ORIGINS
+}
+
+function stopRelays(): void {
+  for (const entry of relays) entry.host.stop()
+  relays = []
 }
 
 /** 局域网开着就听 0.0.0.0；只开中转时只听本机 */
@@ -215,8 +222,7 @@ async function syncServer(): Promise<void> {
 }
 
 async function syncRelay(): Promise<void> {
-  relay?.stop()
-  relay = null
+  stopRelays()
   if (!settings.relayEnabled) {
     relayStatus = 'off'
     return
@@ -237,21 +243,28 @@ async function syncRelay(): Promise<void> {
     }
   }
   const { RelayHost } = await import('./relayHost')
-  relay = new RelayHost({
-    url: `${relayOrigin().replace(/^http/, 'ws')}/relay/host`,
-    authKey,
-    hostId: settings.hostId,
-    relayKey: Buffer.from(await relayKey(), 'base64url'),
-    localPort: () => server?.port ?? null,
-    page: REMOTE_PAGE_HTML,
-    onPlan: (plan) => {
-      relayPlan = plan
-    },
-    onStatus: (status) => {
-      relayStatus = status
+  const key = Buffer.from(await relayKey(), 'base64url')
+  relays = relayOrigins().map((origin) => {
+    const entry = { origin, status: 'connecting' as const, plan: null } as RelayEntry & {
+      host: RelayHost
     }
+    entry.host = new RelayHost({
+      url: `${origin.replace(/^http/, 'ws')}/relay/host`,
+      authKey,
+      hostId: settings.hostId,
+      relayKey: key,
+      localPort: () => server?.port ?? null,
+      page: REMOTE_PAGE_HTML,
+      onPlan: (plan) => {
+        entry.plan = plan
+      },
+      onStatus: (status) => {
+        entry.status = status
+      }
+    })
+    return entry
   })
-  relay.start()
+  for (const entry of relays) entry.host.start()
 }
 
 async function sync(): Promise<void> {
@@ -260,10 +273,10 @@ async function sync(): Promise<void> {
 }
 
 async function state(): Promise<RemoteAccessState> {
+  const status = relays.length ? combinedStatus(relays) : relayStatus
+  const plan = relays.length ? combinedPlan(relays) : null
   const linkBase =
-    relayStatus === 'online'
-      ? `${relayOrigin()}/relay/h/${settings.hostId}/#k=${await relayKey()}`
-      : undefined
+    status === 'online' ? relayLinkBase(relays, settings.hostId, await relayKey()) : undefined
   return {
     enabled: settings.enabled,
     running: server !== null,
@@ -274,13 +287,13 @@ async function state(): Promise<RemoteAccessState> {
     pairings: auth ? auth.activePairings() : [],
     relay: {
       enabled: settings.relayEnabled,
-      status: relayStatus,
-      ...(relayPlan && settings.relayEnabled
+      status,
+      ...(plan && settings.relayEnabled
         ? {
-            tier: relayPlan.tier,
-            used: relayPlan.used,
-            limit: relayPlan.limit,
-            ...(relayPlan.tier === 'free' && !settings.relayUrl ? { upgradeUrl: UPGRADE_URL } : {})
+            tier: plan.tier,
+            used: plan.used,
+            limit: plan.limit,
+            ...(plan.tier === 'free' && !settings.relayUrl ? { upgradeUrl: UPGRADE_URL } : {})
           }
         : {}),
       customUrl: settings.relayUrl,
@@ -348,8 +361,7 @@ export async function initRemoteAccess(): Promise<void> {
 }
 
 export async function shutdownRemoteAccess(): Promise<void> {
-  relay?.stop()
-  relay = null
+  stopRelays()
   const old = server
   server = null
   await old?.stop()

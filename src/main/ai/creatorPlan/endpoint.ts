@@ -15,3 +15,12 @@ export const CREATOR_PLAN_ORIGIN = (
 
 /** 网页端的 API Key 列表。断开时服务端没吊销成功，引导用户来这里手动吊销 */
 export const CREATOR_PLAN_KEYS_URL = `${CREATOR_PLAN_ORIGIN}/keys`
+
+/**
+ * Rebox 中转（远程控制经外网时用）。只有用户在「设置 → 远程控制」里打开中转才会连。
+ * 海外那台和 Box Plan 同机；大陆那台流量便宜。主机两台都连，手机自己挑通得快的。
+ * 开发联调指到本机服务时只连本机那台。
+ */
+export const REBOX_RELAY_ORIGINS: string[] = process.env.UEBOX_CREATOR_PLAN_URL
+  ? [CREATOR_PLAN_ORIGIN]
+  : [CREATOR_PLAN_ORIGIN, 'https://relay.ue5box.com']
