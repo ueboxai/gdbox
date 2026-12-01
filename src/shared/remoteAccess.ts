@@ -116,6 +116,8 @@ export type RemoteCommand =
   | { type: 'pin'; chatId: string; pinned: boolean }
   | { type: 'archive'; chatId: string; archived: boolean }
   | { type: 'delete'; chatId: string }
+  | { type: 'regenerate'; chatId: string; messageId: string }
+  | { type: 'edit'; chatId: string; messageId: string; text: string }
   | { type: 'send'; chatId: string; text: string }
   | { type: 'stop'; chatId: string }
   | {

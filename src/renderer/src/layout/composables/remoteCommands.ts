@@ -30,6 +30,7 @@ import {
   type RemoteSettingsPort,
   type RemoteSteer
 } from './remoteSettings'
+import { createRemoteRewind, type RemoteRewindPort } from './remoteRewind'
 
 export interface RemoteCommandDeps {
   chatStore: ReturnType<typeof useChatSessionsStore>
@@ -42,6 +43,7 @@ export interface RemoteCommandDeps {
   steer: RemoteSteer
   /** 等这条对话空出来；等不到回 false */
   waitIdle(chatId: string): Promise<boolean>
+  rewind: RemoteRewindPort
 }
 
 const IDLE_WAIT_MS = 20_000
@@ -91,6 +93,13 @@ export async function runRemoteCommand(
     case 'archive':
       deps.manage.archive(command.chatId, command.archived)
       return null
+    case 'regenerate':
+      return deps.rewind.regenerate(command.chatId, command.messageId)
+    case 'edit': {
+      const text = command.text.trim()
+      if (!text) return 'empty'
+      return deps.rewind.edit(command.chatId, command.messageId, text)
+    }
     case 'delete': {
       if (streamStore.isBusy(command.chatId)) return 'busy'
       await deps.manage.remove(command.chatId)
@@ -156,6 +165,7 @@ export function useRemoteCommands(): void {
     settings: createRemoteSettingsPort(connectedProjects),
     manage: createRemoteManagePort(),
     steer: createRemoteSteer(),
+    rewind: createRemoteRewind(),
     waitIdle: async (chatId) => {
       const streamStore = useAgentStreamStore()
       const until = Date.now() + IDLE_WAIT_MS
