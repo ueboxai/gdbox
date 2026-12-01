@@ -93,6 +93,16 @@ export type ImageApi =
    * 模型 id 是**驱动工具的那个对话模型**，画图的模型由后端定。一次请求一张。
    */
   | 'codex-images'
+  /**
+   * 魔搭 ModelScope API-Inference：只有异步一条路。提交 `POST /images/generations` 必须带
+   * `X-ModelScope-Async-Mode: true`，回的只有 `task_id`；再轮询 `GET /tasks/{task_id}`，
+   * 必须带 `X-ModelScope-Task-Type: image_generation`（不带回 task not found），直到
+   * `task_status` 为 `SUCCEED`，图在 `output_images[]`。参考图放 JSON 的 `image_url` 数组。
+   * 一次一张，不收 `n` / `response_format`。
+   *
+   * @see https://modelscope.cn/docs/model-service/API-Inference/intro
+   */
+  | 'modelscope-images'
 
 /**
  * 结构化输出的能力档位。

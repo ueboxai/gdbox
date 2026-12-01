@@ -89,7 +89,7 @@ const GenerateImageInput = z.object({
     .int()
     .optional()
     .describe(
-      '可选随机种子。当前仅 siliconflow-images / ark-images 适配器传递，其他适配器不发送。' +
+      '可选随机种子。当前仅 siliconflow-images / ark-images / modelscope-images 适配器传递，其他适配器不发送。' +
         '不能保证构图或身份不变；迭代应带上用户认可的图，并重申保留项'
     ),
   model: z

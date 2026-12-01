@@ -1786,3 +1786,112 @@ describe('Box Plan（uebox-images）', () => {
     expect(lastRequest().json).not.toHaveProperty('size')
   })
 })
+
+describe('魔搭 ModelScope（异步任务）', () => {
+  const BASE = 'https://api-inference.modelscope.cn/v1'
+  const TASK_ID = 'ms-task-1'
+
+  /** 提交回 `{ task_id }`；轮询按 `polls` 顺序回，用完停在最后一条 */
+  function stubModelScope(polls: unknown[]): void {
+    let polled = 0
+    vi.stubGlobal('fetch', async (input: unknown, init: RequestInit = {}) => {
+      const url = String(input)
+      if (url.startsWith('https://cdn.example.com/')) return new Response(Buffer.from([1, 2, 3]))
+      sent.push({
+        url,
+        headers: (init.headers as Record<string, string>) ?? {},
+        json: typeof init.body === 'string' ? JSON.parse(init.body) : {},
+        form: null
+      })
+      if (init.body) return new Response(JSON.stringify({ task_id: TASK_ID, request_id: 'r1' }))
+      const reply = polls[Math.min(polled, polls.length - 1)]
+      polled += 1
+      return new Response(JSON.stringify(reply))
+    })
+  }
+
+  beforeEach(() => {
+    settings.providers[0].baseUrl = BASE
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('提交带异步头和 image_url，轮询 /tasks/{id} 带任务类型头，取 output_images', async () => {
+    useModel('modelscope-images', 'Qwen/Qwen-Image-2.1')
+    stubModelScope([
+      { task_id: TASK_ID, task_status: 'RUNNING' },
+      { task_id: TASK_ID, task_status: 'SUCCEED', output_images: ['https://cdn.example.com/a.png'] }
+    ])
+
+    const pending = generateImages({
+      prompt: '一只猫',
+      size: '1024x1024',
+      seed: 7,
+      referenceImages: ['data:image/png;base64,QUJD']
+    })
+    await vi.advanceTimersByTimeAsync(60_000)
+    const images = await pending
+
+    expect(images).toHaveLength(1)
+    const [submit, ...polls] = sent
+    expect(submit.url).toBe(`${BASE}/images/generations`)
+    expect(submit.headers['X-ModelScope-Async-Mode']).toBe('true')
+    expect(submit.headers['X-ModelScope-Task-Type']).toBeUndefined()
+    expect(submit.json).toEqual({
+      model: 'Qwen/Qwen-Image-2.1',
+      prompt: '一只猫',
+      size: '1024x1024',
+      seed: 7,
+      image_url: ['data:image/png;base64,QUJD']
+    })
+    expect(polls.map((poll) => poll.url)).toEqual([
+      `${BASE}/tasks/${TASK_ID}`,
+      `${BASE}/tasks/${TASK_ID}`
+    ])
+    expect(polls[0].headers['X-ModelScope-Task-Type']).toBe('image_generation')
+  })
+
+  it('任务 FAILED 时报任务失败并带上魔搭给的原因', async () => {
+    useModel('modelscope-images', 'Qwen/Qwen-Image-2.1')
+    stubModelScope([{ task_id: TASK_ID, task_status: 'FAILED', errors: { message: '内容不合规' } }])
+
+    const captured = generateImages({ prompt: 'x' }).then(
+      () => new Error('本该失败，却成功了'),
+      (error) => error
+    )
+    await vi.advanceTimersByTimeAsync(60_000)
+    const error = await captured
+
+    expect(error).toBeInstanceOf(ImageTaskFailedError)
+    expect(String((error as Error).message)).toContain('内容不合规')
+  })
+
+  it('要几张就提交几个任务（一次一张）', async () => {
+    useModel('modelscope-images', 'Tongyi-MAI/Z-Image')
+    stubModelScope([
+      { task_id: TASK_ID, task_status: 'SUCCEED', output_images: ['https://cdn.example.com/a.png'] }
+    ])
+
+    const pending = generateImages({ prompt: 'x', count: 2 })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(await pending).toHaveLength(2)
+    const submits = sent.filter((request) => request.url.endsWith('/images/generations'))
+    expect(submits).toHaveLength(2)
+    expect(submits[0].json).not.toHaveProperty('n')
+  })
+
+  it('手填的魔搭来源没写 imageApi 也按魔搭走', async () => {
+    useModel(undefined, 'Qwen/Qwen-Image-2.1')
+    stubModelScope([
+      { task_id: TASK_ID, task_status: 'SUCCEED', output_images: ['https://cdn.example.com/a.png'] }
+    ])
+
+    const pending = generateImages({ prompt: 'x' })
+    await vi.advanceTimersByTimeAsync(60_000)
+    await pending
+    expect(sent[0].headers['X-ModelScope-Async-Mode']).toBe('true')
+  })
+})
