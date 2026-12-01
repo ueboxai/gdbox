@@ -304,9 +304,10 @@ describe('testProvider 的探测方式', () => {
       expect(await ids('chat')).toEqual(['qwen3-max', 'relay-chat'])
     })
 
-    it('生图、向量来源只留认得出的那类', async () => {
+    it('生图、向量、重排来源只留认得出的那类', async () => {
       expect(await ids('image')).toEqual(['Kwai-Kolors/Kolors', 'Qwen/Qwen-Image', 'relay-draw'])
       expect(await ids('embedding')).toEqual(['BAAI/bge-m3'])
+      expect(await ids('rerank')).toEqual(['BAAI/bge-reranker-v2-m3'])
     })
 
     it('生图来源一个都认不出时整张表照旧给出', async () => {

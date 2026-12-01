@@ -15,6 +15,7 @@ import { chatModel, isChatSpec } from './creatorPlan/apply'
 import { resolveApiKey } from './credentials'
 import { requestEmbeddings } from './embedding'
 import { requestJudgement } from './judge'
+import { requestRerank } from './rerank'
 import { requestSpeech } from './speech'
 import { probeStt } from './stt'
 import { listedModelCategory } from './modelCategory'
@@ -150,6 +151,11 @@ export async function testProvider(
         { reachable: { type: 'noul', instructions: 'Is this text in English?' } },
         PROBE_TIMEOUT_MS
       )
+      return { ok: true }
+    }
+
+    if (provider.kind === 'rerank') {
+      await requestRerank(provider, modelId, 'ping', ['ping', 'pong'], PROBE_TIMEOUT_MS)
       return { ok: true }
     }
 
@@ -388,7 +394,7 @@ export function modelFromListItem(
 /**
  * 只留这个来源用途对得上的模型（#15：对话来源一键导入混进了生图模型）。
  *
- * 对话来源严格只留对话模型。生图、向量来源按名字认不全（Kolors、各家自起的名字），
+ * 对话来源严格只留对话模型。生图、向量、重排来源按名字认不全（Kolors、各家自起的名字），
  * 一个都认不出时整张表照旧给出，让用户自己删，免得把能用的全滤掉。
  */
 export function keepForKind<T extends { id?: unknown; supported_endpoint_types?: unknown }>(
@@ -398,7 +404,7 @@ export function keepForKind<T extends { id?: unknown; supported_endpoint_types?:
   const category = (item: T): string =>
     listedModelCategory(String(item?.id ?? ''), item?.supported_endpoint_types)
   if (kind === 'chat') return items.filter((item) => category(item) === 'chat')
-  if (kind !== 'image' && kind !== 'embedding') return items
+  if (kind !== 'image' && kind !== 'embedding' && kind !== 'rerank') return items
   const matched = items.filter((item) => category(item) === kind)
   return matched.length > 0 ? matched : items
 }

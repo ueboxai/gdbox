@@ -62,6 +62,8 @@ const LOGO_ALIAS = {
 
   // 网页检索里的 Jina 也是同一家的另一个入口
   'jina-search': 'jina',
+  'jina-rerank': 'jina',
+  'siliconflow-rerank': 'siliconflow',
   'deepseek-search': 'deepseek',
 
   // 向量化条目同理（见 CURATED 里的「向量化」一段）
@@ -187,6 +189,8 @@ const KEY_PAGE = {
 
   // ── 向量化（同名厂商共用控制台）──
   jina: 'https://jina.ai/api-dashboard/key-manager',
+  'jina-rerank': 'https://jina.ai/api-dashboard/key-manager',
+  'siliconflow-rerank': 'https://cloud.siliconflow.cn/account/ak',
   voyageai: 'https://dashboard.voyageai.com/api-keys',
   'openai-embedding': 'https://platform.openai.com/api-keys',
   'siliconflow-embedding': 'https://cloud.siliconflow.cn/account/ak',
@@ -423,6 +427,23 @@ export const CURATED = [
     // 两边的 Key 不通用；默认给国内站，用海外账号的用户自己改地址
     baseUrl: 'https://api.minimaxi.com/v1',
     displayName: 'MiniMax 海螺生图'
+  },
+
+  // ── 重排 ──
+  //
+  // 绑给「重排」角色，知识库检索召回之后用。都是 `POST /rerank`、
+  // `{ model, query, documents, top_n }` → `results[{ index, relevance_score }]` 这一个形状
+  {
+    id: 'siliconflow-rerank',
+    group: 'rerank',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    displayName: '硅基流动 SiliconFlow（重排）'
+  },
+  {
+    id: 'jina-rerank',
+    group: 'rerank',
+    baseUrl: 'https://api.jina.ai/v1',
+    displayName: 'Jina（重排）'
   },
 
   // ── 向量化 ──
@@ -898,6 +919,9 @@ const embedModel = (id, name, dim, api = 'openai-embeddings') => ({
   dim,
   modalities: { output: ['embedding'] }
 })
+
+/** 重排模型。只有 id 和名字：请求形状各家一样，没有要声明的位 */
+const rerankModel = (id, name) => ({ id, name, modalities: { output: ['rerank'] } })
 
 /**
  * 3D 生成模型的构造函数。
@@ -1579,6 +1603,29 @@ const MANUAL_ENTRIES = {
       'Kwai-Kolors/Kolors': imageModel('Kwai-Kolors/Kolors', 'Kolors 可图', 'siliconflow-images')
     }
   },
+  'siliconflow-rerank': {
+    name: '硅基流动 SiliconFlow',
+    env: ['SILICONFLOW_API_KEY'],
+    doc: 'https://docs.siliconflow.cn/cn/api-reference/rerank/create-rerank',
+    models: {
+      'BAAI/bge-reranker-v2-m3': rerankModel('BAAI/bge-reranker-v2-m3', 'BGE Reranker v2 M3'),
+      'Qwen/Qwen3-Reranker-8B': rerankModel('Qwen/Qwen3-Reranker-8B', 'Qwen3 Reranker 8B'),
+      'Qwen/Qwen3-Reranker-4B': rerankModel('Qwen/Qwen3-Reranker-4B', 'Qwen3 Reranker 4B'),
+      'Qwen/Qwen3-Reranker-0.6B': rerankModel('Qwen/Qwen3-Reranker-0.6B', 'Qwen3 Reranker 0.6B')
+    }
+  },
+  'jina-rerank': {
+    name: 'Jina',
+    env: ['JINA_API_KEY'],
+    doc: 'https://jina.ai/reranker/',
+    models: {
+      'jina-reranker-m0': rerankModel('jina-reranker-m0', 'Jina Reranker m0'),
+      'jina-reranker-v2-base-multilingual': rerankModel(
+        'jina-reranker-v2-base-multilingual',
+        'Jina Reranker v2 多语言'
+      )
+    }
+  },
   'minimax-image': {
     name: 'MiniMax 海螺生图',
     env: ['MINIMAX_API_KEY'],
@@ -1662,7 +1709,8 @@ const GROUP_KIND = {
   music: 'music',
   sfx: 'sfx',
   search: 'search',
-  judge: 'judge'
+  judge: 'judge',
+  rerank: 'rerank'
 }
 
 const isCheck = process.argv.includes('--check')
@@ -1698,6 +1746,12 @@ function pickImageModels(models) {
  *
  * 与 pickImageModels 同理：全部手写在 MANUAL_ENTRIES 里，这里只做形状转换。
  */
+function pickRerankModels(models) {
+  return Object.values(models)
+    .slice(0, MAX_MODELS_PER_PROVIDER)
+    .map((item) => ({ id: item.id, displayName: item.name || item.id }))
+}
+
 function pickEmbeddingModels(models) {
   return Object.values(models)
     .slice(0, MAX_MODELS_PER_PROVIDER)
@@ -2202,23 +2256,25 @@ async function main() {
             ? pickImageModels(source.models)
             : item.group === 'embedding'
               ? pickEmbeddingModels(source.models)
-              : item.group === 'model3d'
-                ? pickModel3dModels(source.models)
-                : item.group === 'realtime'
-                  ? pickRealtimeModels(source.models)
-                  : item.group === 'video'
-                    ? pickVideoModels(source.models)
-                    : item.group === 'search'
-                      ? pickSearchModels(source.models)
-                      : item.group === 'judge'
-                        ? pickJudgeModels(source.models)
-                        : item.group === 'stt'
-                          ? pickSttModels(source.models)
-                          : pickModels(
-                              source.models,
-                              item.id,
-                              item.onlyMatchingProtocol && protocol
-                            )
+              : item.group === 'rerank'
+                ? pickRerankModels(source.models)
+                : item.group === 'model3d'
+                  ? pickModel3dModels(source.models)
+                  : item.group === 'realtime'
+                    ? pickRealtimeModels(source.models)
+                    : item.group === 'video'
+                      ? pickVideoModels(source.models)
+                      : item.group === 'search'
+                        ? pickSearchModels(source.models)
+                        : item.group === 'judge'
+                          ? pickJudgeModels(source.models)
+                          : item.group === 'stt'
+                            ? pickSttModels(source.models)
+                            : pickModels(
+                                source.models,
+                                item.id,
+                                item.onlyMatchingProtocol && protocol
+                              )
     const hasLogo = skipLogos
       ? existsSync(join(LOGO_DIR, `${item.id}.svg`))
       : isCheck

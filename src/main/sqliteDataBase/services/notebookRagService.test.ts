@@ -19,6 +19,12 @@ const embedding = vi.hoisted(() => ({
   embedTexts: vi.fn<(inputs: string[]) => Promise<number[][]>>()
 }))
 const vec = vi.hoisted(() => ({ loaded: false }))
+const rerank = vi.hoisted(() => ({
+  /** 默认没绑重排模型 */
+  rerankDocuments: vi.fn<(query: string, documents: string[]) => Promise<number[] | null>>()
+}))
+
+vi.mock('../../ai/rerank', () => ({ rerankDocuments: rerank.rerankDocuments }))
 
 vi.mock('../../ai/embedding', () => ({
   embedTexts: embedding.embedTexts,
@@ -85,6 +91,8 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   embedding.embedTexts.mockReset()
   embedding.embedTexts.mockRejectedValue(notConfigured())
+  rerank.rerankDocuments.mockReset()
+  rerank.rerankDocuments.mockResolvedValue(null)
   vec.loaded = false
 
   db = new Database(':memory:')
@@ -238,5 +246,34 @@ describe('两路融合', () => {
 
     expect(fused).toHaveLength(2)
     expect(fused[0].distance).toBe(0.25)
+  })
+})
+
+describe('重排', () => {
+  const QUERY = '不'
+
+  it('绑了重排模型就按它的顺序，再截到 limit', async () => {
+    await indexNotebookRag(db, 'nb1')
+    const plain = await searchNotebookRag(db, 'nb1', QUERY)
+    expect(plain.length).toBe(2)
+
+    rerank.rerankDocuments.mockImplementation(async (_query, documents) =>
+      documents.map((_, index) => index).reverse()
+    )
+    const reranked = await searchNotebookRag(db, 'nb1', QUERY)
+    expect(reranked.map((hit) => hit.chunkId)).toEqual(plain.map((hit) => hit.chunkId).reverse())
+    expect(rerank.rerankDocuments.mock.calls[0][1]).toEqual(plain.map((hit) => hit.content))
+
+    const top = await searchNotebookRag(db, 'nb1', QUERY, { limit: 1 })
+    expect(top.map((hit) => hit.chunkId)).toEqual([plain[1].chunkId])
+  })
+
+  it('重排不可用时保持融合顺序', async () => {
+    await indexNotebookRag(db, 'nb1')
+    const plain = await searchNotebookRag(db, 'nb1', QUERY)
+
+    rerank.rerankDocuments.mockResolvedValue(null)
+    const again = await searchNotebookRag(db, 'nb1', QUERY)
+    expect(again.map((hit) => hit.chunkId)).toEqual(plain.map((hit) => hit.chunkId))
   })
 })
