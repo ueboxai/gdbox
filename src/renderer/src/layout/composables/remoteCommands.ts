@@ -9,7 +9,7 @@
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 
-import type { RemoteCommand } from '@core/shared/remoteAccess'
+import type { RemoteAttachment, RemoteCommand } from '@core/shared/remoteAccess'
 import { agentV3API } from '@renderer/api/agentV3'
 import { remoteAPI } from '@renderer/api/remote'
 import { useAgentStreamStore } from '@renderer/store/modules/agentStream'
@@ -31,6 +31,7 @@ import {
   type RemoteSteer
 } from './remoteSettings'
 import { createRemoteRewind, type RemoteRewindPort } from './remoteRewind'
+import { createAttachmentReaders, prepareTurn, type PreparedTurn } from './remoteAttachments'
 
 export interface RemoteCommandDeps {
   chatStore: ReturnType<typeof useChatSessionsStore>
@@ -44,12 +45,36 @@ export interface RemoteCommandDeps {
   /** 等这条对话空出来；等不到回 false */
   waitIdle(chatId: string): Promise<boolean>
   rewind: RemoteRewindPort
+  /** 带附件的话整理成这一轮的消息 */
+  prepare(text: string, attachments: RemoteAttachment[]): Promise<PreparedTurn>
 }
 
 const IDLE_WAIT_MS = 20_000
 
 /** 办一件。回 null 表示办成了，字符串是给手机看的错误码，`{ data }` 是查询的结果 */
 export type RemoteOutcome = string | null | { data: unknown }
+
+/** 发出一轮：气泡、标题、起跑。和桌面发送一样，附件正文和音视频随这一轮交给 agent */
+async function startTurn(
+  chatId: string,
+  text: string,
+  attachments: RemoteAttachment[] | undefined,
+  deps: RemoteCommandDeps
+): Promise<void> {
+  if (!attachments?.length) {
+    deps.chatMsgStore.pushUser(chatId, text)
+    deps.ensureTitle(chatId, text)
+    void appExecuteAgent(text, undefined, { chatSid: chatId })
+    return
+  }
+  const turn = await deps.prepare(text, attachments)
+  deps.chatMsgStore.pushUser(chatId, turn.content, undefined, turn.files)
+  deps.ensureTitle(chatId, text || attachments[0].name)
+  void appExecuteAgent(turn.content, turn.context, {
+    chatSid: chatId,
+    ...(turn.mediaFiles ? { mediaFiles: turn.mediaFiles } : {})
+  })
+}
 
 export async function runRemoteCommand(
   command: RemoteCommand,
@@ -59,15 +84,14 @@ export async function runRemoteCommand(
   if (command.type === 'options') return { data: await deps.settings.options() }
   if (command.type === 'new') {
     if (chatStore.sessionById(command.chatId)) return 'exists'
-    deps.ensureTitle(command.chatId, command.text)
+    deps.ensureTitle(command.chatId, command.text || command.attachments?.[0]?.name || '')
     // 设置要在起这一轮之前落到对话上：模型、审批档位都是起跑那一刻定的
     if (command.settings) {
       const error = await deps.settings.apply(command.chatId, command.settings)
       if (error) return error
     }
     if (command.project?.name) deps.settings.bindProject(command.chatId, command.project)
-    chatMsgStore.pushUser(command.chatId, command.text)
-    void appExecuteAgent(command.text, undefined, { chatSid: command.chatId })
+    await startTurn(command.chatId, command.text, command.attachments, deps)
     return null
   }
   if (!chatStore.sessionById(command.chatId)) return 'notFound'
@@ -106,17 +130,17 @@ export async function runRemoteCommand(
       return null
     }
     case 'send': {
-      // 正在跑：和桌面上运行中打字一样，插进这一轮。回 steered 让手机把它画在这一轮里面
+      // 正在跑：和桌面上运行中打字一样，插进这一轮。回 steered 让手机把它画在这一轮里面。
+      // 带附件的不插：等这一轮跑完当新的一轮发
       if (streamStore.isBusy(command.chatId)) {
-        if (agentSessionId && (await deps.steer(command.chatId, agentSessionId, command.text))) {
+        const steerable = !command.attachments?.length && agentSessionId
+        if (steerable && (await deps.steer(command.chatId, agentSessionId, command.text))) {
           return { data: { steered: true } }
         }
         // 插不进去多半是这一轮正在收尾：等它放手，再当新的一轮发，话不丢
         if (!(await deps.waitIdle(command.chatId))) return 'busy'
       }
-      chatMsgStore.pushUser(command.chatId, command.text)
-      deps.ensureTitle(command.chatId, command.text)
-      void appExecuteAgent(command.text, undefined, { chatSid: command.chatId })
+      await startTurn(command.chatId, command.text, command.attachments, deps)
       return null
     }
     case 'stop': {
@@ -150,6 +174,7 @@ export function useRemoteCommands(): void {
   const chatStore = useChatSessionsStore()
   const tabsStore = useTabsStore()
   const connectedProjects = useConnectedProjects()
+  const readers = createAttachmentReaders(t)
   const deps: RemoteCommandDeps = {
     chatStore,
     chatMsgStore: useChatMessagesStore(),
@@ -166,6 +191,7 @@ export function useRemoteCommands(): void {
     manage: createRemoteManagePort(),
     steer: createRemoteSteer(),
     rewind: createRemoteRewind(),
+    prepare: (text, attachments) => prepareTurn(text, attachments, readers),
     waitIdle: async (chatId) => {
       const streamStore = useAgentStreamStore()
       const until = Date.now() + IDLE_WAIT_MS

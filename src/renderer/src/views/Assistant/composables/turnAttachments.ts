@@ -22,6 +22,53 @@ import type {
   MultimodalContentItem
 } from '../../../store/modules/chatMessages'
 
+/**
+ * 对话里能直接拖进来的文档格式。
+ *
+ * 与主进程 documentLoader 的 ANYDOC_EXTENSIONS 同源 —— 那边解析得了、这边却
+ * 默默忽略，用户只会以为拖拽坏了。xlsx/xls 不在此列：它们另有 Excel 分支。
+ */
+export const CHAT_DOC_EXTENSIONS = new Set([
+  'pdf',
+  'doc',
+  'docx',
+  'docm',
+  'ppt',
+  'pps',
+  'pot',
+  'pptx',
+  'pptm',
+  'ppsx',
+  'ppsm',
+  'odt',
+  'ods',
+  'odp',
+  'rtf',
+  'epub',
+  // 纯文本与表格：主进程 documentLoader 的 TEXT_EXTENSIONS 也认，
+  // 拖进来却不收只会让人以为坏了
+  'txt',
+  'md',
+  'markdown',
+  'csv',
+  'json'
+])
+
+/**
+ * 能拖进对话的视频格式。与主进程 `videoFileAnalysis` 的 VIDEO_EXTENSION 同源。
+ *
+ * 它们不会被直接发给模型 —— 主进程先让视频模型看一遍，看不了就抽帧，
+ * 进对话的是描述文字或联系表。见 `services/attachmentIngest.ts`。
+ */
+export const CHAT_VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv', 'avi', 'm4v'])
+
+/**
+ * 音频。和视频走同一批模型 —— 能看视频的多模态模型基本都能听音频，
+ * 厂商那边是同一套接口，只是请求分片不同（见 `configuredVideoAnalysis`）。
+ * 所以用户勾一次「视频」能力，音视频都能用，不用再单勾一次。
+ */
+export const CHAT_AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac', 'opus', 'aiff'])
+
 /** 附件种类。卡片据此选图标和颜色 */
 export type AttachmentKind = NonNullable<ExcelFileInfo['kind']>
 

@@ -99,6 +99,14 @@ export interface RemoteChatSettings {
   project: RemoteProjectRef | null
 }
 
+/** 手机传上来、已落到本机的一个文件 */
+export interface RemoteAttachment {
+  path: string
+  name: string
+  mime: string
+  size: number
+}
+
 /** 手机端要渲染层代办的操作。`chatId` 是对话 id（ChatSession.id），不是内核 session id */
 export type RemoteCommand =
   /** 新开一条对话并发出第一句。`chatId` 由主进程生成 */
@@ -108,6 +116,7 @@ export type RemoteCommand =
       text: string
       settings?: RemoteChatSettingsPatch
       project?: RemoteProjectRef
+      attachments?: RemoteAttachment[]
     }
   | { type: 'options' }
   | { type: 'getSettings'; chatId: string }
@@ -118,7 +127,7 @@ export type RemoteCommand =
   | { type: 'delete'; chatId: string }
   | { type: 'regenerate'; chatId: string; messageId: string }
   | { type: 'edit'; chatId: string; messageId: string; text: string }
-  | { type: 'send'; chatId: string; text: string }
+  | { type: 'send'; chatId: string; text: string; attachments?: RemoteAttachment[] }
   | { type: 'stop'; chatId: string }
   | {
       type: 'approval'

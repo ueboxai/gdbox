@@ -73,6 +73,18 @@ beforeEach(async () => {
             { type: 'user-steer', data: { text: '（附件）', textSynthetic: true } },
             { type: 'text', data: { text: '后改' } }
           ]
+        },
+        {
+          id: 'u2',
+          role: 'user',
+          content: [
+            { type: 'text', text: '看看这些' },
+            { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }
+          ],
+          excelFiles: [
+            { fileName: '数值表.xlsx', kind: 'excel', rowCount: 3 },
+            { fileName: 'clip.mp4', kind: 'video' }
+          ]
         }
       ]
     })
@@ -357,6 +369,64 @@ describe('RemoteServer', () => {
         settings: { approvalMode: 'auto-edit' },
         project: { name: 'Pixel Runner', path: 'D:/games/pixel' }
       })
+    )
+  })
+
+  it('用户发的图和文件：图按编号要回，文件只给名字和种类', async () => {
+    const token = await pair('read')
+    const detail = (await (await get('/rc/chats/chat1', token)).json()) as {
+      messages: { id: string; media?: unknown; files?: unknown }[]
+    }
+    const user = detail.messages.find((m) => m.id === 'u2')!
+    expect(user.media).toEqual([{ id: '3.u0', kind: 'image' }])
+    expect(user.files).toEqual([
+      { name: '数值表.xlsx', kind: 'excel' },
+      { name: 'clip.mp4', kind: 'video' }
+    ])
+    expect(JSON.stringify(detail)).not.toContain('base64')
+    expect(await (await get('/rc/chats/chat1/media/3.u0', token)).text()).toBe(
+      'jpeg:data:image/png;base64,QUJD:360'
+    )
+    expect((await get('/rc/chats/chat1/media/3.u1', token)).status).toBe(404)
+  })
+
+  it('附件分片传上来，发消息时按编号换成本机文件；编号不对、只读设备都不收', async () => {
+    const reader = await pair('read')
+    expect((await post('/rc/uploads', reader, { name: 'a.txt', size: 3 })).status).toBe(403)
+
+    const token = await pair('operate')
+    expect((await post('/rc/uploads', token, { name: 'big.zip', size: 51 * 1024 * 1024 })).status).toBe(413)
+    const begun = await post('/rc/uploads', token, { name: '笔记.txt', size: 300_000, mime: 'text/plain' })
+    const { id } = (await begun.json()) as { id: string }
+
+    // 一片 300KB，base64 后超过普通请求的 64KB 上限，分片路由单独放宽
+    const data = Buffer.alloc(300_000, 97).toString('base64')
+    expect((await post(`/rc/uploads/${id}/chunk`, token, { index: 0, data })).status).toBe(200)
+    expect((await post('/rc/chats/chat1/send', token, { text: 'x'.repeat(70_000) })).status).toBe(413)
+    const finished = await post(`/rc/uploads/${id}/finish`, token, {})
+    expect(await finished.json()).toEqual({ ok: true, id, name: '笔记.txt', size: 300_000 })
+
+    expect((await post('/rc/chats/chat1/send', token, { text: '', files: [id] })).status).toBe(200)
+    expect(sendCommand).toHaveBeenLastCalledWith({
+      type: 'send',
+      chatId: 'chat1',
+      text: '',
+      attachments: [
+        {
+          path: join(dir, 'remote-uploads', id, '笔记.txt'),
+          name: '笔记.txt',
+          mime: 'text/plain',
+          size: 300_000
+        }
+      ]
+    })
+    expect((await post('/rc/chats/chat1/send', token, { text: 'hi', files: ['nope'] })).status).toBe(400)
+    expect((await post('/rc/chats/chat1/send', token, { text: '', files: [] })).status).toBe(400)
+
+    const created = await post('/rc/chats', token, { text: '', files: [id] })
+    expect(created.status).toBe(200)
+    expect(sendCommand).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'new', text: '', attachments: [expect.objectContaining({ name: '笔记.txt' })] })
     )
   })
 })

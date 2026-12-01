@@ -121,8 +121,11 @@ function lanAddresses(): string[] {
 }
 
 /** 手机看图：缩到最长边不超过 maxEdge 再压成 JPEG，经中转也塞得进一帧 */
+/** 本机路径或用户发的图（data URL）缩成 JPEG */
 async function renderImage(path: string, maxEdge: number): Promise<Buffer | null> {
-  const image = nativeImage.createFromPath(path)
+  const image = path.startsWith('data:image/')
+    ? nativeImage.createFromDataURL(path)
+    : nativeImage.createFromPath(path)
   if (image.isEmpty()) return null
   const { width, height } = image.getSize()
   const scale = Math.min(1, maxEdge / Math.max(width, height))
