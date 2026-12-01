@@ -21,6 +21,7 @@ vi.mock('@renderer/views/Assistant/composables/chatSendPrimitives', () => ({
   ensureSessionWithTitle: vi.fn()
 }))
 vi.mock('./remoteSettings', () => ({}))
+vi.mock('./remoteRewind', () => ({}))
 vi.mock('@renderer/composables/useBridgeStatus', () => ({ useConnectedProjects: vi.fn() }))
 
 const { runRemoteCommand } = await import('./remoteCommands')
@@ -52,7 +53,8 @@ function deps(overrides: { busy?: boolean; queued?: string[] } = {}): Deps {
       remove: vi.fn(async () => undefined)
     },
     steer: vi.fn(async () => true),
-    waitIdle: vi.fn(async () => true)
+    waitIdle: vi.fn(async () => true),
+    rewind: { regenerate: vi.fn(async () => null), edit: vi.fn(async () => null) }
   } as unknown as Deps
 }
 
@@ -193,5 +195,16 @@ describe('runRemoteCommand', () => {
     expect(await runRemoteCommand({ type: 'delete', chatId: 'chat1' }, deps({ busy: true }))).toBe(
       'busy'
     )
+  })
+
+  it('重新生成、编辑后重发转给回退那一套；编辑的空文字不收', async () => {
+    const d = deps()
+    await runRemoteCommand({ type: 'regenerate', chatId: 'chat1', messageId: 'a1' }, d)
+    expect(d.rewind.regenerate).toHaveBeenCalledWith('chat1', 'a1')
+    await runRemoteCommand({ type: 'edit', chatId: 'chat1', messageId: 'u1', text: ' 新的 ' }, d)
+    expect(d.rewind.edit).toHaveBeenCalledWith('chat1', 'u1', '新的')
+    expect(
+      await runRemoteCommand({ type: 'edit', chatId: 'chat1', messageId: 'u1', text: ' ' }, d)
+    ).toBe('empty')
   })
 })

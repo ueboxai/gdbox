@@ -58,7 +58,8 @@ const FEATURES = [
   'settings',
   'manage',
   'media',
-  'steer'
+  'steer',
+  'rewind'
 ]
 
 export interface RemoteServerDeps {
@@ -294,6 +295,20 @@ export class RemoteServer {
         archived: req.body?.archived !== false
       })
     )
+
+    app.post('/rc/chats/:id/regenerate', authed, operate, async (req, res) => {
+      const messageId = String(req.body?.messageId ?? '')
+      if (!messageId) return res.status(400).json({ error: 'badRequest' })
+      return run(res, { type: 'regenerate', chatId: String(req.params.id), messageId })
+    })
+
+    app.post('/rc/chats/:id/edit', authed, operate, async (req, res) => {
+      const messageId = String(req.body?.messageId ?? '')
+      const text = String(req.body?.text ?? '').trim()
+      if (!messageId || !text) return res.status(400).json({ error: 'badRequest' })
+      if (text.length > MAX_TEXT_LENGTH) return res.status(413).json({ error: 'tooLong' })
+      return run(res, { type: 'edit', chatId: String(req.params.id), messageId, text })
+    })
 
     app.post('/rc/chats/:id/delete', authed, operate, async (req, res) =>
       run(res, { type: 'delete', chatId: String(req.params.id) })
