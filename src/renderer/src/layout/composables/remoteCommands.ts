@@ -40,7 +40,11 @@ export interface RemoteCommandDeps {
   settings: RemoteSettingsPort
   manage: RemoteManagePort
   steer: RemoteSteer
+  /** 等这条对话空出来；等不到回 false */
+  waitIdle(chatId: string): Promise<boolean>
 }
+
+const IDLE_WAIT_MS = 20_000
 
 /** 办一件。回 null 表示办成了，字符串是给手机看的错误码，`{ data }` 是查询的结果 */
 export type RemoteOutcome = string | null | { data: unknown }
@@ -93,10 +97,13 @@ export async function runRemoteCommand(
       return null
     }
     case 'send': {
-      // 正在跑：和桌面上运行中打字一样，插进这一轮
+      // 正在跑：和桌面上运行中打字一样，插进这一轮。回 steered 让手机把它画在这一轮里面
       if (streamStore.isBusy(command.chatId)) {
-        if (!agentSessionId) return 'busy'
-        return (await deps.steer(command.chatId, agentSessionId, command.text)) ? null : 'busy'
+        if (agentSessionId && (await deps.steer(command.chatId, agentSessionId, command.text))) {
+          return { data: { steered: true } }
+        }
+        // 插不进去多半是这一轮正在收尾：等它放手，再当新的一轮发，话不丢
+        if (!(await deps.waitIdle(command.chatId))) return 'busy'
       }
       chatMsgStore.pushUser(command.chatId, command.text)
       deps.ensureTitle(command.chatId, command.text)
@@ -148,7 +155,16 @@ export function useRemoteCommands(): void {
       }),
     settings: createRemoteSettingsPort(connectedProjects),
     manage: createRemoteManagePort(),
-    steer: createRemoteSteer()
+    steer: createRemoteSteer(),
+    waitIdle: async (chatId) => {
+      const streamStore = useAgentStreamStore()
+      const until = Date.now() + IDLE_WAIT_MS
+      while (streamStore.isBusy(chatId)) {
+        if (Date.now() > until) return false
+        await new Promise((resolve) => setTimeout(resolve, 200))
+      }
+      return true
+    }
   }
 
   remoteAPI.onCommand((message) => {
