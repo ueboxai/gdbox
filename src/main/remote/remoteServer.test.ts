@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -567,5 +567,33 @@ describe('RemoteServer', () => {
     const refused = await post('/rc/chats/chat1/compact', token, {})
     expect(refused.status).toBe(409)
     expect(await refused.json()).toMatchObject({ error: 'too-short' })
+  })
+
+  it('原图按片下：工具产出的读本机文件，用户发的从 data URL 解；经中转免费档要订阅', async () => {
+    const token = await pair('read')
+    writeFileSync(join(dir, 'out', 'big.png'), Buffer.alloc(600 * 1024, 7))
+    const chatFile = join(dir, 'chat-history', 'sessions', 'chat1.json')
+    const chat = JSON.parse(readFileSync(chatFile, 'utf8'))
+    chat.messages[1].agentProcess[1].data.result.image_paths[0] = join(dir, 'out', 'big.png')
+    writeFileSync(chatFile, JSON.stringify(chat))
+
+    const first = await get('/rc/chats/chat1/media/1.0/original', token)
+    expect(first.headers.get('content-type')).toContain('application/octet-stream')
+    expect(Buffer.from(await first.arrayBuffer()).length).toBe(512 * 1024)
+    const second = await get('/rc/chats/chat1/media/1.0/original?part=1', token)
+    expect(Buffer.from(await second.arrayBuffer()).length).toBe(88 * 1024)
+    expect((await get('/rc/chats/chat1/media/1.0/original?part=2', token)).status).toBe(404)
+
+    const sent = await get('/rc/chats/chat1/media/3.u0/original', token)
+    expect(Buffer.from(await sent.arrayBuffer()).toString()).toBe('ABC')
+
+    const free = {
+      'x-rebox-route': 'relay',
+      'x-rebox-tier': 'free',
+      Authorization: `Bearer ${token}`
+    }
+    expect(
+      (await fetch(`${base}/rc/chats/chat1/media/1.0/original`, { headers: free })).status
+    ).toBe(402)
   })
 })
