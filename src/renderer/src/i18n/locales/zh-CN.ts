@@ -3182,6 +3182,7 @@ export default {
       notebook: '知识库',
       asset: '资产库',
       cli: '命令行',
+      remote: '远程控制',
       objectStorage: '对象存储',
       about: '关于'
     },
@@ -3634,6 +3635,26 @@ export default {
       removed: '已删除 {count} 个文件',
       removedPartly: '已删除 {removed} 个，{failed} 个删除失败',
       removeFailed: '删除失败'
+    },
+    remote: {
+      enable: '开启远程控制',
+      port: '端口',
+      portInUse: '端口 {port} 被占用，换一个端口',
+      portDenied: '端口 {port} 无法使用，换一个端口',
+      failed: '操作失败：{error}',
+      pair: '配对设备',
+      pairRead: '生成只读配对链接',
+      pairOperate: '生成可操作配对链接',
+      scopeRead: '只读',
+      scopeOperate: '可操作',
+      expires: '{time} 前有效',
+      copy: '复制',
+      copied: '已复制',
+      copyFailed: '复制失败',
+      devices: '已配对设备',
+      noDevices: '没有已配对设备',
+      lastSeen: '最近使用：{time}',
+      revoke: '移除'
     },
     cli: {
       title: '命令行',

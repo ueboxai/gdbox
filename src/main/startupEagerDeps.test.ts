@@ -40,7 +40,8 @@ const HEAVY_MODULES: Record<string, string> = {
  *
  * 往这里加文件前请先确认：**没有任何**静态 import 链能从 src/main/index.ts 走到它。
  */
-const LAZY_ISLANDS = new Set(['services/http/server.ts'])
+// remote/remoteServer.ts：只由 remote/index.ts 在开启远程控制时 await import
+const LAZY_ISLANDS = new Set(['services/http/server.ts', 'remote/remoteServer.ts'])
 
 function collectSourceFiles(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

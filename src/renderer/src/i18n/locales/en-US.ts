@@ -3295,6 +3295,7 @@ First work out why the install failed from the output above. If you can run comm
       notebook: 'Knowledge Base',
       asset: 'Asset Library',
       cli: 'Command line',
+      remote: 'Remote access',
       objectStorage: 'Object storage',
       about: 'About'
     },
@@ -3835,6 +3836,26 @@ First work out why the install failed from the output above. If you can run comm
       removed: 'Deleted {count} files',
       removedPartly: 'Deleted {removed}; {failed} could not be deleted',
       removeFailed: 'Delete failed'
+    },
+    remote: {
+      enable: 'Enable remote access',
+      port: 'Port',
+      portInUse: 'Port {port} is in use. Choose another port',
+      portDenied: 'Port {port} is not available. Choose another port',
+      failed: 'Action failed: {error}',
+      pair: 'Pair a device',
+      pairRead: 'Create view-only pairing link',
+      pairOperate: 'Create full-control pairing link',
+      scopeRead: 'View only',
+      scopeOperate: 'Full control',
+      expires: 'Valid until {time}',
+      copy: 'Copy',
+      copied: 'Copied',
+      copyFailed: 'Copy failed',
+      devices: 'Paired devices',
+      noDevices: 'No paired devices',
+      lastSeen: 'Last used: {time}',
+      revoke: 'Remove'
     },
     cli: {
       title: 'Command line',

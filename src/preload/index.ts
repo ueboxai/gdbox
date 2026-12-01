@@ -2098,6 +2098,23 @@ const api = {
       error?: string
     }> => ipcRenderer.invoke('dashscope:generate3DModelName', params)
   },
+  /** 远程控制（手机浏览器连进来看对话、发消息）。默认关 */
+  remote: {
+    state: () => ipcRenderer.invoke('remote:state'),
+    setEnabled: (enabled: boolean, port?: number) =>
+      ipcRenderer.invoke('remote:set-enabled', enabled, port),
+    createPairing: (scope: 'read' | 'operate') =>
+      ipcRenderer.invoke('remote:create-pairing', scope),
+    revokeDevice: (id: string) => ipcRenderer.invoke('remote:revoke-device', id),
+    /** 主进程转来的手机端操作。办完必须调 `reply`，否则主进程要等到超时 */
+    onCommand: (handler: (command: unknown) => void) => {
+      const listener = (_event: unknown, command: unknown): void => handler(command)
+      ipcRenderer.on('remote:command', listener)
+      return () => ipcRenderer.removeListener('remote:command', listener)
+    },
+    reply: (result: { id: string; ok: boolean; error?: string }) =>
+      ipcRenderer.send('remote:command-result', result)
+  },
   /**
    * 实时语音连接。
    *

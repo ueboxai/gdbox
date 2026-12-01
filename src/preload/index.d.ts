@@ -1804,6 +1804,22 @@ declare global {
         imageBase64: string
       }) => Promise<{ success: boolean; name?: string; error?: string }>
     }
+    /** 远程控制（手机浏览器连进来看对话、发消息）。默认关 */
+    remote: {
+      state: () => Promise<import('../shared/remoteAccess').RemoteAccessState>
+      setEnabled: (
+        enabled: boolean,
+        port?: number
+      ) => Promise<import('../shared/remoteAccess').RemoteAccessState>
+      createPairing: (
+        scope: import('../shared/remoteAccess').RemoteScope
+      ) => Promise<import('../shared/remoteAccess').RemoteAccessState>
+      revokeDevice: (id: string) => Promise<import('../shared/remoteAccess').RemoteAccessState>
+      onCommand: (
+        handler: (command: import('../shared/remoteAccess').RemoteCommandMessage) => void
+      ) => () => void
+      reply: (result: { id: string; ok: boolean; error?: string }) => void
+    }
     /** 实时语音连接。密钥只在主进程，渲染层只负责麦克风与喇叭 */
     realtimeVoice: {
       /** 上行采样率。开会话之前问，麦克风要赶在连接之前开起来攒首字 */

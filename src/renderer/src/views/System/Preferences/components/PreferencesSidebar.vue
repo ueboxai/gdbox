@@ -8,6 +8,7 @@ import {
   PhChartBar,
   PhCloudArrowUp,
   PhDatabase,
+  PhDeviceMobile,
   PhTerminalWindow,
   PhFlask,
   PhFolders,
@@ -148,6 +149,11 @@ const menuGroups: MenuGroup[] = [
         key: 'cli',
         labelKey: 'profile.menu.cli',
         icon: PhTerminalWindow
+      },
+      {
+        key: 'remote',
+        labelKey: 'profile.menu.remote',
+        icon: PhDeviceMobile
       },
       {
         key: 'usage',
