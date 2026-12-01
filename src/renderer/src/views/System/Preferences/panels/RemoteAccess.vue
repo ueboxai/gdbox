@@ -1,40 +1,71 @@
 <script setup lang="ts">
 /**
- * 远程控制面板（#15）：开关、端口、配对链接、已配对设备。
+ * 远程控制面板（#15）：一个开关 + 一张配对二维码，手机上的 Rebox 扫一下就连上。
  *
- * 配对链接是 `http://<局域网地址>:<端口>/?code=<配对码>`，手机打开就配上。
- * 本机有几个局域网地址就列几条，用户挑手机能连到的那个。
+ * 二维码里是一条链接，同时带本机所有局域网地址和中转（Box Plan 用户），手机自己挑能通的那条。
+ * 码用掉或过期就自动换新的。端口、中转、自建中转收在「高级」里。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { encode } from 'uqr'
 
-import type { RemoteAccessState, RemoteScope } from '@core/shared/remoteAccess'
+import {
+  buildPairingLink,
+  REBOX_APP_URL,
+  type RemoteAccessState,
+  type RemoteScope
+} from '@core/shared/remoteAccess'
 import { remoteAPI } from '@renderer/api/remote'
 import AppButton from '@renderer/components/AppButton.vue'
+import AppSegmented from '@renderer/components/AppSegmented.vue'
 import AppSwitch from '@renderer/components/AppSwitch.vue'
 import { message } from '@renderer/utils/messageManager'
 
 const { t } = useI18n()
 
+const POLL_MS = 3000
+/** 离过期不到这么久的码不再拿来显示，免得扫的时候刚好失效 */
+const FRESH_MS = 60_000
+
 const state = ref<RemoteAccessState | null>(null)
 const busy = ref(false)
+const scope = ref<RemoteScope>('operate')
 const port = ref<number | null>(null)
 const relayUrl = ref('')
 const relaySecret = ref('')
+const now = ref(Date.now())
+let creating = false
+let timer: ReturnType<typeof setInterval> | null = null
 
-async function apply(task: () => Promise<RemoteAccessState>): Promise<void> {
-  if (busy.value) return
+async function apply(task: () => Promise<RemoteAccessState>): Promise<RemoteAccessState | null> {
+  if (busy.value) return null
   busy.value = true
   try {
-    state.value = await task()
-    port.value = state.value.port
-    relayUrl.value = state.value.relay.customUrl
+    const next = await task()
+    noticeNewDevices(next)
+    state.value = next
+    port.value = next.port
+    relayUrl.value = next.relay.customUrl
+    return next
   } catch (error) {
     message.error(t('profile.remote.failed', { error: (error as Error).message }))
+    return null
   } finally {
     busy.value = false
   }
 }
+
+/** 有新设备配上了：说一声，二维码随后换新 */
+function noticeNewDevices(next: RemoteAccessState): void {
+  const before = state.value
+  if (!before) return
+  const known = new Set(before.devices.map((device) => device.id))
+  for (const device of next.devices) {
+    if (!known.has(device.id)) message.success(t('profile.remote.paired', { name: device.name }))
+  }
+}
+
+const on = computed(() => Boolean(state.value?.enabled || state.value?.relay.enabled))
 
 const errorText = computed(() => {
   const error = state.value?.error
@@ -44,20 +75,77 @@ const errorText = computed(() => {
   return t('profile.remote.failed', { error })
 })
 
-function toggle(enabled: boolean): void {
-  void apply(() => remoteAPI.setEnabled(enabled, port.value ?? undefined))
+async function toggle(enabled: boolean): Promise<void> {
+  const next = await apply(() => remoteAPI.setEnabled(enabled, port.value ?? undefined))
+  if (!next) return
+  if (enabled && !next.relay.enabled) {
+    // 连着 Box Plan 就顺带开中转，在外面也能连；没连就当没开
+    const withRelay = await apply(() => remoteAPI.setRelay({ enabled: true }))
+    if (withRelay?.relay.status === 'noPlan')
+      await apply(() => remoteAPI.setRelay({ enabled: false }))
+  } else if (!enabled && next.relay.enabled) {
+    await apply(() => remoteAPI.setRelay({ enabled: false }))
+  }
 }
+
+/** 当前要显示的配对码：同一权限、还新鲜的里最新的一个 */
+const pairing = computed(() => {
+  const list = state.value?.pairings ?? []
+  return list
+    .filter((item) => item.scope === scope.value && item.expiresAt - now.value > FRESH_MS)
+    .sort((a, b) => b.expiresAt - a.expiresAt)[0]
+})
+
+const link = computed(() =>
+  state.value && pairing.value ? buildPairingLink(state.value, pairing.value.code) : null
+)
+
+const canLink = computed(() => {
+  const current = state.value
+  if (!current) return false
+  return Boolean(current.relay.linkBase) || (current.running && current.addresses.length > 0)
+})
+
+/** 二维码的黑块拼成一条 path；底色和块色都走主题里不随深浅色变的那两个 */
+const qr = computed(() => {
+  if (!link.value) return null
+  const { data, size } = encode(link.value, { ecc: 'M', border: 2 })
+  let d = ''
+  data.forEach((row, y) =>
+    row.forEach((dark, x) => {
+      if (dark) d += `M${x},${y}h1v1h-1z`
+    })
+  )
+  return { d, size }
+})
+
+async function ensurePairing(): Promise<void> {
+  if (!on.value || !canLink.value || pairing.value || creating) return
+  creating = true
+  try {
+    await apply(() => remoteAPI.createPairing(scope.value))
+  } finally {
+    creating = false
+  }
+}
+
+watch([on, canLink, pairing, scope], () => void ensurePairing())
+
+const lanReady = computed(() =>
+  Boolean(state.value?.enabled && state.value.running && state.value.addresses.length)
+)
+const relayShown = computed(() => state.value?.relay.enabled === true)
+const relayOnline = computed(() => state.value?.relay.status === 'online')
+const relayProblem = computed(() => {
+  const status = state.value?.relay.status
+  if (!relayShown.value || !status || status === 'online' || status === 'connecting') return ''
+  return t(`profile.remote.relayStatus.${status}`)
+})
 
 function applyPort(): void {
   if (!state.value?.enabled || port.value === state.value.port) return
   void apply(() => remoteAPI.setEnabled(true, port.value ?? undefined))
 }
-
-const relayStatusText = computed(() => {
-  const relay = state.value?.relay
-  if (!relay?.enabled) return ''
-  return t(`profile.remote.relayStatus.${relay.status}`)
-})
 
 function toggleRelay(enabled: boolean): void {
   void apply(() => remoteAPI.setRelay({ enabled }))
@@ -75,24 +163,14 @@ function saveRelayServer(): void {
   )
 }
 
-function createPairing(scope: RemoteScope): void {
-  void apply(() => remoteAPI.createPairing(scope))
-}
-
 function revoke(id: string): void {
   void apply(() => remoteAPI.revokeDevice(id))
 }
 
-function links(code: string): string[] {
-  const current = state.value
-  if (!current) return []
-  const lan = current.addresses.map((address) => `http://${address}:${current.port}/?code=${code}`)
-  return current.relay.linkBase ? [...lan, `${current.relay.linkBase}&code=${code}`] : lan
-}
-
-async function copy(text: string): Promise<void> {
+async function copyLink(): Promise<void> {
+  if (!link.value) return
   try {
-    await navigator.clipboard.writeText(text)
+    await navigator.clipboard.writeText(link.value)
     message.success(t('profile.remote.copied'))
   } catch {
     message.error(t('profile.remote.copyFailed'))
@@ -101,7 +179,18 @@ async function copy(text: string): Promise<void> {
 
 const formatTime = (ms: number): string => new Date(ms).toLocaleString()
 
-onMounted(() => void apply(() => remoteAPI.state()))
+onMounted(() => {
+  void apply(() => remoteAPI.state())
+  // 开着的时候隔几秒刷一次：看码有没有被用掉、有没有新设备、中转连上没有
+  timer = setInterval(() => {
+    now.value = Date.now()
+    if (on.value && !busy.value) void apply(() => remoteAPI.state())
+  }, POLL_MS)
+})
+
+onBeforeUnmount(() => {
+  if (timer) clearInterval(timer)
+})
 </script>
 
 <template>
@@ -115,13 +204,96 @@ onMounted(() => void apply(() => remoteAPI.state()))
             <div v-if="errorText" class="setting-desc-warn">{{ errorText }}</div>
           </div>
           <AppSwitch
-            :checked="state?.enabled === true"
+            :checked="on"
             :disabled="busy || !state"
             :aria-label="$t('profile.remote.enable')"
             @update:checked="toggle"
           />
         </div>
 
+        <div v-if="on" class="pair-card">
+          <div class="qr-frame">
+            <svg
+              v-if="qr"
+              class="qr"
+              :viewBox="`0 0 ${qr.size} ${qr.size}`"
+              shape-rendering="crispEdges"
+              role="img"
+              :aria-label="$t('profile.remote.scan')"
+            >
+              <path :d="qr.d" />
+            </svg>
+            <div v-else class="qr-empty">
+              {{ canLink ? '' : $t('profile.remote.noNetwork') }}
+            </div>
+          </div>
+
+          <div class="pair-side">
+            <div class="pair-title">{{ $t('profile.remote.scan') }}</div>
+            <AppSegmented
+              v-model="scope"
+              :options="['operate', 'read'] as const"
+              :aria-label="$t('profile.remote.scope')"
+            >
+              <template #default="{ option }">
+                {{
+                  option === 'operate'
+                    ? $t('profile.remote.scopeOperate')
+                    : $t('profile.remote.scopeRead')
+                }}
+              </template>
+            </AppSegmented>
+
+            <div class="routes">
+              <span class="route" :class="{ ready: lanReady }">
+                <span class="dot" />{{ $t('profile.remote.routeLan') }}
+              </span>
+              <span v-if="relayShown" class="route" :class="{ ready: relayOnline }">
+                <span class="dot" />{{ $t('profile.remote.routeRelay') }}
+              </span>
+            </div>
+            <div v-if="relayProblem" class="setting-desc">{{ relayProblem }}</div>
+
+            <div class="pair-actions">
+              <AppButton variant="soft" size="small" :disabled="!link" @click="copyLink">
+                {{ $t('profile.remote.copyLink') }}
+              </AppButton>
+              <AppButton variant="text" size="small" @click="remoteAPI.openAppPage(REBOX_APP_URL)">
+                {{ $t('profile.remote.getApp') }}
+              </AppButton>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section v-if="state && state.devices.length > 0" class="settings-section">
+      <h4 class="section-title">{{ $t('profile.remote.devices') }}</h4>
+      <div class="settings-list">
+        <div v-for="device in state.devices" :key="device.id" class="setting-item">
+          <div class="setting-info">
+            <div class="setting-label">
+              {{ device.name }} ·
+              {{
+                device.scope === 'operate'
+                  ? $t('profile.remote.scopeOperate')
+                  : $t('profile.remote.scopeRead')
+              }}
+            </div>
+            <div class="setting-desc">
+              {{ $t('profile.remote.lastSeen', { time: formatTime(device.lastSeenAt) }) }}
+            </div>
+          </div>
+          <AppButton variant="soft" :disabled="busy" @click="revoke(device.id)">
+            {{ $t('profile.remote.revoke') }}
+          </AppButton>
+        </div>
+      </div>
+    </section>
+
+    <details v-if="state" class="advanced">
+      <summary class="section-title">{{ $t('profile.remote.advanced') }}</summary>
+      <div class="settings-list">
         <div class="setting-item">
           <div class="setting-info">
             <div class="setting-label">{{ $t('profile.remote.port') }}</div>
@@ -137,20 +309,17 @@ onMounted(() => void apply(() => remoteAPI.state()))
             @change="applyPort"
           />
         </div>
-      </div>
-    </section>
 
-    <section class="settings-section">
-      <h4 class="section-title">{{ $t('profile.remote.relay') }}</h4>
-      <div class="settings-list">
         <div class="setting-item">
           <div class="setting-info">
             <div class="setting-label">{{ $t('profile.remote.relayEnable') }}</div>
-            <div v-if="relayStatusText" class="setting-desc">{{ relayStatusText }}</div>
+            <div v-if="state.relay.enabled" class="setting-desc">
+              {{ $t(`profile.remote.relayStatus.${state.relay.status}`) }}
+            </div>
           </div>
           <AppSwitch
-            :checked="state?.relay.enabled === true"
-            :disabled="busy || !state"
+            :checked="state.relay.enabled"
+            :disabled="busy"
             :aria-label="$t('profile.remote.relayEnable')"
             @update:checked="toggleRelay"
           />
@@ -179,7 +348,7 @@ onMounted(() => void apply(() => remoteAPI.state()))
                 class="text-input"
                 type="password"
                 autocomplete="off"
-                :placeholder="state?.relay.hasSecret ? '••••••••' : ''"
+                :placeholder="state.relay.hasSecret ? '••••••••' : ''"
                 :disabled="busy"
               />
             </template>
@@ -189,72 +358,7 @@ onMounted(() => void apply(() => remoteAPI.state()))
           </AppButton>
         </div>
       </div>
-    </section>
-
-    <section v-if="state?.running" class="settings-section">
-      <h4 class="section-title">{{ $t('profile.remote.pair') }}</h4>
-      <div class="settings-list">
-        <div class="setting-actions">
-          <AppButton variant="soft" :disabled="busy" @click="createPairing('read')">
-            {{ $t('profile.remote.pairRead') }}
-          </AppButton>
-          <AppButton variant="soft" :disabled="busy" @click="createPairing('operate')">
-            {{ $t('profile.remote.pairOperate') }}
-          </AppButton>
-        </div>
-
-        <div
-          v-for="pairing in state.pairings"
-          :key="pairing.code"
-          class="setting-item setting-item-stack"
-        >
-          <div class="setting-info">
-            <div class="setting-label">
-              {{ pairing.code }} ·
-              {{
-                pairing.scope === 'operate'
-                  ? $t('profile.remote.scopeOperate')
-                  : $t('profile.remote.scopeRead')
-              }}
-              · {{ $t('profile.remote.expires', { time: formatTime(pairing.expiresAt) }) }}
-            </div>
-            <div v-for="link in links(pairing.code)" :key="link" class="link-row">
-              <span class="setting-desc setting-desc-mono">{{ link }}</span>
-              <AppButton variant="soft" size="small" @click="copy(link)">
-                {{ $t('profile.remote.copy') }}
-              </AppButton>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section v-if="state" class="settings-section">
-      <h4 class="section-title">{{ $t('profile.remote.devices') }}</h4>
-      <div class="settings-list">
-        <div v-if="state.devices.length === 0" class="setting-desc">
-          {{ $t('profile.remote.noDevices') }}
-        </div>
-        <div v-for="device in state.devices" :key="device.id" class="setting-item">
-          <div class="setting-info">
-            <div class="setting-label">
-              {{ device.name }} ·
-              {{
-                device.scope === 'operate'
-                  ? $t('profile.remote.scopeOperate')
-                  : $t('profile.remote.scopeRead')
-              }}
-            </div>
-            <div class="setting-desc">
-              {{ $t('profile.remote.lastSeen', { time: formatTime(device.lastSeenAt) }) }}
-            </div>
-          </div>
-          <AppButton variant="soft" :disabled="busy" @click="revoke(device.id)">
-            {{ $t('profile.remote.revoke') }}
-          </AppButton>
-        </div>
-      </div>
-    </section>
+    </details>
   </div>
 </template>
 
@@ -292,18 +396,19 @@ onMounted(() => void apply(() => remoteAPI.state()))
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-6);
 }
 
 .setting-item-stack {
-  align-items: flex-start;
+  align-items: flex-end;
 }
 
 .setting-info {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   min-width: 0;
+  flex: 1;
 }
 
 .setting-label {
@@ -312,52 +417,122 @@ onMounted(() => void apply(() => remoteAPI.state()))
 }
 
 .setting-desc {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
-.setting-desc-mono {
-  font-family: var(--font-family-mono);
-  word-break: break-all;
-  user-select: text;
-}
-
 .setting-desc-warn {
-  margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--color-warning-text);
 }
 
-.setting-actions {
+.pair-card {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-10);
+  padding: var(--space-8);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-bg-surface);
 }
 
-.link-row {
+/* 二维码要在两种主题下都是白底深块，扫码器才认得稳 */
+.qr-frame {
+  flex: none;
   display: flex;
   align-items: center;
+  justify-content: center;
+  width: calc(var(--space-24) * 2);
+  height: calc(var(--space-24) * 2);
+  border-radius: var(--radius-lg);
+  background: var(--color-text-on-solid);
+}
+
+.qr {
+  width: 100%;
+  height: 100%;
+  fill: var(--color-bg-overlay);
+}
+
+.qr-empty {
+  padding: var(--space-6);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+.pair-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.pair-title {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-primary);
+}
+
+.routes {
+  display: flex;
+  gap: var(--space-6);
+}
+
+.route {
+  display: inline-flex;
+  align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.route .dot {
+  width: var(--space-3);
+  height: var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--color-text-muted);
+}
+
+.route.ready {
+  color: var(--color-text-secondary);
+}
+
+.route.ready .dot {
+  background: var(--color-success-solid);
+}
+
+.pair-actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.advanced > summary {
+  cursor: pointer;
+  list-style: none;
+  margin-bottom: var(--space-6);
+  color: var(--color-text-secondary);
+}
+
+.advanced > summary::-webkit-details-marker {
+  display: none;
+}
+
+.port-input {
+  width: calc(var(--space-24) + var(--space-10));
 }
 
 .relay-fields {
-  flex: 1;
-  gap: var(--space-2);
+  gap: var(--space-3);
 }
 
 .text-input {
   width: 100%;
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-sunken);
-  color: var(--color-text-primary);
-  font-size: var(--font-size-sm);
 }
 
+.text-input,
 .port-input {
-  width: 110px;
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
