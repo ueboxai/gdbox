@@ -84,6 +84,28 @@ describe('队员能用的模型', () => {
     expect(list[2]).toMatchObject({ name: 'gpt-6', vision: false })
   })
 
+  it('用户标了优先的排最前并写进简历，标了不给队员用的不进名单', () => {
+    const providers = [
+      {
+        ...PROVIDERS[0],
+        models: [{ ...PROVIDERS[0].models[0], teamPreference: 'avoid' as const }]
+      },
+      PROVIDERS[1],
+      { ...PROVIDERS[2], models: [{ id: 'gpt-6', teamPreference: 'prefer' as const }] }
+    ]
+    const list = teamModelCandidates(providers)
+    expect(list.map((c) => c.key)).toEqual(['openai/gpt-6', 'deepseek/deepseek-chat'])
+    expect(list[0].preferred).toBe(true)
+
+    const lines = describeCandidates({
+      candidates: list,
+      producer: DEEPSEEK,
+      isAvailable: async () => true
+    }).split('\n')
+    expect(lines[0]).toContain('用户指定优先用')
+    expect(lines[1]).not.toContain('用户指定优先用')
+  })
+
   it('派活时模型用不了：改用制作人的，不报错', async () => {
     const models: TeamModels = {
       candidates: teamModelCandidates(PROVIDERS),

@@ -459,6 +459,12 @@ export default {
         adaptive: '自适应（adaptive）',
         budget: '思考预算（budget_tokens）'
       },
+      teamPreference: '给团队队员用',
+      teamPreferences: {
+        prefer: '优先',
+        normal: '普通',
+        avoid: '不给队员用'
+      },
       limits: '上下文与输出上限',
       contextWindow: '上下文窗口（Token）',
       maxOutputTokens: '单次输出上限（Token）',

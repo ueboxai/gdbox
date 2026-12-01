@@ -452,6 +452,12 @@ First work out why the install failed from the output above. If you can run comm
         adaptive: 'Adaptive (adaptive)',
         budget: 'Thinking budget (budget_tokens)'
       },
+      teamPreference: 'Use for team members',
+      teamPreferences: {
+        prefer: 'Preferred',
+        normal: 'Normal',
+        avoid: 'Never'
+      },
       limits: 'Context and output limits',
       contextWindow: 'Context window (Tokens)',
       maxOutputTokens: 'Maximum output (Tokens)',
