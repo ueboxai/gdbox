@@ -80,3 +80,53 @@ export interface RemoteCommandResult {
   ok: boolean
   error?: string
 }
+
+/** Rebox 的项目页，面板上「获取 Rebox」打开它 */
+export const REBOX_APP_URL = 'https://github.com/ueboxai/box-remote-app'
+
+function ipv4(address: string): number[] | null {
+  const parts = address.split('.').map(Number)
+  return parts.length === 4 && parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)
+    ? parts
+    : null
+}
+
+/**
+ * 局域网地址按「手机最可能连得到」排序，去掉肯定连不到的：链路本地 169.254/16、
+ * 代理软件的 TUN 网段 198.18/15。家用和办公网常见的 192.168 在前，其次 10、172.16~31。
+ */
+export function rankLanAddresses(addresses: string[]): string[] {
+  const score = (parts: number[]): number => {
+    const [a, b] = parts
+    if (a === 192 && b === 168) return 0
+    if (a === 10) return 1
+    if (a === 172 && b >= 16 && b <= 31) return 2
+    return 3
+  }
+  return addresses
+    .map((address) => ({ address, parts: ipv4(address) }))
+    .filter(({ parts }) => {
+      if (!parts) return false
+      const [a, b] = parts
+      return a !== 127 && !(a === 169 && b === 254) && !(a === 198 && (b === 18 || b === 19))
+    })
+    .sort((x, y) => score(x.parts!) - score(y.parts!))
+    .map(({ address }) => address)
+}
+
+/**
+ * 拼配对链接（Rebox 协议第 2 节）。一条链接同时带局域网和中转：
+ * - 中转在线：`<中转链接>#k=…&code=…&lan=地址:端口,…`
+ * - 只有局域网：`http://第一个地址:端口/?code=…&lan=其余地址:端口,…`
+ *
+ * 手机先并行试所有局域网地址，都不通再走中转。两条路都没有时回 null。
+ */
+export function buildPairingLink(state: RemoteAccessState, code: string): string | null {
+  const lan = state.running && state.enabled ? state.addresses.map((a) => `${a}:${state.port}`) : []
+  if (state.relay.linkBase) {
+    return `${state.relay.linkBase}&code=${code}${lan.length ? `&lan=${lan.join(',')}` : ''}`
+  }
+  if (lan.length === 0) return null
+  const [first, ...rest] = lan
+  return `http://${first}/?code=${code}${rest.length ? `&lan=${rest.join(',')}` : ''}`
+}

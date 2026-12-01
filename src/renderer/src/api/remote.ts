@@ -36,5 +36,9 @@ export const remoteAPI = {
   },
   reply(id: string, ok: boolean, error?: string): void {
     window.api.remote.reply({ id, ok, ...(error ? { error } : {}) })
+  },
+  /** 用浏览器打开 Rebox 的项目页 */
+  openAppPage(url: string): Promise<unknown> {
+    return window.api.shell.openExternal(url)
   }
 }

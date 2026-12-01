@@ -30,6 +30,7 @@ import type {
   RemoteRelayStatus,
   RemoteScope
 } from '../../shared/remoteAccess'
+import { rankLanAddresses } from '../../shared/remoteAccess'
 import { RemoteAuth } from './remoteAuth'
 import { REMOTE_PAGE_HTML } from './remotePage'
 import type { RelayHost } from './relayHost'
@@ -237,7 +238,7 @@ async function state(): Promise<RemoteAccessState> {
     enabled: settings.enabled,
     running: server !== null,
     port: settings.port,
-    addresses: settings.enabled ? lanAddresses() : [],
+    addresses: settings.enabled ? rankLanAddresses(lanAddresses()) : [],
     ...(lastError ? { error: lastError } : {}),
     devices: auth ? await auth.listDevices() : [],
     pairings: auth ? auth.activePairings() : [],
