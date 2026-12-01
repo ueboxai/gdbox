@@ -165,6 +165,20 @@ export class ChatHistoryStorage implements Storage {
    * transcript（`agent-v3-sessions/*.jsonl`）还在，对话本身接得回来。
    */
   flush(): void {
+    void this.writeDirty()
+  }
+
+  /**
+   * 立即落盘并等写完。
+   *
+   * 手机远程改了对话列表（改名、置顶、归档）之后会马上回读磁盘上的列表；
+   * 不等这一下，它读到的是 2 秒前的那份，刚撤销的归档又从列表里消失。
+   */
+  async flushNow(): Promise<void> {
+    await this.writeDirty()
+  }
+
+  private async writeDirty(): Promise<void> {
     if (this.timer) {
       clearTimeout(this.timer)
       this.timer = null
@@ -175,12 +189,14 @@ export class ChatHistoryStorage implements Storage {
     this.dirty.clear()
     if (this.readOnly) return
 
-    for (const key of keys) {
-      const value = this.cache.get(key) ?? ''
-      void window.api?.chatHistory?.write(key, value)?.catch((error: unknown) => {
-        console.error(`[ChatHistory] 写入 ${key} 失败（${value.length} 字符）:`, error)
+    await Promise.all(
+      keys.map((key) => {
+        const value = this.cache.get(key) ?? ''
+        return window.api?.chatHistory?.write(key, value)?.catch((error: unknown) => {
+          console.error(`[ChatHistory] 写入 ${key} 失败（${value.length} 字符）:`, error)
+        })
       })
-    }
+    )
   }
 }
 

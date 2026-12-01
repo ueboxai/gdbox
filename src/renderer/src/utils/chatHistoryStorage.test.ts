@@ -109,6 +109,24 @@ describe('ChatHistoryStorage', () => {
     expect(write).toHaveBeenCalledWith('chat-sessions', 'c')
   })
 
+  it('flushNow 立刻写、等写完才返回（手机改完列表马上要回读）', async () => {
+    const { write } = stubDisk()
+    let finish: () => void = () => undefined
+    write.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)))
+    const storage = new ChatHistoryStorage(2000)
+    await storage.preload()
+
+    storage.setItem('chat-sessions', 'a')
+    let done = false
+    const flushed = storage.flushNow().then(() => (done = true))
+    expect(write).toHaveBeenCalledWith('chat-sessions', 'a')
+    await Promise.resolve()
+    expect(done).toBe(false)
+    finish()
+    await flushed
+    expect(done).toBe(true)
+  })
+
   it('写盘失败不影响后续写入', async () => {
     const { write } = stubDisk()
     write.mockRejectedValueOnce(new Error('boom'))

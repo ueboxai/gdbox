@@ -5,7 +5,7 @@
  * 那个下拉跟着变；桌面上改了，手机下次打开也看到新的。没有第二份状态。
  */
 
-import type { Ref } from 'vue'
+import { nextTick, type Ref } from 'vue'
 
 import type {
   RemoteApprovalMode,
@@ -31,6 +31,7 @@ import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
 import { useChatSidebarStore } from '@renderer/store/modules/chatSidebarStore'
 import { useTabsStore } from '@renderer/store/modules/tabs'
 import { deleteChatSession } from '@renderer/composables/deleteChatSession'
+import { chatHistoryStorage } from '@renderer/utils/chatHistoryStorage'
 import { buildAgentModelCatalog } from '@renderer/views/Assistant/composables/agentModelSelection'
 import {
   resolvePermissionMode,
@@ -50,9 +51,9 @@ export interface RemoteSettingsPort {
 
 /** 对话管理 */
 export interface RemoteManagePort {
-  rename(chatId: string, title: string): void
-  pin(chatId: string, pinned: boolean): void
-  archive(chatId: string, archived: boolean): void
+  rename(chatId: string, title: string): Promise<void>
+  pin(chatId: string, pinned: boolean): Promise<void>
+  archive(chatId: string, archived: boolean): Promise<void>
   remove(chatId: string): Promise<void>
 }
 
@@ -189,10 +190,24 @@ export function createRemoteManagePort(): RemoteManagePort {
   const chatStore = useChatSessionsStore()
   const chatMsgStore = useChatMessagesStore()
   const tabsStore = useTabsStore()
+  // 改完先落盘再回话：手机紧接着会回读磁盘上的列表（持久化插件在下一拍才写进存储）
+  const persisted = async (): Promise<void> => {
+    await nextTick()
+    await chatHistoryStorage.flushNow()
+  }
   return {
-    rename: (chatId, title) => chatStore.updateTitle(chatId, title),
-    pin: (chatId, pinned) => chatStore.setPinned(chatId, pinned),
-    archive: (chatId, archived) => chatStore.setArchived(chatId, archived),
+    async rename(chatId, title) {
+      chatStore.updateTitle(chatId, title)
+      await persisted()
+    },
+    async pin(chatId, pinned) {
+      chatStore.setPinned(chatId, pinned)
+      await persisted()
+    },
+    async archive(chatId, archived) {
+      chatStore.setArchived(chatId, archived)
+      await persisted()
+    },
     async remove(chatId) {
       await deleteChatSession({
         chatSid: chatId,
@@ -203,6 +218,7 @@ export function createRemoteManagePort(): RemoteManagePort {
         listTabs: () => tabsStore.historyTabs.map((tab) => ({ key: tab.key, path: tab.path })),
         closeTab: (key) => tabsStore.removeTab(key)
       })
+      await persisted()
     }
   }
 }

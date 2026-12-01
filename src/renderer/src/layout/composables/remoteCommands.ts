@@ -108,14 +108,14 @@ export async function runRemoteCommand(
     case 'rename': {
       const title = command.title.trim()
       if (!title) return 'empty'
-      deps.manage.rename(command.chatId, title.slice(0, 200))
+      await deps.manage.rename(command.chatId, title.slice(0, 200))
       return null
     }
     case 'pin':
-      deps.manage.pin(command.chatId, command.pinned)
+      await deps.manage.pin(command.chatId, command.pinned)
       return null
     case 'archive':
-      deps.manage.archive(command.chatId, command.archived)
+      await deps.manage.archive(command.chatId, command.archived)
       return null
     case 'regenerate':
       return deps.rewind.regenerate(command.chatId, command.messageId)
