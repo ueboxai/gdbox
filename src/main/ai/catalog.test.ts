@@ -397,7 +397,8 @@ describe('图片生成分组', () => {
       'ark-images',
       'gemini-images',
       'minimax-images',
-      'codex-images'
+      'codex-images',
+      'modelscope-images'
     ]
     const bad: string[] = []
     for (const entry of imageEntries) {

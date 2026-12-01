@@ -6578,5 +6578,39 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "displayName": "网页搜索（/v1/tools/search）"
       }
     ]
+  },
+  {
+    "id": "modelscope-image",
+    "displayName": "魔搭 ModelScope（生图）",
+    "group": "image",
+    "kind": "image",
+    "protocol": "openai-completions",
+    "baseUrl": "https://api-inference.modelscope.cn/v1",
+    "apiKeyUrl": "https://modelscope.cn/my/myaccesstoken",
+    "requiresApiKey": true,
+    "defaultEnvVar": "MODELSCOPE_API_KEY",
+    "hasLogo": true,
+    "models": [
+      {
+        "id": "Qwen/Qwen-Image-2.1",
+        "displayName": "Qwen Image 2.1",
+        "imageApi": "modelscope-images"
+      },
+      {
+        "id": "Qwen/Qwen-Image-2.1-Turbo",
+        "displayName": "Qwen Image 2.1 Turbo",
+        "imageApi": "modelscope-images"
+      },
+      {
+        "id": "Tongyi-MAI/Z-Image",
+        "displayName": "Z-Image",
+        "imageApi": "modelscope-images"
+      },
+      {
+        "id": "MiniMax/MiniMax-H3-Image",
+        "displayName": "MiniMax H3 Image",
+        "imageApi": "modelscope-images"
+      }
+    ]
   }
 ] as CatalogEntry[])

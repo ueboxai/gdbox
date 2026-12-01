@@ -104,6 +104,9 @@ const TASK_TIMEOUT_MS = 240_000
  */
 const PLAN_TASK_TIMEOUT_MS = 660_000
 
+/** 魔搭的生图任务上限。免费额度排队时一两分钟是常事，给五分钟 */
+const MODELSCOPE_TASK_TIMEOUT_MS = 300_000
+
 /**
  * 配置类错误共有的锚点短语。
  *
@@ -729,6 +732,8 @@ interface HttpRequest {
   body: string | FormData
   /** FormData 不填：交给 fetch 自己带 boundary */
   contentType?: string
+  /** 只有提交这一次要带的头。轮询要的头写在 `ImageAdapter.task.pollHeaders` */
+  headers?: Record<string, string>
 }
 
 /** 响应里的一张图。两种形态：直接给 base64，或给一个要去取的地址 */
@@ -763,6 +768,18 @@ interface ImageAdapter {
   parse?(raw: string): unknown
   /** 一次请求只出一张。要几张就并发几次，见 generateImages */
   onePerRequest?: boolean
+  /**
+   * 这家自己的异步任务协议。不填就按 toapis 那一类认（`asImageTask`，
+   * 轮询 `/images/generations/{id}`）。
+   */
+  task?: {
+    /** 提交或轮询的响应 → 任务快照。认不出回 null */
+    parse(payload: unknown): ImageTask | null
+    /** 轮询路径，相对 Base URL */
+    pollPath(id: string): string
+    /** 只有轮询要带的头 */
+    pollHeaders?: Record<string, string>
+  }
 }
 
 // ── Codex 后端 ─────────────────────────────────────────────────────────────
@@ -1059,6 +1076,44 @@ const ADAPTERS: Record<ImageApi, ImageAdapter> = {
   },
 
   /**
+   * 魔搭 ModelScope API-Inference。只有异步一条路，见 `ImageApi` 里 `modelscope-images` 的说明。
+   *
+   * 不发 `n`：一次一张，要几张就并发几个任务（onePerRequest）。`size` 只认像素尺寸，
+   * 档位（`2K`）不发，用模型默认值。任务一般几十秒，排队时更久，上限给五分钟。
+   */
+  'modelscope-images': {
+    doc: 'https://modelscope.cn/docs/model-service/API-Inference/intro',
+    onePerRequest: true,
+    taskTimeoutMs: MODELSCOPE_TASK_TIMEOUT_MS,
+    async request(input) {
+      const size = asSize(input.size)
+      const references = input.references.map(toDataUri)
+      return {
+        path: '/images/generations',
+        contentType: 'application/json',
+        headers: { 'X-ModelScope-Async-Mode': 'true' },
+        body: JSON.stringify({
+          model: input.modelId,
+          prompt: input.prompt,
+          ...(size ? { size } : {}),
+          ...(typeof input.seed === 'number' ? { seed: input.seed } : {}),
+          ...(references.length > 0 ? { image_url: references } : {})
+        })
+      }
+    },
+    images(payload) {
+      const list = (payload as { output_images?: unknown })?.output_images
+      if (!Array.isArray(list)) return []
+      return list.filter((url): url is string => typeof url === 'string').map((url) => ({ url }))
+    },
+    task: {
+      parse: asModelScopeTask,
+      pollPath: (id) => `/tasks/${encodeURIComponent(id)}`,
+      pollHeaders: { 'X-ModelScope-Task-Type': 'image_generation' }
+    }
+  },
+
+  /**
    * Box Plan。生图那一段是 new-api 中转，按 OpenAI Images 的形状收：
    *
    * 1. 带参考图打 `/images/edits`（multipart，重复的 `image[]`），纯文生图打
@@ -1343,7 +1398,18 @@ function resolveImageApi(provider: ProviderConfig, modelId: string): ImageApi {
   // 这是 Provider 级的事实（按模型名猜不出来，见 guessImageApi 的注释），
   // 手填地址的用户少了这一级会一路打到 404
   if (isMiniMaxHost(provider.baseUrl)) return 'minimax-images'
+  // 魔搭同理：只有异步任务一条路，按通用形状打过去回的是 404 或一张没有图的任务单
+  if (isModelScopeHost(provider.baseUrl)) return 'modelscope-images'
   return guessImageApi(modelId)
+}
+
+/** 魔搭 API-Inference 的国内站与国际站 */
+function isModelScopeHost(baseUrl: string): boolean {
+  try {
+    return /(^|\.)modelscope\.(cn|ai)$/.test(new URL(baseUrl).hostname.toLowerCase())
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -1576,6 +1642,30 @@ function asImageTask(payload: unknown): ImageTask | null {
   }
 }
 
+/**
+ * 魔搭的任务单：`{ task_id, task_status?, output_images?, errors? }`。
+ *
+ * 提交的响应只有 `task_id`，没有状态，按排队算。状态是大写的 `SUCCEED` / `FAILED`，
+ * 归一到 TASK_DONE / TASK_FAILED 认得的写法。完成时图就在这一层，所以 result 是整个响应。
+ */
+function asModelScopeTask(payload: unknown): ImageTask | null {
+  const data = payload as {
+    task_id?: unknown
+    task_status?: unknown
+    errors?: { message?: unknown } | unknown
+    message?: unknown
+  }
+  if (typeof data?.task_id !== 'string' || !data.task_id) return null
+  const status = typeof data.task_status === 'string' ? data.task_status.toLowerCase() : 'queued'
+  const message = (data.errors as { message?: unknown } | undefined)?.message ?? data.message
+  return {
+    id: data.task_id,
+    status: status === 'succeed' ? 'completed' : status,
+    result: payload,
+    error: typeof message === 'string' ? message : ''
+  }
+}
+
 /** 等一会儿。用户按停止时立刻醒过来，而不是把这 5 秒走完 */
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -1623,9 +1713,11 @@ async function awaitImageTask(
   /** 从**提交那一刻**算起的截止时刻，不是从这里算起，见 TASK_TIMEOUT_MS */
   deadline: number
 ): Promise<RawImage[]> {
-  const path = `/images/generations/${encodeURIComponent(task.id)}`
+  const path =
+    adapter.task?.pollPath(task.id) ?? `/images/generations/${encodeURIComponent(task.id)}`
   const url = `${baseUrlOf(provider)}${path}`
-  const headers = authHeaders(provider, adapter, apiKey)
+  const headers = { ...authHeaders(provider, adapter, apiKey), ...adapter.task?.pollHeaders }
+  const parseTask = adapter.task?.parse ?? asImageTask
 
   let current = task
   let delay = TASK_POLL_INTERVAL_MS
@@ -1681,7 +1773,7 @@ async function awaitImageTask(
       } catch {
         throw new ImageResponseNotJsonError(path, url, 'GET')
       }
-      const next = asImageTask(payload)
+      const next = parseTask(payload)
       /*
        * 查询端点回了一个不带任务号的东西：厂商改了响应结构，再问下去也是同一份。
        *
@@ -1758,7 +1850,8 @@ async function send(
       method: 'POST',
       headers: {
         ...(request.contentType ? { 'Content-Type': request.contentType } : {}),
-        ...authHeaders(provider, adapter, apiKey)
+        ...authHeaders(provider, adapter, apiKey),
+        ...request.headers
       },
       body: request.body,
       signal
@@ -1808,7 +1901,7 @@ async function send(
   let images = adapter.images(payload)
   // 一张图都没有，但响应里有任务号：这是异步任务式的网关，图还在画
   if (images.length === 0) {
-    const task = asImageTask(payload)
+    const task = (adapter.task?.parse ?? asImageTask)(payload)
     if (task) images = await awaitImageTask(provider, adapter, task, apiKey, signal, deadline)
   }
   if (images.length === 0) throw new ImageGenerationEmptyError()

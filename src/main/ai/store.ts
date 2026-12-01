@@ -214,7 +214,8 @@ const IMAGE_APIS: readonly ImageApi[] = [
   'gemini-images',
   'minimax-images',
   'uebox-images',
-  'codex-images'
+  'codex-images',
+  'modelscope-images'
 ]
 
 function normalizeImageApi(value: unknown): ImageApi | undefined {

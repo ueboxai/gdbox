@@ -59,6 +59,7 @@ const LOGO_ALIAS = {
   'zhipuai-image': 'zhipuai',
   'togetherai-image': 'togetherai',
   'minimax-image': 'minimax',
+  'modelscope-image': 'modelscope',
 
   // 网页检索里的 Jina 也是同一家的另一个入口
   'jina-search': 'jina',
@@ -184,6 +185,7 @@ const KEY_PAGE = {
   'zhipuai-image': 'https://bigmodel.cn/usercenter/proj-mgmt/apikeys',
   'togetherai-image': 'https://api.together.xyz/settings/api-keys',
   'minimax-image': 'https://platform.minimaxi.com/user-center/basic-information/interface-key',
+  'modelscope-image': 'https://modelscope.cn/my/myaccesstoken',
 
   // ── 向量化（同名厂商共用控制台）──
   jina: 'https://jina.ai/api-dashboard/key-manager',
@@ -356,8 +358,8 @@ export const CURATED = [
   // 收录标准是硬的，不是「这家有名就放进来」——每一条都要在 imageGeneration.ts 里
   // 有一个**照着这家官方文档写的适配器**（`imageApi` 那一位指的就是它）。端点长什么
   // 样不是门槛（Nano Banana 走的就不是 /images/generations），有没有官方文档才是。
-  //   · Fal / Replicate 不在：它们是异步任务接口（先提交拿 id 再轮询），
-  //     那要的不只是一个适配器，还要一套轮询，等真有人要再说
+  //   · Fal / Replicate 不在：它们是异步任务接口（先提交拿 id 再轮询）。适配器现在
+  //     能自带轮询协议（见 modelscope-images），等真有人要再照那个接
   {
     id: 'openai-image',
     group: 'image',
@@ -423,6 +425,13 @@ export const CURATED = [
     // 两边的 Key 不通用；默认给国内站，用海外账号的用户自己改地址
     baseUrl: 'https://api.minimaxi.com/v1',
     displayName: 'MiniMax 海螺生图'
+  },
+  {
+    id: 'modelscope-image',
+    group: 'image',
+    // 国际站是 api-inference.modelscope.ai，Key 不通用，用国际站账号的用户自己改地址
+    baseUrl: 'https://api-inference.modelscope.cn/v1',
+    displayName: '魔搭 ModelScope（生图）'
   },
 
   // ── 向量化 ──
@@ -1592,6 +1601,31 @@ const MANUAL_ENTRIES = {
         'image-01-live',
         'Image-01 Live（插画风，仅比例档）',
         'minimax-images'
+      )
+    }
+  },
+  'modelscope-image': {
+    name: '魔搭 ModelScope',
+    env: ['MODELSCOPE_API_KEY'],
+    doc: 'https://modelscope.cn/docs/model-service/API-Inference/intro',
+    // 异步任务式（提交拿 task_id、轮询 /tasks/{id}），见 imageGeneration.ts 的 modelscope-images。
+    // 模型 id 是魔搭上的仓库名；这里只放几个主力，其余在魔搭模型页查到后手填
+    models: {
+      'Qwen/Qwen-Image-2.1': imageModel(
+        'Qwen/Qwen-Image-2.1',
+        'Qwen Image 2.1',
+        'modelscope-images'
+      ),
+      'Qwen/Qwen-Image-2.1-Turbo': imageModel(
+        'Qwen/Qwen-Image-2.1-Turbo',
+        'Qwen Image 2.1 Turbo',
+        'modelscope-images'
+      ),
+      'Tongyi-MAI/Z-Image': imageModel('Tongyi-MAI/Z-Image', 'Z-Image', 'modelscope-images'),
+      'MiniMax/MiniMax-H3-Image': imageModel(
+        'MiniMax/MiniMax-H3-Image',
+        'MiniMax H3 Image',
+        'modelscope-images'
       )
     }
   },
