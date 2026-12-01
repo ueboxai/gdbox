@@ -23,6 +23,7 @@ import { askEditorLinkInstall } from '@renderer/hooks/usePluginInstallNotice'
 import { getTabCacheKey } from '@renderer/common/tabRoute'
 import { useAppAgentRunner } from '@renderer/views/Assistant/composables/appAgentRunner'
 import { useFollowUpDelivery } from '@renderer/views/Assistant/composables/followUpDelivery'
+import { useRemoteCommands } from './composables/remoteCommands'
 import { useSessionProjectSync } from '@renderer/views/Assistant/composables/sessionProjectSync'
 import { useAutoReadAloud } from '@renderer/views/Assistant/composables/autoReadAloud'
 import { hasVisibleSidebarFloatingOverlay, useSidebarPeek } from './composables/sidebarPeek'
@@ -94,6 +95,7 @@ const { sideMenuCollapseRequestVersion } = storeToRefs(layoutUiStore)
  */
 useAppAgentRunner()
 useFollowUpDelivery()
+useRemoteCommands()
 useNotificationActivation()
 useTrayBridge()
 useSessionProjectSync()

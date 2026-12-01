@@ -1,0 +1,225 @@
+/**
+ * @vitest-environment node
+ */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { hostname, tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import WebSocket from 'ws'
+
+import type { AgentRunSignal } from '../agent-v3/host/runObserver'
+import { RemoteAuth } from './remoteAuth'
+import { RemoteServer, type RemoteCommand } from './remoteServer'
+
+let dir: string
+let server: RemoteServer
+let base: string
+let emit: (signal: AgentRunSignal) => void
+let sendCommand: ReturnType<typeof vi.fn<(command: RemoteCommand) => Promise<{ ok: boolean }>>>
+let auth: RemoteAuth
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'remote-server-'))
+  mkdirSync(join(dir, 'chat-history', 'sessions'), { recursive: true })
+  writeFileSync(
+    join(dir, 'chat-history', 'chat-sessions.json'),
+    JSON.stringify({
+      sessions: [
+        { id: 'chat1', title: '第一条', updatedAt: 2, agentSessionId: 'agent-1' },
+        { id: 'old', title: '归档', updatedAt: 1, archived: true }
+      ]
+    })
+  )
+  writeFileSync(
+    join(dir, 'chat-history', 'sessions', 'chat1.json'),
+    JSON.stringify({
+      sid: 'chat1',
+      messages: [
+        { id: 'u1', role: 'user', content: '你好' },
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: [{ type: 'text', text: '在' }],
+          status: 'done',
+          agentProcess: [{ type: 'tool-call', data: { name: 'read_file' } }]
+        }
+      ]
+    })
+  )
+  auth = new RemoteAuth(join(dir, 'devices.json'))
+  sendCommand = vi.fn(async () => ({ ok: true }))
+  server = new RemoteServer({
+    auth,
+    product: { id: 'gdbox', name: 'GDBox', version: '0.1.0' },
+    userData: dir,
+    sendCommand,
+    observe: (listener) => {
+      emit = listener
+      return () => undefined
+    }
+  })
+  await server.start(0, '127.0.0.1')
+  base = `http://127.0.0.1:${server.port}`
+})
+
+afterEach(async () => {
+  await server.stop()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+interface Paired {
+  token: string
+  scope: string
+  protocol: number
+  host: string
+  product: { id: string; name: string }
+}
+
+async function pairRaw(scope: 'read' | 'operate'): Promise<Paired> {
+  const { code } = auth.createPairing(scope)
+  const res = await fetch(`${base}/rc/pair`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, name: 'Phone' })
+  })
+  return (await res.json()) as Paired
+}
+
+const pair = async (scope: 'read' | 'operate'): Promise<string> => (await pairRaw(scope)).token
+
+const get = (path: string, token?: string): Promise<Response> =>
+  fetch(`${base}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+
+const post = (path: string, token: string, body: unknown): Promise<Response> =>
+  fetch(`${base}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body)
+  })
+
+describe('RemoteServer', () => {
+  it('没令牌一律 401；配对后能列对话（不含归档）、读消息', async () => {
+    expect((await get('/rc/chats')).status).toBe(401)
+    const token = await pair('read')
+
+    const chats = (await (await get('/rc/chats', token)).json()) as { chats: { id: string }[] }
+    expect(chats.chats.map((chat) => chat.id)).toEqual(['chat1'])
+
+    const chat = (await (await get('/rc/chats/chat1', token)).json()) as {
+      messages: { role: string; text: string; tools: string[] }[]
+    }
+    expect(chat.messages).toEqual([
+      { id: 'u1', role: 'user', text: '你好', tools: [] },
+      { id: 'a1', role: 'assistant', text: '在', tools: ['read_file'], status: 'done' }
+    ])
+    expect((await get('/rc/chats/nope', token)).status).toBe(404)
+  })
+
+  it('不带令牌也能看产品、协议版本和电脑名；配对结果里也带一份', async () => {
+    const info = (await (await get('/rc/info')).json()) as Omit<Paired, 'token' | 'scope'> & {
+      features: string[]
+    }
+    expect(info).toMatchObject({
+      protocol: 1,
+      product: { id: 'gdbox', name: 'GDBox' },
+      host: hostname()
+    })
+    expect(info.features).toContain('approvals')
+
+    const paired = await pairRaw('read')
+    expect(paired).toMatchObject({
+      scope: 'read',
+      protocol: 1,
+      product: { id: 'gdbox' },
+      host: hostname()
+    })
+  })
+
+  it('只读设备不能发消息；可操作设备的消息转给渲染层', async () => {
+    const reader = await pair('read')
+    expect((await post('/rc/chats/chat1/send', reader, { text: 'hi' })).status).toBe(403)
+    expect(sendCommand).not.toHaveBeenCalled()
+
+    const operator = await pair('operate')
+    expect((await post('/rc/chats/chat1/send', operator, { text: ' hi ' })).status).toBe(200)
+    expect(sendCommand).toHaveBeenCalledWith({ type: 'send', chatId: 'chat1', text: 'hi' })
+
+    sendCommand.mockResolvedValueOnce({ ok: false, error: 'busy' } as never)
+    expect((await post('/rc/chats/chat1/send', operator, { text: 'again' })).status).toBe(409)
+    expect((await post('/rc/chats/chat1/approval', operator, { verdict: 'yes' })).status).toBe(400)
+
+    const created = await post('/rc/chats', operator, { text: '新的一条' })
+    const body = (await created.json()) as { chatId: string }
+    expect(body.chatId).toMatch(/^remote-/)
+    expect(sendCommand).toHaveBeenLastCalledWith({
+      type: 'new',
+      chatId: body.chatId,
+      text: '新的一条'
+    })
+    expect((await post('/rc/chats', reader, { text: 'x' })).status).toBe(403)
+  })
+
+  it('配对码连错十次锁住', async () => {
+    for (let i = 0; i < 10; i++) {
+      await fetch(`${base}/rc/pair`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: 'WRONG' })
+      })
+    }
+    const { code } = auth.createPairing('read')
+    const res = await fetch(`${base}/rc/pair`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code })
+    })
+    expect(res.status).toBe(429)
+  })
+
+  it('推送要先认证；信号带上对话 id，待审批的读对话时也给', async () => {
+    const token = await pair('read')
+    const ws = new WebSocket(`ws://127.0.0.1:${server.port}/rc/events`)
+    const received: Array<Record<string, unknown>> = []
+    await new Promise<void>((resolve) => ws.on('open', () => resolve()))
+    ws.on('message', (raw) => received.push(JSON.parse(String(raw))))
+    ws.send(JSON.stringify({ type: 'auth', token }))
+    await vi.waitFor(() => expect(received[0]).toMatchObject({ type: 'ready', scope: 'read' }))
+
+    emit({
+      type: 'approval',
+      sessionId: 'agent-1',
+      toolCallId: 't1',
+      toolName: 'write_file',
+      risk: 'write',
+      allowAlways: true
+    })
+    await vi.waitFor(() =>
+      expect(received[1]).toMatchObject({ type: 'approval', chatId: 'chat1', toolCallId: 't1' })
+    )
+    const chat = (await (await get('/rc/chats/chat1', token)).json()) as { pending: unknown[] }
+    expect(chat.pending).toHaveLength(1)
+
+    emit({ type: 'started', sessionId: 'agent-1' })
+    await vi.waitFor(async () => {
+      const list = (await (await get('/rc/chats', token)).json()) as {
+        chats: { running: boolean }[]
+      }
+      expect(list.chats[0].running).toBe(true)
+    })
+
+    emit({ type: 'approval-settled', sessionId: 'agent-1', toolCallId: 't1' })
+    await vi.waitFor(() => expect(received).toHaveLength(4))
+    const after = (await (await get('/rc/chats/chat1', token)).json()) as { pending: unknown[] }
+    expect(after.pending).toHaveLength(0)
+    ws.close()
+  })
+
+  it('推送认证失败就断开', async () => {
+    const ws = new WebSocket(`ws://127.0.0.1:${server.port}/rc/events`)
+    await new Promise<void>((resolve) => ws.on('open', () => resolve()))
+    const closed = new Promise<number>((resolve) => ws.on('close', (code) => resolve(code)))
+    ws.send(JSON.stringify({ type: 'auth', token: 'nope' }))
+    expect(await closed).toBe(4003)
+  })
+})

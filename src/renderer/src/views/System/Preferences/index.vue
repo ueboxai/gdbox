@@ -22,6 +22,7 @@ import AgentV3DebugPanel from './panels/AgentV3Debug/AgentV3DebugPanel.vue'
 import McpSettings from './panels/Mcp/McpSettings.vue'
 import ProfileProject from './panels/ProfileProject.vue'
 import ProfileCli from './panels/ProfileCli.vue'
+import RemoteAccess from './panels/RemoteAccess.vue'
 import ProfileObjectStorage from './panels/ProfileObjectStorage.vue'
 import ProfileAsset from './panels/ProfileAsset.vue'
 import ProfileNotebook from './panels/ProfileNotebook.vue'
@@ -85,6 +86,9 @@ const pageHeaders: Record<string, { titleKey: string }> = {
   },
   cli: {
     titleKey: 'profile.cli.title'
+  },
+  remote: {
+    titleKey: 'profile.menu.remote'
   },
   objectStorage: {
     titleKey: 'profile.objectStorage.title'
@@ -201,6 +205,7 @@ function handleMenuChange(key: string): void {
             <ProfileTeam v-else-if="activeKey === 'team'" />
             <McpSettings v-else-if="activeKey === 'mcp'" />
             <ProfileCli v-else-if="activeKey === 'cli'" />
+            <RemoteAccess v-else-if="activeKey === 'remote'" />
             <AgentV3DebugPanel v-else-if="activeKey === 'agentV3Debug'" />
 
             <!-- 项目设置 -->

@@ -641,6 +641,11 @@ appReady?.then(async () => {
     registerAllIPC(setAppIconTheme)
     logger.info('IPC处理函数注册完成')
 
+    // 远程控制：默认关，开着的话随应用一起起来。express 只在这里动态拉进来
+    void import('./remote')
+      .then((module) => module.initRemoteAccess())
+      .catch((e) => logger.warn('[Remote] 初始化失败:', e))
+
     // 用户上次开着「对外暴露引擎能力」的话，随盒子一起拉起来。
     //
     // 外部客户端（Claude Code / Cursor）的 MCP 配置写在它们自己的磁盘上，
@@ -759,6 +764,8 @@ app.on('will-quit', async () => {
     await shutdownMcp()
     await stopMcpServer()
     logger.info('MCP 连接与对外服务已停止')
+
+    await import('./remote').then((module) => module.shutdownRemoteAccess()).catch(() => undefined)
 
     // 清理 Spotlight 和 MiniChat
     spotlightManager.cleanup()

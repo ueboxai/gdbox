@@ -1,0 +1,339 @@
+/**
+ * 远程控制的 HTTP + WebSocket 服务（#15）。默认关，开了才监听局域网。
+ *
+ * 路由全在 `/rc/` 下，除了配对每一条都要设备令牌（`Authorization: Bearer`）；
+ * 发消息、停止、审批、回答反问还要 `operate` 权限。WebSocket `/rc/events` 连上后
+ * 第一条消息必须是 `{ type: 'auth', token }`。
+ *
+ * 写操作一律转给主窗口的渲染层代办（`sendCommand`）：对话只有渲染层一处在写，
+ * 手机发的消息和桌面上敲的走同一条路，界面上也看得到。
+ */
+
+import { randomBytes } from 'node:crypto'
+import { hostname } from 'node:os'
+import type { Server } from 'node:http'
+import type { IncomingMessage } from 'node:http'
+import type { Duplex } from 'node:stream'
+
+import express, { type Request, type Response, type NextFunction } from 'express'
+import { WebSocketServer, type WebSocket } from 'ws'
+
+import type { RemoteCommand, RemoteCommandResult } from '../../shared/remoteAccess'
+import type { AgentRunSignal } from '../agent-v3/host/runObserver'
+import { AuthThrottle } from '../networkV2/ServerAuth'
+import { listenOnce } from '../services/http/listen'
+import type { RemoteAuth, RemoteDevice } from './remoteAuth'
+import { chatIdForAgentSession, listRemoteChats, readRemoteChat } from './remoteData'
+import { REMOTE_PAGE_HTML } from './remotePage'
+
+export type { RemoteCommand, RemoteCommandResult }
+
+/**
+ * Rebox 协议版本。手机端（Rebox App）按它判断能不能连：
+ * 只加字段不升版本，改了已有字段或接口的含义才升。协议见 box-remote-app 仓库的 docs/PROTOCOL.md
+ */
+export const REBOX_PROTOCOL = 1
+
+/** 告诉手机这台电脑上跑的是哪个产品 */
+export interface RemoteProduct {
+  /** 稳定的小写标识，如 `gdbox` */
+  id: string
+  /** 给人看的名字，如 `GDBox` */
+  name: string
+  version?: string
+}
+
+/** 本机支持的可选能力；手机按它决定显示哪些操作 */
+const FEATURES = ['newChat', 'stop', 'approvals', 'questions']
+
+export interface RemoteServerDeps {
+  auth: RemoteAuth
+  product: RemoteProduct
+  userData: string
+  sendCommand(command: RemoteCommand): Promise<RemoteCommandResult>
+  observe(listener: (signal: AgentRunSignal) => void): () => void
+}
+
+/** 推给手机的事件：runObserver 的信号带上对话 id */
+type RemoteEvent = AgentRunSignal & { chatId: string }
+
+const MAX_TEXT_LENGTH = 20_000
+const WS_AUTH_TIMEOUT_MS = 10_000
+
+interface AuthedRequest extends Request {
+  device?: RemoteDevice
+}
+
+function clientIp(req: IncomingMessage): string {
+  return req.socket.remoteAddress ?? ''
+}
+
+function bearer(req: Request): string {
+  const header = req.headers.authorization ?? ''
+  return header.startsWith('Bearer ') ? header.slice(7).trim() : ''
+}
+
+export class RemoteServer {
+  private server: Server | null = null
+  private wss: WebSocketServer | null = null
+  private unobserve: (() => void) | null = null
+  private readonly clients = new Set<WebSocket>()
+  private readonly throttle = new AuthThrottle()
+  /** 还在等人的审批和反问，晚连上的手机也要看得到 */
+  private readonly pending = new Map<string, RemoteEvent>()
+  private readonly chatIds = new Map<string, string>()
+  /** 正在跑的内核 session。列表上给每条对话标「运行中」 */
+  private readonly running = new Set<string>()
+
+  constructor(private readonly deps: RemoteServerDeps) {}
+
+  get port(): number | null {
+    const address = this.server?.address()
+    return address && typeof address === 'object' ? address.port : null
+  }
+
+  async start(port: number, host = '0.0.0.0'): Promise<void> {
+    if (this.server) return
+    const app = this.createApp()
+    this.server = await listenOnce(app, port, host, (error) =>
+      console.warn('[Remote] 服务运行中出错:', error.message)
+    )
+    this.wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
+    this.server.on('upgrade', (req, socket, head) => this.handleUpgrade(req, socket, head))
+    this.unobserve = this.deps.observe((signal) => void this.onSignal(signal))
+  }
+
+  async stop(): Promise<void> {
+    this.unobserve?.()
+    this.unobserve = null
+    for (const client of this.clients) client.terminate()
+    this.clients.clear()
+    this.wss?.close()
+    this.wss = null
+    const server = this.server
+    this.server = null
+    this.pending.clear()
+    if (server) await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+
+  /** 吊销设备后把它已经连着的推送断掉 */
+  disconnectDevice(deviceId: string): void {
+    for (const client of this.clients) {
+      if ((client as WebSocket & { deviceId?: string }).deviceId === deviceId) client.close()
+    }
+  }
+
+  private createApp(): express.Express {
+    const app = express()
+    app.disable('x-powered-by')
+    app.use(express.json({ limit: '64kb' }))
+    app.use((_req, res, next) => {
+      res.setHeader('Cache-Control', 'no-store')
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.setHeader('Referrer-Policy', 'no-referrer')
+      next()
+    })
+
+    app.get('/', (_req, res) => {
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:"
+      )
+      res.type('html').send(REMOTE_PAGE_HTML)
+    })
+
+    // 不要令牌：手机配对前先看一眼这是什么、协议版本对不对得上
+    app.get('/rc/info', (_req, res) => {
+      res.json(this.info())
+    })
+
+    app.post('/rc/pair', async (req, res) => {
+      const ip = clientIp(req)
+      if (this.throttle.isLocked(ip)) return res.status(429).json({ error: 'locked' })
+      const paired = await this.deps.auth.pair(req.body?.code, req.body?.name)
+      if (!paired) {
+        this.throttle.recordFailure(ip)
+        return res.status(401).json({ error: 'invalidCode' })
+      }
+      this.throttle.reset(ip)
+      return res.json({ token: paired.token, scope: paired.device.scope, ...this.info() })
+    })
+
+    const authed = async (req: AuthedRequest, res: Response, next: NextFunction): Promise<void> => {
+      const ip = clientIp(req)
+      if (this.throttle.isLocked(ip)) {
+        res.status(429).json({ error: 'locked' })
+        return
+      }
+      const device = await this.deps.auth.verify(bearer(req))
+      if (!device) {
+        this.throttle.recordFailure(ip)
+        res.status(401).json({ error: 'unauthorized' })
+        return
+      }
+      req.device = device
+      next()
+    }
+    const operate = (req: AuthedRequest, res: Response, next: NextFunction): void => {
+      if (req.device?.scope !== 'operate') {
+        res.status(403).json({ error: 'readOnly' })
+        return
+      }
+      next()
+    }
+
+    app.get('/rc/me', authed, (req: AuthedRequest, res) => {
+      res.json({ name: req.device?.name, scope: req.device?.scope })
+    })
+
+    app.get('/rc/chats', authed, async (_req, res) => {
+      const chats = await listRemoteChats(this.deps.userData)
+      res.json({
+        chats: chats.map((chat) => ({
+          ...chat,
+          running: Boolean(chat.agentSessionId && this.running.has(chat.agentSessionId))
+        }))
+      })
+    })
+
+    app.get('/rc/chats/:id', authed, async (req, res) => {
+      const chatId = String(req.params.id)
+      const messages = await readRemoteChat(this.deps.userData, chatId)
+      if (!messages) return res.status(404).json({ error: 'notFound' })
+      return res.json({
+        messages,
+        pending: [...this.pending.values()].filter((event) => event.chatId === chatId)
+      })
+    })
+
+    const run = async (res: Response, command: RemoteCommand): Promise<void> => {
+      const result = await this.deps.sendCommand(command)
+      res.status(result.ok ? 200 : 409).json(result)
+    }
+
+    app.post('/rc/chats', authed, operate, async (req, res) => {
+      const text = String(req.body?.text ?? '').trim()
+      if (!text) return res.status(400).json({ error: 'empty' })
+      if (text.length > MAX_TEXT_LENGTH) return res.status(413).json({ error: 'tooLong' })
+      const chatId = `remote-${Date.now()}-${randomBytes(3).toString('hex')}`
+      const result = await this.deps.sendCommand({ type: 'new', chatId, text })
+      return res.status(result.ok ? 200 : 409).json(result.ok ? { ok: true, chatId } : result)
+    })
+
+    app.post('/rc/chats/:id/send', authed, operate, async (req, res) => {
+      const text = String(req.body?.text ?? '').trim()
+      if (!text) return res.status(400).json({ error: 'empty' })
+      if (text.length > MAX_TEXT_LENGTH) return res.status(413).json({ error: 'tooLong' })
+      return run(res, { type: 'send', chatId: String(req.params.id), text })
+    })
+
+    app.post('/rc/chats/:id/stop', authed, operate, async (req, res) =>
+      run(res, { type: 'stop', chatId: String(req.params.id) })
+    )
+
+    app.post('/rc/chats/:id/approval', authed, operate, async (req, res) => {
+      const verdict = req.body?.verdict
+      const toolCallId = String(req.body?.toolCallId ?? '')
+      if (!toolCallId || !['approve', 'always', 'reject'].includes(verdict)) {
+        return res.status(400).json({ error: 'badRequest' })
+      }
+      return run(res, { type: 'approval', chatId: String(req.params.id), toolCallId, verdict })
+    })
+
+    app.post('/rc/chats/:id/question', authed, operate, async (req, res) => {
+      const action = req.body?.action
+      const toolCallId = String(req.body?.toolCallId ?? '')
+      const answers = Array.isArray(req.body?.answers)
+        ? (req.body.answers as unknown[]).map((item) => String(item ?? '').slice(0, 2000))
+        : undefined
+      if (!toolCallId || !['accept', 'decline', 'cancel'].includes(action)) {
+        return res.status(400).json({ error: 'badRequest' })
+      }
+      return run(res, {
+        type: 'question',
+        chatId: String(req.params.id),
+        toolCallId,
+        action,
+        ...(answers ? { answers } : {})
+      })
+    })
+
+    app.use((_req, res) => res.status(404).json({ error: 'notFound' }))
+    return app
+  }
+
+  private info(): { protocol: number; product: RemoteProduct; host: string; features: string[] } {
+    return {
+      protocol: REBOX_PROTOCOL,
+      product: this.deps.product,
+      host: hostname(),
+      features: FEATURES
+    }
+  }
+
+  private handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
+    const path = (req.url ?? '').split('?')[0]
+    if (path !== '/rc/events' || !this.wss || this.throttle.isLocked(clientIp(req))) {
+      socket.destroy()
+      return
+    }
+    this.wss.handleUpgrade(req, socket, head, (ws) => this.acceptClient(ws, clientIp(req)))
+  }
+
+  private acceptClient(ws: WebSocket, ip: string): void {
+    const timer = setTimeout(() => ws.close(4001, 'auth timeout'), WS_AUTH_TIMEOUT_MS)
+    ws.once('message', async (raw) => {
+      clearTimeout(timer)
+      let token = ''
+      try {
+        const message = JSON.parse(String(raw)) as { type?: string; token?: string }
+        if (message.type === 'auth') token = String(message.token ?? '')
+      } catch {
+        // 下面按认证失败处理
+      }
+      const device = await this.deps.auth.verify(token)
+      if (!device) {
+        this.throttle.recordFailure(ip)
+        ws.close(4003, 'unauthorized')
+        return
+      }
+      ;(ws as WebSocket & { deviceId?: string }).deviceId = device.id
+      this.clients.add(ws)
+      ws.on('close', () => this.clients.delete(ws))
+      ws.on('message', () => undefined)
+      ws.send(JSON.stringify({ type: 'ready', scope: device.scope }))
+    })
+  }
+
+  private async chatIdOf(agentSessionId: string): Promise<string> {
+    const cached = this.chatIds.get(agentSessionId)
+    if (cached) return cached
+    const chatId = await chatIdForAgentSession(this.deps.userData, agentSessionId)
+    if (chatId) this.chatIds.set(agentSessionId, chatId)
+    return chatId
+  }
+
+  private async onSignal(signal: AgentRunSignal): Promise<void> {
+    if (signal.type === 'started') this.running.add(signal.sessionId)
+    else if (signal.type === 'released' || signal.type === 'error' || signal.type === 'stopped') {
+      this.running.delete(signal.sessionId)
+    }
+    const chatId = await this.chatIdOf(signal.sessionId)
+    if (!chatId) return
+    const event: RemoteEvent = { ...signal, chatId }
+
+    if (signal.type === 'approval' || signal.type === 'question') {
+      this.pending.set(signal.toolCallId, event)
+    } else if (signal.type === 'approval-settled' || signal.type === 'question-settled') {
+      this.pending.delete(signal.toolCallId)
+    } else if (signal.type === 'done' || signal.type === 'stopped' || signal.type === 'error') {
+      for (const [id, item] of this.pending)
+        if (item.sessionId === signal.sessionId) this.pending.delete(id)
+    }
+
+    const payload = JSON.stringify(event)
+    for (const client of this.clients) {
+      if (client.readyState === client.OPEN) client.send(payload)
+    }
+  }
+}
