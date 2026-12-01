@@ -30,12 +30,20 @@ export interface RemoteChatMedia {
   kind: 'image'
 }
 
+/** 回复的时间线：正文、工具、用户插进来的话，按发生的顺序 */
+export type RemoteTimelineItem =
+  | { kind: 'text'; text: string }
+  | { kind: 'tool'; name: string }
+  | { kind: 'steer'; text: string }
+
 export interface RemoteChatMessage {
   id: string
   role: 'user' | 'assistant'
   text: string
   tools: string[]
   media?: RemoteChatMedia[]
+  /** 只在这条回复里有插话时给：插话要显示在它发生的位置，光有正文和工具名排不出来 */
+  timeline?: RemoteTimelineItem[]
   status?: string
   outcome?: string
 }
@@ -205,6 +213,7 @@ export async function readRemoteChat(
       text: textOf(message.content),
       tools: toolsOf(message.agentProcess),
       ...mediaOf(message.agentProcess, index),
+      ...timelineOf(message.agentProcess),
       ...(str(message.status) ? { status: str(message.status) } : {}),
       ...(str(message.outcome) ? { outcome: str(message.outcome) } : {})
     }))
@@ -215,4 +224,26 @@ function mediaOf(process: unknown, index: number): { media?: RemoteChatMedia[] }
   return paths.length
     ? { media: paths.map((_, k) => ({ id: `${index}.${k}`, kind: 'image' as const })) }
     : {}
+}
+
+/** 有插话时把时间线排出来：相邻的正文并成一段，没有插话就不给（省得正文传两遍） */
+function timelineOf(process: unknown): { timeline?: RemoteTimelineItem[] } {
+  if (!Array.isArray(process) || !process.some((item) => item?.type === 'user-steer')) return {}
+  const timeline: RemoteTimelineItem[] = []
+  for (const item of process) {
+    if (item?.type === 'text') {
+      const text = str(item.data?.text)
+      if (!text) continue
+      const last = timeline[timeline.length - 1]
+      if (last?.kind === 'text') last.text += text
+      else timeline.push({ kind: 'text', text })
+    } else if (item?.type === 'tool-call') {
+      const name = str(item.data?.name) || str(item.data?.toolName)
+      if (name) timeline.push({ kind: 'tool', name })
+    } else if (item?.type === 'user-steer' && item.data?.textSynthetic !== true) {
+      const text = str(item.data?.text)
+      if (text) timeline.push({ kind: 'steer', text })
+    }
+  }
+  return { timeline }
 }

@@ -51,7 +51,8 @@ function deps(overrides: { busy?: boolean; queued?: string[] } = {}): Deps {
       archive: vi.fn(),
       remove: vi.fn(async () => undefined)
     },
-    steer: vi.fn(async () => true)
+    steer: vi.fn(async () => true),
+    waitIdle: vi.fn(async () => true)
   } as unknown as Deps
 }
 
@@ -157,15 +158,26 @@ describe('runRemoteCommand', () => {
     expect(order).toEqual(['settings', 'run'])
   })
 
-  it('跑着的时候发消息：插进这一轮，不推新气泡', async () => {
+  it('跑着的时候发消息：插进这一轮，告诉手机是插话', async () => {
     const d = deps({ busy: true })
-    expect(
-      await runRemoteCommand({ type: 'send', chatId: 'chat1', text: '换个方向' }, d)
-    ).toBeNull()
+    expect(await runRemoteCommand({ type: 'send', chatId: 'chat1', text: '换个方向' }, d)).toEqual({
+      data: { steered: true }
+    })
     expect(d.steer).toHaveBeenCalledWith('chat1', 'agent-1', '换个方向')
     expect(d.chatMsgStore.pushUser).not.toHaveBeenCalled()
+  })
+
+  it('插不进去（这一轮正在收尾）：等它空出来再当新一轮发；等不到才回 busy', async () => {
+    const d = deps({ busy: true })
     vi.mocked(d.steer).mockResolvedValueOnce(false)
-    expect(await runRemoteCommand({ type: 'send', chatId: 'chat1', text: 'x' }, d)).toBe('busy')
+    expect(await runRemoteCommand({ type: 'send', chatId: 'chat1', text: 'x' }, d)).toBeNull()
+    expect(d.waitIdle).toHaveBeenCalledWith('chat1')
+    expect(d.chatMsgStore.pushUser).toHaveBeenCalledWith('chat1', 'x')
+    expect(mocks.appExecuteAgent).toHaveBeenCalled()
+
+    vi.mocked(d.steer).mockResolvedValueOnce(false)
+    vi.mocked(d.waitIdle).mockResolvedValueOnce(false)
+    expect(await runRemoteCommand({ type: 'send', chatId: 'chat1', text: 'y' }, d)).toBe('busy')
   })
 
   it('改名、置顶、归档、删除；跑着的对话不让删', async () => {

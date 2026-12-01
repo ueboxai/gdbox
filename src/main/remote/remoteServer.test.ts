@@ -60,6 +60,19 @@ beforeEach(async () => {
               }
             }
           ]
+        },
+        {
+          id: 'a2',
+          role: 'assistant',
+          content: '先查后改',
+          agentProcess: [
+            { type: 'text', data: { text: '先' } },
+            { type: 'text', data: { text: '查' } },
+            { type: 'tool-call', data: { name: 'read_file' } },
+            { type: 'user-steer', data: { text: '别改 UI' } },
+            { type: 'user-steer', data: { text: '（附件）', textSynthetic: true } },
+            { type: 'text', data: { text: '后改' } }
+          ]
         }
       ]
     })
@@ -127,7 +140,7 @@ describe('RemoteServer', () => {
     const chat = (await (await get('/rc/chats/chat1', token)).json()) as {
       messages: { role: string; text: string; tools: string[] }[]
     }
-    expect(chat.messages).toEqual([
+    expect(chat.messages.slice(0, 2)).toEqual([
       { id: 'u1', role: 'user', text: '你好', tools: [] },
       {
         id: 'a1',
@@ -249,6 +262,20 @@ describe('RemoteServer', () => {
     const closed = new Promise<number>((resolve) => ws.on('close', (code) => resolve(code)))
     ws.send(JSON.stringify({ type: 'auth', token: 'nope' }))
     expect(await closed).toBe(4003)
+  })
+
+  it('有插话的回复带上时间线：正文、工具、插话按顺序，补出来的说明不算', async () => {
+    const token = await pair('read')
+    const detail = (await (await get('/rc/chats/chat1', token)).json()) as {
+      messages: { id: string; timeline?: unknown }[]
+    }
+    expect(detail.messages.find((m) => m.id === 'a1')?.timeline).toBeUndefined()
+    expect(detail.messages.find((m) => m.id === 'a2')?.timeline).toEqual([
+      { kind: 'text', text: '先查' },
+      { kind: 'tool', name: 'read_file' },
+      { kind: 'steer', text: '别改 UI' },
+      { kind: 'text', text: '后改' }
+    ])
   })
 
   it('置顶的排前面；工具产出的图只给编号，按编号要回缩好的图', async () => {
