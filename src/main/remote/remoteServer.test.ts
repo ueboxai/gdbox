@@ -596,4 +596,41 @@ describe('RemoteServer', () => {
       (await fetch(`${base}/rc/chats/chat1/media/1.0/original`, { headers: free })).status
     ).toBe(402)
   })
+
+  it('跑到一半重连：读对话给这一轮到目前为止的内容和序号，盘上跑到一半的那条不给', async () => {
+    const token = await pair('read')
+    const chatFile = join(dir, 'chat-history', 'sessions', 'chat1.json')
+    const chat = JSON.parse(readFileSync(chatFile, 'utf8'))
+    chat.messages.push({ id: 'a9', role: 'assistant', content: '写到一', status: 'typing' })
+    writeFileSync(chatFile, JSON.stringify(chat))
+
+    emit({ type: 'started', sessionId: 'agent-1' })
+    emit({ type: 'text', sessionId: 'agent-1', text: '写到' })
+    emit({ type: 'tool', sessionId: 'agent-1', toolName: 'read_file' })
+    emit({ type: 'text', sessionId: 'agent-1', text: '一半' })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    const detail = (await (await get('/rc/chats/chat1', token)).json()) as {
+      messages: { id: string }[]
+      live?: unknown
+    }
+    expect(detail.live).toEqual({
+      seq: 4,
+      parts: [
+        { kind: 'text', text: '写到' },
+        { kind: 'tool', name: 'read_file' },
+        { kind: 'text', text: '一半' }
+      ]
+    })
+    expect(detail.messages.map((m) => m.id)).not.toContain('a9')
+
+    emit({ type: 'released', sessionId: 'agent-1' })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const after = (await (await get('/rc/chats/chat1', token)).json()) as {
+      messages: { id: string }[]
+      live?: unknown
+    }
+    expect(after.live).toBeUndefined()
+    expect(after.messages.map((m) => m.id)).toContain('a9')
+  })
 })

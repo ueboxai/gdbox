@@ -75,7 +75,8 @@ const FEATURES = [
   'upload',
   'outputs',
   'skills',
-  'compact'
+  'compact',
+  'resume'
 ]
 
 /** 经中转、免费档时不给的功能：费流量的那些 */
@@ -128,8 +129,14 @@ function projectRef(value: unknown): RemoteProjectRef | undefined {
   return { name: raw.name.trim(), ...(typeof raw.path === 'string' ? { path: raw.path } : {}) }
 }
 
-/** 推给手机的事件：runObserver 的信号带上对话 id */
-type RemoteEvent = AgentRunSignal & { chatId: string }
+/** 推给手机的事件：runObserver 的信号带上对话 id 和这一轮里的序号 */
+type RemoteEvent = AgentRunSignal & { chatId: string; seq?: number }
+
+/** 正在跑的这一轮到目前为止的样子：正文和工具按发生顺序。手机断线重连、重开时从这里接上 */
+interface LiveTurn {
+  seq: number
+  parts: Array<{ kind: 'text'; text: string } | { kind: 'tool'; name: string }>
+}
 
 const MAX_TEXT_LENGTH = 20_000
 /** 下载产出时一片的字节数（base64 后约 680KB，塞得进中转一帧） */
@@ -184,6 +191,10 @@ export class RemoteServer {
   /** 还在等人的审批和反问，晚连上的手机也要看得到 */
   private readonly pending = new Map<string, RemoteEvent>()
   private readonly chatIds = new Map<string, string>()
+  /** 内核 session id → 正在跑的这一轮 */
+  private readonly live = new Map<string, LiveTurn>()
+  /** 信号按到达顺序一个个处理：查对话 id 要读盘，并发处理会把正文增量的先后打乱 */
+  private signalQueue: Promise<void> = Promise.resolve()
   /** 正在跑的内核 session。列表上给每条对话标「运行中」 */
   private readonly running = new Set<string>()
 
@@ -206,7 +217,9 @@ export class RemoteServer {
     )
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
     this.server.on('upgrade', (req, socket, head) => this.handleUpgrade(req, socket, head))
-    this.unobserve = this.deps.observe((signal) => void this.onSignal(signal))
+    this.unobserve = this.deps.observe((signal) => {
+      this.signalQueue = this.signalQueue.then(() => this.onSignal(signal)).catch(() => undefined)
+    })
   }
 
   async stop(): Promise<void> {
@@ -319,9 +332,17 @@ export class RemoteServer {
       const chatId = String(req.params.id)
       const messages = await readRemoteChat(this.deps.userData, chatId)
       if (!messages) return res.status(404).json({ error: 'notFound' })
+      // 正在跑：给出这一轮到目前为止的内容；盘上那条跑到一半的回复就不给了（它落后、会和这份重复）
+      const live = this.liveOf(chatId)
+      const last = messages[messages.length - 1]
+      const settled =
+        live && last?.role === 'assistant' && last.status === 'typing'
+          ? messages.slice(0, -1)
+          : messages
       return res.json({
-        messages,
-        pending: [...this.pending.values()].filter((event) => event.chatId === chatId)
+        messages: settled,
+        pending: [...this.pending.values()].filter((event) => event.chatId === chatId),
+        ...(live ? { live } : {})
       })
     })
 
@@ -610,14 +631,43 @@ export class RemoteServer {
     return chatId
   }
 
+  /** 记下这一轮的进度，回这个信号在这一轮里的序号 */
+  private track(signal: AgentRunSignal): number {
+    const sid = signal.sessionId
+    if (signal.type === 'started') this.live.set(sid, { seq: 0, parts: [] })
+    const turn = this.live.get(sid)
+    if (!turn) return 0
+    turn.seq += 1
+    if (signal.type === 'text' && signal.text) {
+      const last = turn.parts[turn.parts.length - 1]
+      if (last?.kind === 'text') last.text += signal.text
+      else turn.parts.push({ kind: 'text', text: signal.text })
+    } else if (signal.type === 'tool') {
+      turn.parts.push({ kind: 'tool', name: signal.toolName })
+    }
+    const seq = turn.seq
+    if (signal.type === 'released') this.live.delete(sid)
+    return seq
+  }
+
+  /** 这条对话正在跑的那一轮，没在跑回 null */
+  private liveOf(chatId: string): LiveTurn | null {
+    for (const [sid, id] of this.chatIds) {
+      const turn = id === chatId ? this.live.get(sid) : undefined
+      if (turn) return { seq: turn.seq, parts: turn.parts.map((part) => ({ ...part })) }
+    }
+    return null
+  }
+
   private async onSignal(signal: AgentRunSignal): Promise<void> {
     if (signal.type === 'started') this.running.add(signal.sessionId)
     else if (signal.type === 'released' || signal.type === 'error' || signal.type === 'stopped') {
       this.running.delete(signal.sessionId)
     }
+    const seq = this.track(signal)
     const chatId = await this.chatIdOf(signal.sessionId)
     if (!chatId) return
-    const event: RemoteEvent = { ...signal, chatId }
+    const event: RemoteEvent = { ...signal, chatId, ...(seq ? { seq } : {}) }
 
     if (signal.type === 'approval' || signal.type === 'question') {
       this.pending.set(signal.toolCallId, event)
