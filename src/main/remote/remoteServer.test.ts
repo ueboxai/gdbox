@@ -551,4 +551,21 @@ describe('RemoteServer', () => {
     expect(lan.features).toContain('mediaFull')
     expect(lan.tier).toBeUndefined()
   })
+
+  it('压缩上下文经渲染层办，回压完的用量；没成就 409 带原因；只读设备不能压', async () => {
+    const reader = await pair('read')
+    expect((await post('/rc/chats/chat1/compact', reader, {})).status).toBe(403)
+    const token = await pair('operate')
+    sendCommand.mockResolvedValueOnce({
+      ok: true,
+      data: { tokensAfter: 3, contextWindow: 10 }
+    } as never)
+    const done = await post('/rc/chats/chat1/compact', token, {})
+    expect(await done.json()).toEqual({ tokensAfter: 3, contextWindow: 10 })
+    expect(sendCommand).toHaveBeenLastCalledWith({ type: 'compact', chatId: 'chat1' })
+    sendCommand.mockResolvedValueOnce({ ok: false, error: 'too-short' } as never)
+    const refused = await post('/rc/chats/chat1/compact', token, {})
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toMatchObject({ error: 'too-short' })
+  })
 })

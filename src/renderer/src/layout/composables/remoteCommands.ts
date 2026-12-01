@@ -45,6 +45,8 @@ export interface RemoteCommandDeps {
   /** 等这条对话空出来；等不到回 false */
   waitIdle(chatId: string): Promise<boolean>
   rewind: RemoteRewindPort
+  /** 压缩这条对话的上下文；跑着的时候不让压 */
+  compact(chatId: string, agentSessionId: string): Promise<RemoteOutcome>
   /** 带附件的话整理成这一轮的消息 */
   prepare(text: string, attachments: RemoteAttachment[]): Promise<PreparedTurn>
 }
@@ -124,6 +126,11 @@ export async function runRemoteCommand(
       if (!text) return 'empty'
       return deps.rewind.edit(command.chatId, command.messageId, text)
     }
+    case 'compact': {
+      if (streamStore.isBusy(command.chatId)) return 'busy'
+      if (!agentSessionId) return 'empty'
+      return deps.compact(command.chatId, agentSessionId)
+    }
     case 'delete': {
       if (streamStore.isBusy(command.chatId)) return 'busy'
       await deps.manage.remove(command.chatId)
@@ -192,6 +199,21 @@ export function useRemoteCommands(): void {
     steer: createRemoteSteer(),
     rewind: createRemoteRewind(),
     prepare: (text, attachments) => prepareTurn(text, attachments, readers),
+    async compact(chatId, agentSessionId) {
+      const result = await agentV3API.compact(agentSessionId)
+      if (!result.success) return result.reason
+      chatStore.setContextUsage(chatId, {
+        tokens: result.tokensAfter,
+        contextWindow: result.contextWindow
+      })
+      return {
+        data: {
+          tokensBefore: result.tokensBefore,
+          tokensAfter: result.tokensAfter,
+          contextWindow: result.contextWindow
+        }
+      }
+    },
     waitIdle: async (chatId) => {
       const streamStore = useAgentStreamStore()
       const until = Date.now() + IDLE_WAIT_MS

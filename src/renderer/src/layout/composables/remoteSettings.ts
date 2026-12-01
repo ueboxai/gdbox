@@ -128,7 +128,8 @@ export function createRemoteSettingsPort(
           : null,
         approvalModes: REMOTE_APPROVAL_MODES,
         defaultApprovalMode: aiConfig.agentPermissionMode,
-        projects: await projectChoices()
+        projects: await projectChoices(),
+        skills: await enabledSkills()
       }
     },
 
@@ -149,7 +150,8 @@ export function createRemoteSettingsPort(
               name: project.projectName,
               ...(project.projectPath ? { path: project.projectPath } : {})
             }
-          : null
+          : null,
+        contextUsage: chatStore.getContextUsage(chatId) ?? null
       }
     },
 
@@ -183,6 +185,18 @@ export function createRemoteSettingsPort(
         ...(project.path ? { projectPath: project.path } : {})
       })
     }
+  }
+}
+
+/** 开着的技能，名字和一句说明。读不到就不给（手机上那一栏不显示） */
+async function enabledSkills(): Promise<Array<{ name: string; description: string }>> {
+  try {
+    const { skills } = await agentV3API.listSkills()
+    return skills
+      .filter((skill) => skill.enabled)
+      .map((skill) => ({ name: skill.name, description: skill.description }))
+  } catch {
+    return []
   }
 }
 

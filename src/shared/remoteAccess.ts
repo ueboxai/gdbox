@@ -97,6 +97,8 @@ export interface RemoteOptions {
   approvalModes: readonly RemoteApprovalMode[]
   defaultApprovalMode: RemoteApprovalMode
   projects: Array<RemoteProjectRef & { connected: boolean }>
+  /** 开着的技能。手机上插 `$名字` 进消息，和桌面输入框一样 */
+  skills?: Array<{ name: string; description: string }>
 }
 
 /** `GET /rc/chats/:id/settings`：这条对话此刻生效的设置 */
@@ -107,6 +109,8 @@ export interface RemoteChatSettings {
   thinkingLevel: string
   thinkingLevels: string[]
   project: RemoteProjectRef | null
+  /** 上一轮报上来的上下文用量；还没跑过就是 null */
+  contextUsage?: { tokens: number; contextWindow: number } | null
 }
 
 /** 手机传上来、已落到本机的一个文件 */
@@ -135,6 +139,7 @@ export type RemoteCommand =
   | { type: 'pin'; chatId: string; pinned: boolean }
   | { type: 'archive'; chatId: string; archived: boolean }
   | { type: 'delete'; chatId: string }
+  | { type: 'compact'; chatId: string }
   | { type: 'regenerate'; chatId: string; messageId: string }
   | { type: 'edit'; chatId: string; messageId: string; text: string }
   | { type: 'send'; chatId: string; text: string; attachments?: RemoteAttachment[] }

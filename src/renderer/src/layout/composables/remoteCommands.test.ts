@@ -56,6 +56,7 @@ function deps(overrides: { busy?: boolean; queued?: string[] } = {}): Deps {
     steer: vi.fn(async () => true),
     waitIdle: vi.fn(async () => true),
     rewind: { regenerate: vi.fn(async () => null), edit: vi.fn(async () => null) },
+    compact: vi.fn(async () => ({ data: { tokensBefore: 9, tokensAfter: 3, contextWindow: 10 } })),
     prepare: vi.fn(async (text: string) => ({
       content: [{ type: 'text', text }],
       context: '### 文件：表.xlsx',
@@ -238,6 +239,17 @@ describe('runRemoteCommand', () => {
         chatSid: 'chat1',
         mediaFiles: [{ filePath: 'D:/u/clip.mp4', fileName: 'clip.mp4', kind: 'video' }]
       }
+    )
+  })
+
+  it('压缩上下文：按内核 session 压，跑着的时候不让', async () => {
+    const d = deps()
+    expect(await runRemoteCommand({ type: 'compact', chatId: 'chat1' }, d)).toEqual({
+      data: { tokensBefore: 9, tokensAfter: 3, contextWindow: 10 }
+    })
+    expect(d.compact).toHaveBeenCalledWith('chat1', 'agent-1')
+    expect(await runRemoteCommand({ type: 'compact', chatId: 'chat1' }, deps({ busy: true }))).toBe(
+      'busy'
     )
   })
 })

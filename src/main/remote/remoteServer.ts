@@ -72,7 +72,9 @@ const FEATURES = [
   'steer',
   'rewind',
   'upload',
-  'outputs'
+  'outputs',
+  'skills',
+  'compact'
 ]
 
 /** 经中转、免费档时不给的功能：费流量的那些 */
@@ -370,6 +372,10 @@ export class RemoteServer {
       if (text.length > MAX_TEXT_LENGTH) return res.status(413).json({ error: 'tooLong' })
       return run(res, { type: 'edit', chatId: String(req.params.id), messageId, text })
     })
+
+    app.post('/rc/chats/:id/compact', authed, operate, (req, res) =>
+      query(res, { type: 'compact', chatId: String(req.params.id) })
+    )
 
     app.post('/rc/chats/:id/delete', authed, operate, async (req, res) =>
       run(res, { type: 'delete', chatId: String(req.params.id) })
