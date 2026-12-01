@@ -490,7 +490,8 @@ First work out why the install failed from the output above. If you can run comm
         stt: 'Speech to text',
         realtime: 'Realtime voice',
         search: 'Web search',
-        judge: 'Structured judgement'
+        judge: 'Structured judgement',
+        rerank: 'Rerank'
       },
       model3dApi: '3D API',
       model3dApis: {
@@ -728,7 +729,10 @@ First work out why the install failed from the output above. If you can run comm
       judgeDesc:
         'Optional. A fast decision model the agent uses to sharpen its own guardrails. Leave it unset and nothing changes.',
       judgeMore:
-        'Unlike every other role here, leaving this empty breaks nothing: each place that uses it keeps its existing deterministic rule and only upgrades when a judge is bound. The model returns typed answers with calibrated probabilities (~100ms, input billed at $0.042/M, output free) instead of text — TypeSafe Jev is the built-in option. It is a cloud service, so it is off by default.'
+        'Unlike every other role here, leaving this empty breaks nothing: each place that uses it keeps its existing deterministic rule and only upgrades when a judge is bound. The model returns typed answers with calibrated probabilities (~100ms, input billed at $0.042/M, output free) instead of text — TypeSafe Jev is the built-in option. It is a cloud service, so it is off by default.',
+      rerank: 'Rerank',
+      rerankDesc:
+        'Optional. Reorders knowledge base search results by relevance. Unset keeps the original order.'
     },
     unsaved: {
       title: 'Unsaved changes',
@@ -771,6 +775,7 @@ First work out why the install failed from the output above. If you can run comm
         video: 'Video generation',
         search: 'Web search',
         judge: 'Structured judgement',
+        rerank: 'Rerank',
         gateway: 'Self-hosted Gateway',
         cn: 'China Providers',
         cloud: 'International Providers'

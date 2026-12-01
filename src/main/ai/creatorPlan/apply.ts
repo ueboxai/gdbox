@@ -82,7 +82,9 @@ export const PLAN_PROVIDER_IDS: Readonly<Record<ProviderKind, string>> = Object.
   // 网关目前没有音效接口，清单里也不会有这个角色；占个 id 只为让表完整
   sfx: `${PLAN_PROVIDER_ID}-sfx`,
   search: `${PLAN_PROVIDER_ID}-search`,
-  judge: `${PLAN_PROVIDER_ID}-judge`
+  judge: `${PLAN_PROVIDER_ID}-judge`,
+  // 清单目前没有重排角色；占个 id 只为让表完整
+  rerank: `${PLAN_PROVIDER_ID}-rerank`
 })
 
 /**
@@ -244,7 +246,8 @@ const MODEL_OF_KIND: Readonly<
   },
   stt: () => ({}),
   search: () => ({}),
-  judge: () => ({})
+  judge: () => ({}),
+  rerank: () => ({})
 })
 
 /** Provider 级的接口形状：三类异步任务共用一个 `uebox-tasks` 客户端 */

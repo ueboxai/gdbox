@@ -48,7 +48,7 @@ export const TAB_SECTIONS: Readonly<Record<TabKey, readonly SectionKey[]>> = Obj
   visual: Object.freeze(['image', 'video'] as SectionKey[]),
   voice: Object.freeze(['realtime', 'tts', 'stt'] as SectionKey[]),
   creative: Object.freeze(['music', 'sfx', 'model3d'] as SectionKey[]),
-  retrieval: Object.freeze(['embedding', 'search', 'judge'] as SectionKey[])
+  retrieval: Object.freeze(['embedding', 'rerank', 'search', 'judge'] as SectionKey[])
 })
 
 /**

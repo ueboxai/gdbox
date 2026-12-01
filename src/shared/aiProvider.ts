@@ -352,6 +352,14 @@ export type ProviderKind =
    * 这一档返回的**就是结论本身**，代码拿到就能分支。
    */
   | 'judge'
+  /**
+   * 重排。收一句查询和一组文档，回每篇的相关度分数（`POST /rerank`）。
+   *
+   * 不归 `embedding`：向量化给每段文字一个坐标，查询和文档各算各的；重排是
+   * 把查询和每篇文档**放在一起**看，准得多也慢得多，所以只用在召回之后的
+   * 几十条候选上（知识库检索）。
+   */
+  | 'rerank'
 
 /**
  * 内置浏览器检索。它不需要地址、不需要密钥，**也不需要用户添加** ——
@@ -372,7 +380,8 @@ export const PROVIDER_KINDS: readonly ProviderKind[] = Object.freeze([
   'music',
   'sfx',
   'search',
-  'judge'
+  'judge',
+  'rerank'
 ])
 
 /** 这一档的请求形状由 Provider 唯一决定，界面上不该再问一遍模型 */
@@ -594,6 +603,8 @@ export type ModelRole =
    * 唯一能共存的形状。
    */
   | 'judge'
+  /** 知识库检索召回之后的重排。不绑就按原来的融合顺序，检索照常 */
+  | 'rerank'
 
 export const MODEL_ROLES: readonly ModelRole[] = Object.freeze([
   'chat',
@@ -610,7 +621,8 @@ export const MODEL_ROLES: readonly ModelRole[] = Object.freeze([
   'music',
   'sfx',
   'search',
-  'judge'
+  'judge',
+  'rerank'
 ])
 
 /**
@@ -635,7 +647,8 @@ export const ROLE_KIND: Readonly<Record<ModelRole, ProviderKind>> = Object.freez
   music: 'music',
   sfx: 'sfx',
   search: 'search',
-  judge: 'judge'
+  judge: 'judge',
+  rerank: 'rerank'
 })
 
 /**
@@ -669,7 +682,8 @@ export const EMBEDDING_MODEL_HINT = /embed|bge|gte|e5-|text-embedding|jina|voyag
 
 /** 模型 id 长得像不像向量化模型（没有显式能力位时的兜底判定） */
 export function looksLikeEmbeddingModelId(modelId: string): boolean {
-  return EMBEDDING_MODEL_HINT.test(modelId)
+  // bge-reranker、jina-reranker 也带 bge / jina，但它们是重排模型，打 /embeddings 会被拒
+  return EMBEDDING_MODEL_HINT.test(modelId) && !/rerank/i.test(modelId)
 }
 
 /** 指向某个 provider 下的某个模型 */

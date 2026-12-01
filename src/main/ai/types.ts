@@ -204,5 +204,7 @@ export const ROLE_FALLBACK: Readonly<Record<ModelRole, readonly ModelRole[]>> = 
    * 结构化判定。不回落，而且**没配不该报错** —— 见 ModelRole 上的注释：
    * 调用方拿不到判定器时走的是原来那条确定性规则，不是失败路径。
    */
-  judge: Object.freeze<ModelRole[]>(['judge'])
+  judge: Object.freeze<ModelRole[]>(['judge']),
+  // 重排同理：没配就按召回的融合顺序，不是失败路径
+  rerank: Object.freeze<ModelRole[]>(['rerank'])
 })

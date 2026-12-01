@@ -6578,5 +6578,57 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "displayName": "网页搜索（/v1/tools/search）"
       }
     ]
+  },
+  {
+    "id": "siliconflow-rerank",
+    "displayName": "硅基流动 SiliconFlow（重排）",
+    "group": "rerank",
+    "kind": "rerank",
+    "protocol": "openai-completions",
+    "baseUrl": "https://api.siliconflow.cn/v1",
+    "apiKeyUrl": "https://cloud.siliconflow.cn/account/ak",
+    "requiresApiKey": true,
+    "defaultEnvVar": "SILICONFLOW_API_KEY",
+    "hasLogo": true,
+    "models": [
+      {
+        "id": "BAAI/bge-reranker-v2-m3",
+        "displayName": "BGE Reranker v2 M3"
+      },
+      {
+        "id": "Qwen/Qwen3-Reranker-8B",
+        "displayName": "Qwen3 Reranker 8B"
+      },
+      {
+        "id": "Qwen/Qwen3-Reranker-4B",
+        "displayName": "Qwen3 Reranker 4B"
+      },
+      {
+        "id": "Qwen/Qwen3-Reranker-0.6B",
+        "displayName": "Qwen3 Reranker 0.6B"
+      }
+    ]
+  },
+  {
+    "id": "jina-rerank",
+    "displayName": "Jina（重排）",
+    "group": "rerank",
+    "kind": "rerank",
+    "protocol": "openai-completions",
+    "baseUrl": "https://api.jina.ai/v1",
+    "apiKeyUrl": "https://jina.ai/api-dashboard/key-manager",
+    "requiresApiKey": true,
+    "defaultEnvVar": "JINA_API_KEY",
+    "hasLogo": true,
+    "models": [
+      {
+        "id": "jina-reranker-m0",
+        "displayName": "Jina Reranker m0"
+      },
+      {
+        "id": "jina-reranker-v2-base-multilingual",
+        "displayName": "Jina Reranker v2 多语言"
+      }
+    ]
   }
 ] as CatalogEntry[])

@@ -25,6 +25,7 @@ import { computeNotebookSourceContentHash } from './notebookSourceHash'
 import { sanitizeEmbeddingInputs } from './textSanitizer'
 import { ensureSqliteVecLoaded } from '../sqliteVec'
 import { embedTexts as embedViaProvider, type EmbeddingTask } from '../../ai/embedding'
+import { rerankDocuments } from '../../ai/rerank'
 import { reconcileEmbeddingIndex, refreshEmbeddingModelTag } from './embeddingReconcile'
 
 /**
@@ -627,7 +628,22 @@ const semanticRecall = async (
 }
 
 /**
- * 搜索知识库：关键词 + 向量两路召回，RRF 融合。
+ * 绑了重排模型就按它重排候选，否则保持融合顺序。截到 limit 在这之后。
+ */
+const rerankCandidates = async (
+  query: string,
+  candidates: NotebookChunkSearchResult[]
+): Promise<{ results: NotebookChunkSearchResult[]; reranked: boolean }> => {
+  const order = await rerankDocuments(
+    query,
+    candidates.map((chunk) => chunk.content)
+  )
+  if (!order) return { results: candidates, reranked: false }
+  return { results: order.map((index) => candidates[index]), reranked: true }
+}
+
+/**
+ * 搜索知识库：关键词 + 向量两路召回，RRF 融合，绑了重排模型再重排。
  *
  * @param db 数据库实例
  * @param notebookId 知识库 ID
@@ -673,7 +689,10 @@ export const searchNotebookRag = async (
     threshold,
     options?.sourceIds
   )
-  const fusedResults = fuseNotebookSearchResults(semantic.results, keywordResults, limit)
+  // 先融合出整个候选池再截断：重排要在更大的池子里挑，没绑重排时结果与直接截到 limit 一样
+  const candidates = fuseNotebookSearchResults(semantic.results, keywordResults, candidateLimit)
+  const reranked = await rerankCandidates(query, candidates)
+  const fusedResults = reranked.results.slice(0, Math.max(0, limit))
 
   console.log('[NotebookRAG] Search complete', {
     notebookId,
@@ -681,6 +700,7 @@ export const searchNotebookRag = async (
     keywordResultCount: keywordResults.length,
     semanticResultCount: semantic.results.length,
     semanticSkipped: semantic.skipped,
+    reranked: reranked.reranked,
     fusedResultCount: fusedResults.length,
     threshold,
     results: summarizeSearchResults(fusedResults)
