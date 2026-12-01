@@ -208,4 +208,60 @@ describe('工具搜索：固定清单模式', () => {
     const ctx = beforeCtx(CALL_TOOL_NAME, { name: 'set_surface_color', arguments: {} })
     expect(controller.unwrap(ctx)).toEqual({ ok: true, ctx })
   })
+
+  /*
+   * 以下三条都来自真实会话里的漏检（2026-12-02 回放）。
+   */
+  it('query 按工具排名：前几个给定义，后面的只给名字和一句话', async () => {
+    const catalog = Array.from({ length: 9 }, (_, i) =>
+      tool(`paint_${i}`, `mcp.s${i}`, { description: `刷墙颜色 ${'涂料 '.repeat(i)}` })
+    )
+    const controller = createToolSearch(catalog, () => catalog, {}, { fixed: true })
+    const page = await run(controller.tool, { query: '刷墙颜色' })
+    expect((page.definitions as { name: string }[]).map((d) => d.name)).toEqual([
+      'paint_0',
+      'paint_1',
+      'paint_2',
+      'paint_3',
+      'paint_4'
+    ])
+    // 候选不带参数表，只有名字和说明的第一句
+    expect(page.related).toEqual(
+      [5, 6, 7, 8].map((i) => ({ name: `paint_${i}`, description: catalog[i].description }))
+    )
+    expect(page.nextOffset).toBe(5)
+    // limit 管的是定义份数
+    const narrow = await run(controller.tool, { query: '刷墙颜色', limit: 2 })
+    expect((narrow.seen as string[]).length + (narrow.definitions as unknown[]).length).toBe(2)
+  })
+
+  it('query 里写了工具名就一定给它，不管别的词把排序带到哪', async () => {
+    const levels = tool('ue_get_levels', 'ue.level', { description: '列出子关卡' })
+    const noise = Array.from({ length: 8 }, (_, i) =>
+      tool(`render_shot_${i}`, 'mcp.blender', { description: '引擎场景 截图 screenshot' })
+    )
+    const catalog = [levels, ...noise]
+    const controller = createToolSearch(catalog, () => catalog, {}, { fixed: true })
+    const page = await run(controller.tool, { query: 'ue_get_levels 引擎场景 截图' })
+    expect((page.definitions as { name: string }[])[0].name).toBe('ue_get_levels')
+  })
+
+  it('猜错的工具名回最接近的真名，不只是一句 missing', async () => {
+    const catalog = [
+      tool('project_list', 'project', { description: '查看已有的工程' }),
+      tool('ue_new_level', 'ue.level', { description: '新建关卡 create level' }),
+      tool('set_surface_color')
+    ]
+    const controller = createToolSearch(catalog, () => catalog, {}, { fixed: true })
+    const page = await run(controller.tool, { names: ['list_projects', 'ue_create_level'] })
+    expect(page.missing).toEqual(['list_projects', 'ue_create_level'])
+    const suggestions = page.suggestions as { wanted: string; similar: { name: string }[] }[]
+    expect(suggestions.map((item) => [item.wanted, item.similar[0]?.name])).toEqual([
+      ['list_projects', 'project_list'],
+      ['ue_create_level', 'ue_new_level']
+    ])
+    expect(page.hint).toContain('suggestions')
+    // 名字全对时不带这个字段
+    expect((await run(controller.tool, { names: ['project_list'] })).suggestions).toBeUndefined()
+  })
 })

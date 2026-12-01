@@ -319,9 +319,10 @@ describe('真实工具库检索回归', () => {
       catalog.some((tool) => tool.name === expected),
       `样本工具已改名：${expected}`
     ).toBe(true)
+    // 加载模式整组加载：看的是搜完之后清单里有没有它，不是它在不在那几条预览里
     const search = createToolSearch(catalog, () => catalog)
-    const result = await search.tool.execute('probe', { query })
-    expect(loadedNames(result)).toContain(expected)
+    await search.tool.execute('probe', { query })
+    expect(search.getTools().map((tool) => tool.name)).toContain(expected)
   })
 
   it('泛称本地文件搜索时至少提供文件名查找或文件内容搜索', async () => {

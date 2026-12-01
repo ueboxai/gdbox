@@ -225,8 +225,35 @@ interface Entry {
   /** 加载粒度。算一次存下来 —— 打分、去重、分页每一步都要用 */
   group: string
   bytes: number
+  /** 正文字段：说明全文 + 参数表 */
   frequencies: Map<string, number>
   length: number
+  /** 标题字段：工具名 + 组 + 领域词 + 说明的第一句。见 `rank` */
+  head: Map<string, number>
+  headLength: number
+}
+
+function termCounts(tokens: string[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const token of tokens) counts.set(token, (counts.get(token) ?? 0) + 1)
+  return counts
+}
+
+function indexTool(tool: UnrealAgentTool<never>): Entry {
+  const group = toolSearchGroup(tool)
+  const head = terms(
+    [tool.name, group, groupDomainTerms(group), tool.description.split(/\n|。/)[0]].join(' ')
+  )
+  const body = terms([tool.description, JSON.stringify(tool.parameters)].join(' '))
+  return {
+    tool,
+    group,
+    bytes: toolDefinitionBytes(tool),
+    frequencies: termCounts(body),
+    length: body.length,
+    head: termCounts(head),
+    headLength: head.length
+  }
 }
 
 /** 分组只看名字和命名空间，不必造一个完整工具 */
@@ -263,6 +290,112 @@ function pickGroups(
       .slice(offset, offset + limit)
       .flatMap((group) => members.get(group)!.slice(0, PREVIEW_PER_GROUP)),
     groupCount: order.length
+  }
+}
+
+interface Hit {
+  entry: Entry
+  score: number
+}
+
+/**
+ * 排序，只留得分大于 0 的。IDF 在传进来的 `pool` 里算。
+ *
+ * 两个字段各算一份 BM25 再相加：标题（工具名、组、领域词、说明第一句）和正文
+ * （说明全文、参数表）。2026-12-02 之前是把所有文字倒进一个袋子里，工具名重复四遍充当
+ * 加权。那样长说明里顺带提到的字和工具名里的字是同一个分量：「查看当前关卡名」
+ * 213 个工具都有分，`ue_get_current_level` 排第 10；「重启编辑器」`ue_restart_editor`
+ * 排第 7。标题字段短，命中它说明这个工具就是干这个的。
+ *
+ * 用真实会话里的 54 条查询回放（`toolSearchRealQueries.test.ts`）：要的工具定义直接
+ * 给到的比例 72.8% → 80.3%。两个字段权重相同，没有调过 —— 样本只有几十条，调出来的
+ * 小数是噪声。
+ *
+ * 整句恰好是一个工具名时给它一个压倒性的分：那是点名，不是检索。
+ */
+function rank(pool: Entry[], query: string): Hit[] {
+  const queryTerms = [...new Set(terms(query))]
+  if (!queryTerms.length) return []
+  const size = pool.length || 1
+  const field = (
+    counts: (entry: Entry) => Map<string, number>,
+    length: (entry: Entry) => number
+  ): ((entry: Entry) => number) => {
+    const average = pool.reduce((sum, entry) => sum + length(entry), 0) / size || 1
+    const documents = new Map(
+      queryTerms.map((term) => [term, pool.filter((entry) => counts(entry).has(term)).length])
+    )
+    return (entry) => {
+      let score = 0
+      for (const term of queryTerms) {
+        const tf = counts(entry).get(term) ?? 0
+        if (!tf) continue
+        const df = documents.get(term) ?? 0
+        const idf = Math.log(1 + (pool.length - df + 0.5) / (df + 0.5))
+        const weight = /^[\u3400-\u9fff]$/.test(term) ? 0.25 : 1
+        score +=
+          (weight * idf * (tf * 2.2)) / (tf + 1.2 * (0.25 + (0.75 * length(entry)) / average))
+      }
+      return score
+    }
+  }
+  const head = field(
+    (entry) => entry.head,
+    (entry) => entry.headLength
+  )
+  const body = field(
+    (entry) => entry.frequencies,
+    (entry) => entry.length
+  )
+  const exact = query.trim().toLowerCase()
+  return pool
+    .map((entry) => ({
+      entry,
+      score: (entry.tool.name.toLowerCase() === exact ? 10000 : 0) + head(entry) + body(entry)
+    }))
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score || a.entry.tool.name.localeCompare(b.entry.tool.name))
+}
+
+/** 一个猜错的工具名回几个相近的真名 */
+const SUGGESTIONS_PER_NAME = 3
+
+/**
+ * 能力目录：每个工具组有哪些工具。不加载任何东西。
+ *
+ * 默认一次给全，带工具名。原先一页 5 条、只有组名和个数：真实会话里模型空参数连翻
+ * 5 页（2026-09-16、11-07 各一次），翻完还是不知道组里有什么，只能再猜名字。
+ * 全量约两百个名字，比一次检索回的定义小得多。
+ *
+ * `under` 只列这个前缀下面的组，给 `namespace: 'ue'` 这种父目录用。
+ */
+function directoryListing(
+  allowed: Entry[],
+  offset: number,
+  limit: number | undefined,
+  under?: string
+): {
+  directories: { namespace: string; capabilities: string; tools: string[] }[]
+  nextOffset: number | null
+  hint: string
+} {
+  const groups = new Map<string, string[]>()
+  for (const entry of allowed) {
+    if (under && !entry.group.startsWith(`${under}.`)) continue
+    const bucket = groups.get(entry.group)
+    if (bucket) bucket.push(entry.tool.name)
+    else groups.set(entry.group, [entry.tool.name])
+  }
+  const directories = [...groups].sort(([a], [b]) => a.localeCompare(b))
+  const page = limit ?? directories.length
+  return {
+    directories: directories.slice(offset, offset + page).map(([id, tools]) => ({
+      namespace: id,
+      capabilities: groupDomainTerms(id) || id,
+      tools: tools.sort()
+    })),
+    nextOffset: offset + page < directories.length ? offset + page : null,
+    hint: '用 names 点名其中的工具，或用 query 搜索。'
   }
 }
 
@@ -319,13 +452,16 @@ const GROUP_SCORE_FLOOR = 0.35
 const GROUP_PAGE = 3
 
 /**
- * 浏览目录一页几个**条目**。
+ * 固定清单模式下，`query` 一页贴几份完整定义、后面再跟几个只有名字和一句话的候选。
  *
- * 和 `GROUP_PAGE` 分开是因为两者数的东西不一样：那个数「加载几组」，有真金白银的
- * 缓存代价；这个只是列一张表，一条都不加载。拆组之后目录条目还变多了，而浏览目录
- * 正是排序失灵时的逃生口 —— 跟着 `GROUP_PAGE` 一起收窄，等于把逃生口也焊小了。
+ * 2026-12-02 之前按组回：头三个组、每组五份定义。真实会话的 54 条查询回放下来，
+ * 一次返回平均 32 KB，要的工具却常排在组内第六名之后，定义直接给到的只有 72.8%。
+ * 固定清单本来就不加载组，按组挑没有意义。改成按工具排名：前 5 个给定义，接着 20 个
+ * 给名字 —— 定义直接给到 80.3%，连候选算上 93.7%，一次返回 19 KB。
+ * 定义份数试过 8（83%，25 KB）：多 3 个点换 6 KB，不值；模型要更多可以传 `limit`。
  */
-const DIRECTORY_PAGE = 5
+const FIXED_DEFINITIONS = 5
+const FIXED_RELATED = 20
 
 const searchInput = z.object({
   query: z.string().trim().max(500).optional().describe('任务或能力，用中英文均可；精确工具名也可'),
@@ -338,7 +474,7 @@ const searchInput = z.object({
     .string()
     .trim()
     .optional()
-    .describe('限定目录，也接受父目录名。空参数查询可浏览目录；目录下按工具分页'),
+    .describe('限定目录，也接受父目录名。空参数查询列出全部目录；目录下按工具分页'),
   offset: z.number().int().min(0).max(100000).default(0).describe('下一页从返回的 nextOffset 继续'),
   limit: z
     .number()
@@ -346,15 +482,15 @@ const searchInput = z.object({
     .min(1)
     .max(8)
     .optional()
-    .describe('query 检索一页最多加载几个工具组（默认 3）；浏览目录时是几个条目（默认 5）')
+    .describe('query 一页的上限：加载模式是工具组数（默认 3），固定清单是定义份数（默认 5）')
 })
 
 export const TOOL_SEARCH_RULES = `
 <tool_search_beta>
 Common tools and host interaction tools are already loaded. For a task matching a skill, call load_skill first: it loads both the instructions and the authorized tool groups referenced there. read_skill_resource also loads groups referenced in that resource. Use those tools directly on the next response; no separate search is needed for successfully loaded groups.
 search_tools is the fallback when no skill matches or a needed group is still absent. Use an already loaded tool directly when it fits; search before deciding a capability is unavailable or writing a shell/Python workaround.
-Search with a short task description; use names for exact tool names from skills/history. An empty call lists capability directories; namespace and offset browse all entries without relying on ranking. Try another query or browse a directory if the first search misses.
-Tool names appearing in system instructions, skills or earlier messages describe workflows, not initial availability: your current list is the only authority on what you can call right now. Most domain tools (blueprint, material, widget, sequencer, PCG, content organizing, level editing and the writing side of scene editing) start inside groups and are absent until loaded. Load the matching skill or search by name. Never call a tool absent from the current list, including in the same batch as its loader.
+Search with a short task description; use names for exact tool names from skills/history. An empty call lists every capability directory with its tool names; namespace browses one directory without relying on ranking. Try another query or browse a directory if the first search misses.
+Tool names appearing in system instructions, skills or earlier messages describe workflows, not initial availability: your current list is the only authority on what you can call right now. Tools inside groups are absent until loaded. Load the matching skill or search by name. Never call a tool absent from the current list, including in the same batch as its loader.
 Loading adds original complete tool groups for the NEXT response. Definitions remain loaded across this conversation, restored from its surviving history, subject to current permissions and engine connectivity.
 Loaded groups are never evicted, and there is no cap on how many you may load: a cross-domain task should simply load every group it needs. All normal permissions, validation and execution rules still apply.
 </tool_search_beta>`
@@ -366,7 +502,7 @@ Loaded groups are never evicted, and there is no cap on how many you may load: a
 export const TOOL_SEARCH_FIXED_RULES = `
 <tool_search_beta>
 Your tool list stays the same for the whole conversation. Every capability not in it (web, browser and every engine tool) is reached through call_tool.
-For a task matching a skill, call load_skill first: its result ends with the full definitions (name, description, JSON schema of the arguments) of the tools the skill uses. read_skill_resource does the same for tools named in that resource. search_tools is the fallback: it returns full definitions of the matching tools, and names returns exact definitions for tool names seen in skills or earlier messages. Search before deciding a capability is unavailable or writing a shell/Python workaround.
+For a task matching a skill, call load_skill first: its result ends with the full definitions (name, description, JSON schema of the arguments) of the tools the skill uses. read_skill_resource does the same for tools named in that resource. search_tools is the fallback: it returns full definitions of the best matching tools plus a related list naming further candidates, and names returns exact definitions for tool names seen in related, skills or earlier messages. Search before deciding a capability is unavailable or writing a shell/Python workaround.
 To use one of those tools, call call_tool with {"name": "<tool name>", "arguments": {...}} following its schema. A definition that appeared earlier in this conversation stays valid; you do not need to fetch it again. Tool names appearing in system instructions, skills or earlier messages are called the same way.
 Permissions, approval, validation and execution are exactly the same as calling the tool directly. When the arguments do not match, the error returns the tool's schema so you can fix them.
 </tool_search_beta>`
@@ -439,21 +575,7 @@ export function createToolSearch(
   unwrapEvent: (event: AgentEvent) => AgentEvent
 } {
   const fixed = options.fixed === true
-  const entries = catalog.map((tool): Entry => {
-    const group = toolSearchGroup(tool)
-    const text = [
-      ...Array<string>(4).fill(tool.name),
-      tool.unrealBox.namespace,
-      group,
-      groupDomainTerms(group),
-      tool.description,
-      JSON.stringify(tool.parameters)
-    ].join(' ')
-    const tokens = terms(text)
-    const frequencies = new Map<string, number>()
-    for (const token of tokens) frequencies.set(token, (frequencies.get(token) ?? 0) + 1)
-    return { tool, group, bytes: toolDefinitionBytes(tool), frequencies, length: tokens.length }
-  })
+  const entries = catalog.map(indexTool)
   const byName = new Map(entries.map((entry) => [entry.tool.name, entry]))
   const active = new Map<string, Entry>()
 
@@ -539,35 +661,20 @@ export function createToolSearch(
     concurrency: 'sequential',
     description: fixed
       ? '技能未覆盖时查找工具，返回完整定义，用 call_tool 调用。优先 load_skill，它会同时给出正文用到的工具定义。Godot、盒子素材库、生成工具和第三方 MCP 都可检索。' +
-        'query 一次可覆盖多个相关工具组（默认最多 3 组），跨领域任务写一句完整的任务描述即可；' +
-        'names 按工具名取定义，列几个给几个；空参数浏览目录；namespace + offset 可逐页发现全部工具。' +
+        'query 返回最相关的几个工具的完整定义，related 是排在后面的候选名字，要用时用 names 取定义；' +
+        'query 里可以直接写工具名，中文任务带上英文关键词更准。' +
+        'names 按工具名取定义，列几个给几个，名字不对会回最接近的真名；空参数列出全部目录和工具名。' +
         '首次没找到不等于没有能力，可改词、浏览目录再找。执行权限不变。'
       : '技能未覆盖时发现并加载工具组。优先 load_skill，它会同时加载正文涉及的领域工具组。Godot、盒子素材库、生成工具和第三方 MCP 都可检索。' +
         'query 一次可加载多个相关工具组的完整定义（默认最多 3 组），跨领域任务写一句完整的任务描述即可，不必一组搜一次；' +
-        'names 精确定位，列几个就全加载；空参数浏览目录；namespace + offset 可逐页发现全部工具。' +
+        'query 里可以直接写工具名，中文任务带上英文关键词更准。' +
+        'names 精确定位，列几个就全加载，名字不对会回最接近的真名；空参数列出全部目录和工具名。' +
         '首次没找到不等于没有能力，可改词、浏览目录再找。返回后下一轮才能调用新工具，执行权限不变。',
     input: searchInput,
     execute: async ({ query, names, namespace, offset, limit }) => {
       const allowed = allowedEntries()
       if (!query && !names?.length && !namespace) {
-        const counts = new Map<string, number>()
-        for (const entry of allowed) counts.set(entry.group, (counts.get(entry.group) ?? 0) + 1)
-        const directories = [...counts].sort(([a], [b]) => a.localeCompare(b))
-        // 目录页不跟着 query 的 3 走：那个 3 数的是「一次加载几个组」，
-        // 而这里数的是「一次看几个条目」。浏览目录是排序失灵时的逃生口，
-        // 拆组之后条目还变多了 —— 逃生口不该跟着变窄
-        const page = limit ?? DIRECTORY_PAGE
-        return {
-          text: JSON.stringify({
-            directories: directories.slice(offset, offset + page).map(([id, count]) => ({
-              namespace: id,
-              count,
-              capabilities: groupDomainTerms(id) || id
-            })),
-            nextOffset: offset + page < directories.length ? offset + page : null,
-            hint: '用 query 搜索，或指定 namespace 浏览并加载其中的工具。'
-          })
-        }
+        return { text: JSON.stringify(directoryListing(allowed, offset, limit)) }
       }
 
       /*
@@ -583,11 +690,26 @@ export function createToolSearch(
         (entry) =>
           !namespace || entry.group === namespace || entry.tool.unrealBox.namespace === namespace
       )
+      // 父目录本身不是组（`ue`）：列出它下面有哪些组，不加载。原先回一句「未命中」，
+      // 模型以为 UE 那一摊整个不存在（2026-10-10 的会话）
+      if (
+        namespace &&
+        !candidates.length &&
+        allowed.some((entry) => entry.group.startsWith(`${namespace}.`))
+      )
+        return { text: JSON.stringify(directoryListing(allowed, offset, limit, namespace)) }
       const missing: string[] = []
       /** 命中但已经常驻的工具。只用来回话，不占名额 —— 见下面那段 */
       const residentHits: { entry: Entry; score: number }[] = []
       /** query 路径按**组**分页；names 和浏览目录按工具，理由见 `selected` 那段 */
       let groupPaged = false
+      /** 查询里点了名的工具，见 query 分支 */
+      const pinned: Entry[] = []
+      /** 固定清单模式下 query 按工具排名取的这一页，和排在它后面的候选 */
+      let toolPaged: { selected: Entry[]; groupCount: number } | undefined
+      let related: Entry[] = []
+      /** 猜错的工具名各自最像的几个真名 */
+      let suggestions: { wanted: string; similar: { name: string; description: string }[] }[] = []
       if (names?.length) {
         const selected = new Map(candidates.map((entry) => [entry.tool.name, entry]))
         candidates = [...new Set(names)].flatMap((name) => {
@@ -595,35 +717,42 @@ export function createToolSearch(
           if (!entry) missing.push(name)
           return entry ? [entry] : []
         })
+        /*
+         * 猜错名字不能只回一句 missing。真实会话里模型报过 `list_projects`、
+         * `ue_create_level`、`widget_describe`：真名是 `project_list`、`ue_new_level`、
+         * `widget_get_hierarchy`，它拿到空结果后要么再猜一个，要么改写 Python。
+         * 把名字拆成词（连同它顺带写的 query）去排一次，回最像的几个真名。
+         */
+        const taken = new Set(candidates)
+        suggestions = missing.map((name) => ({
+          wanted: name,
+          similar: rank(
+            [...selected.values()].filter((entry) => !taken.has(entry)),
+            `${name.replace(/[_-]+/g, ' ')} ${query ?? ''}`
+          )
+            .slice(0, SUGGESTIONS_PER_NAME)
+            .map(({ entry }) => ({
+              name: entry.tool.name,
+              description: entry.tool.description.slice(0, 120)
+            }))
+        }))
       } else if (query) {
-        const queryTerms = [...new Set(terms(query))]
-        const averageLength =
-          candidates.reduce((sum, entry) => sum + entry.length, 0) / (candidates.length || 1)
-        const frequency = new Map(
-          queryTerms.map((term) => [
-            term,
-            candidates.filter((entry) => entry.frequencies.has(term)).length
-          ])
-        )
-        const scored = candidates
-          .map((entry) => {
-            let score = entry.tool.name.toLowerCase() === query.toLowerCase() ? 10000 : 0
-            for (const term of queryTerms) {
-              const tf = entry.frequencies.get(term) ?? 0
-              const idf = Math.log(
-                1 +
-                  (candidates.length - (frequency.get(term) ?? 0) + 0.5) /
-                    ((frequency.get(term) ?? 0) + 0.5)
-              )
-              const weight = /^[\u3400-\u9fff]$/.test(term) ? 0.25 : 1
-              score +=
-                (weight * idf * (tf * 2.2)) /
-                (tf + 1.2 * (0.25 + (0.75 * entry.length) / (averageLength || 1)))
-            }
-            return { entry, score }
-          })
-          .filter(({ score }) => score > 0)
-          .sort((a, b) => b.score - a.score || a.entry.tool.name.localeCompare(b.entry.tool.name))
+        /*
+         * 查询里写了真实工具名（带下划线的整词）就按点名处理：一定给，不参与排序。
+         * 真实会话里「ue_get_levels ue_screenshot 引擎场景」回的是 Blender 的截图工具 ——
+         * 名字被拆成 ue / get / levels 三个到处都有的词，和别的词一起稀释掉了。
+         */
+        const byCandidateName = new Map(candidates.map((entry) => [entry.tool.name, entry]))
+        const identifier = /[A-Za-z][A-Za-z0-9_-]*/g
+        for (const word of query.match(identifier) ?? []) {
+          const entry = word.includes('_') ? byCandidateName.get(word) : undefined
+          if (entry && !pinned.includes(entry)) pinned.push(entry)
+        }
+        const pinnedNames = new Set(pinned.map((entry) => entry.tool.name))
+        const rest = pinned.length
+          ? query.replace(identifier, (word) => (pinnedNames.has(word) ? ' ' : word))
+          : query
+        const scored = rank(candidates, rest)
         /*
          * **\u5e38\u9a7b\u5de5\u5177\u4e0d\u5360\u540d\u989d\uff0c\u4e5f\u4e0d\u5f53\u5206\u6bcd\u3002**
          *
@@ -637,15 +766,37 @@ export function createToolSearch(
          * \u547d\u4e2d\u7684\u5e38\u9a7b\u5de5\u5177\u4ecd\u7136\u56de\u5728 `loaded` \u91cc\uff08\u9644\u5728\u6298\u53e0\u7ec4\u540e\u9762\uff09\uff0c\u56e0\u4e3a\u300c\u4f60\u5df2\u7ecf\u6709
          * \u8fd9\u4e2a\u4e86\u300d\u662f\u6a21\u578b\u9700\u8981\u77e5\u9053\u7684\u4e8b\uff1b\u53ea\u662f\u5b83\u4e0d\u53c2\u4e0e\u5206\u7ec4\u3001\u4e0d\u5360\u540d\u989d\u3001\u4e0d\u8bbe\u5730\u677f\u3002
          */
-        const foldable: { entry: Entry; score: number }[] = []
+        const foldable: Hit[] = []
         for (const hit of scored) (isResident(hit.entry) ? residentHits : foldable).push(hit)
-        const best = new Map<string, number>()
-        for (const { entry, score } of foldable)
-          if (!best.has(entry.group)) best.set(entry.group, score)
-        const top = Math.max(0, ...best.values())
-        candidates = foldable
-          .filter(({ entry }) => (best.get(entry.group) ?? 0) >= top * GROUP_SCORE_FLOOR)
-          .map(({ entry }) => entry)
+        if (fixed) {
+          // 按工具排名分页，理由见 `FIXED_DEFINITIONS`
+          const ordered = foldable.filter((hit) => !pinned.includes(hit.entry))
+          const size = limit ?? FIXED_DEFINITIONS
+          const pageHits = ordered.slice(offset, offset + size)
+          toolPaged = {
+            selected: pageHits.map((hit) => hit.entry),
+            groupCount: ordered.length
+          }
+          related = ordered
+            .slice(offset + size, offset + size + FIXED_RELATED)
+            .map((hit) => hit.entry)
+          // 常驻工具只报排得进这一页的。单字也算命中，不设这道线的话几乎每个常驻工具
+          // 都会出现在 alreadyInList 里
+          const floor = pageHits.length ? pageHits[pageHits.length - 1].score : 0
+          const kept = residentHits.filter((hit) => hit.score >= floor)
+          residentHits.splice(0, residentHits.length, ...kept)
+        } else {
+          const best = new Map<string, number>()
+          for (const { entry, score } of foldable)
+            if (!best.has(entry.group)) best.set(entry.group, score)
+          const top = Math.max(0, ...best.values())
+          candidates = foldable
+            .filter(({ entry }) => (best.get(entry.group) ?? 0) >= top * GROUP_SCORE_FLOOR)
+            .map(({ entry }) => entry)
+          // 常驻工具过同一道线，理由同上面固定清单那段
+          const kept = residentHits.filter((hit) => hit.score >= top * GROUP_SCORE_FLOOR)
+          residentHits.splice(0, residentHits.length, ...kept)
+        }
         groupPaged = true
       } else candidates.sort((a, b) => a.tool.name.localeCompare(b.tool.name))
 
@@ -658,9 +809,18 @@ export function createToolSearch(
        * \u800c\u771f\u5b9e\u8f6e\u6b21\u91cc **44% \u9700\u8981 \u22652 \u4e2a\u7ec4\u300113% \u9700\u8981 \u22654 \u4e2a**\uff0ctrace \u91cc\u5df2\u7ecf\u80fd\u770b\u5230
        * \u4e00\u6b21\u4efb\u52a1\u8fde\u53d1 5~9 \u6b21\u641c\u7d22\u3001\u4e00\u6b21\u6361\u4e00\u4e2a\u7ec4\u3002\u5176\u4f59\u4e24\u79cd\u89c1\u4e0b\u9762\u5404\u81ea\u90a3\u884c\u3002
        */
-      const page = limit ?? GROUP_PAGE
-      const paged = groupPaged
-        ? pickGroups(candidates, offset, page)
+      const page = limit ?? (toolPaged ? FIXED_DEFINITIONS : GROUP_PAGE)
+      const ranked = toolPaged ?? (groupPaged ? pickGroups(candidates, offset, page) : undefined)
+      for (const entry of pinned)
+        if (isResident(entry) && !residentHits.some((hit) => hit.entry === entry))
+          residentHits.push({ entry, score: 0 })
+      const paged = ranked
+        ? {
+            selected: [
+              ...new Set([...pinned.filter((entry) => !isResident(entry)), ...ranked.selected])
+            ],
+            groupCount: ranked.groupCount
+          }
         : // names 全要，不分页：精确点名不是检索结果，截断只会无声丢掉后面几个
           // （旧默认 `limit` 是 5，报 8 个名字就哑掉 3 个，返回里还什么都不说）
           names?.length
@@ -671,35 +831,38 @@ export function createToolSearch(
       // 的分组（`load` 自己会把常驻的滤掉），所以既不占名额也不作废缓存
       const selected = [...paged.selected, ...residentHits.map(({ entry }) => entry)]
       const outcome = load(selected, allowed)
+      const missHint = suggestions.some((item) => item.similar.length)
+        ? 'missing 里的名字不存在，suggestions 是最接近的真实工具，用 names 取。'
+        : ''
+      const withSuggestions = suggestions.length ? { suggestions } : {}
       const nextOffset = offset + page < paged.groupCount ? offset + page : null
       if (fixed) {
         const { definitions, seen } = describe(paged.selected)
-        // 命中组里没贴定义的其余成员：给名字，要用时 names 取定义
-        const shown = new Set(paged.selected.map((entry) => entry.tool.name))
-        const groups = new Set(paged.selected.map((entry) => entry.group))
-        const moreInGroups = groupPaged
-          ? allowed
-              .filter(
-                (entry) =>
-                  groups.has(entry.group) && !shown.has(entry.tool.name) && !isResident(entry)
-              )
-              .map((entry) => entry.tool.name)
-          : []
         return {
           details: { toolSearch: outcome.details },
           text: JSON.stringify({
             definitions,
             seen,
-            ...(moreInGroups.length ? { moreInGroups } : {}),
+            ...(related.length
+              ? {
+                  related: related.map((entry) => ({
+                    name: entry.tool.name,
+                    description: entry.tool.description.split(/\n|。/)[0].slice(0, 100)
+                  }))
+                }
+              : {}),
             alreadyInList: residentHits.map(({ entry }) => entry.tool.name),
             missing,
+            ...withSuggestions,
             nextOffset,
             hint: paged.selected.length
               ? outcome.hint +
-                (moreInGroups.length ? 'moreInGroups 里的工具要用时用 names 取定义。' : '')
+                (related.length ? 'related 是排在后面的候选，要用时用 names 取定义。' : '') +
+                missHint
               : residentHits.length
                 ? '命中的工具已经在你的清单里，直接调用即可。要别的能力就换关键词或浏览目录。'
-                : '未命中。换关键词、用精确 names，或空参数浏览目录后按 namespace 查找。'
+                : missHint ||
+                  '未命中。换关键词、用精确 names，或空参数浏览目录后按 namespace 查找。'
           })
         }
       }
@@ -711,16 +874,17 @@ export function createToolSearch(
             description: entry.tool.description.slice(0, 180)
           })),
           missing,
+          ...withSuggestions,
           addedToolNames: outcome.addedToolNames,
           loadedGroups: outcome.details.loadedGroups,
           nextOffset,
           hint: paged.selected.length
-            ? outcome.hint
+            ? outcome.hint + missHint
             : residentHits.length
               ? // 这句不能说成「未命中」：命中的工具此刻就在清单里，再搜一次
                 // 还是这个结果。09-11 那轮的连发搜索就是这么来的
                 '命中的工具已经在你的清单里，直接调用即可。要别的能力就换关键词或浏览目录。'
-              : '未命中。换关键词、用精确 names，或空参数浏览目录后按 namespace 查找。'
+              : missHint || '未命中。换关键词、用精确 names，或空参数浏览目录后按 namespace 查找。'
         })
       }
     }
