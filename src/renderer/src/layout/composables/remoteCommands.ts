@@ -35,6 +35,13 @@ export async function runRemoteCommand(
   deps: RemoteCommandDeps
 ): Promise<string | null> {
   const { chatStore, chatMsgStore, streamStore, approvals } = deps
+  if (command.type === 'new') {
+    if (chatStore.sessionById(command.chatId)) return 'exists'
+    deps.ensureTitle(command.chatId, command.text)
+    chatMsgStore.pushUser(command.chatId, command.text)
+    void appExecuteAgent(command.text, undefined, { chatSid: command.chatId })
+    return null
+  }
   if (!chatStore.sessionById(command.chatId)) return 'notFound'
   const agentSessionId = chatStore.getAgentSessionId(command.chatId)
 

@@ -56,6 +56,8 @@ export interface RemoteAccessState {
 
 /** 手机端要渲染层代办的操作。`chatId` 是对话 id（ChatSession.id），不是内核 session id */
 export type RemoteCommand =
+  /** 新开一条对话并发出第一句。`chatId` 由主进程生成 */
+  | { type: 'new'; chatId: string; text: string }
   | { type: 'send'; chatId: string; text: string }
   | { type: 'stop'; chatId: string }
   | {

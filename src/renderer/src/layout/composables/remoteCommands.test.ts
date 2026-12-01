@@ -53,6 +53,15 @@ describe('runRemoteCommand', () => {
     expect(mocks.appExecuteAgent).toHaveBeenCalledWith('hi', undefined, { chatSid: 'chat1' })
   })
 
+  it('新对话：起标题、推气泡、按新 id 起一轮', async () => {
+    const d = deps()
+    expect(await runRemoteCommand({ type: 'new', chatId: 'remote-1', text: 'hi' }, d)).toBeNull()
+    expect(d.ensureTitle).toHaveBeenCalledWith('remote-1', 'hi')
+    expect(d.chatMsgStore.pushUser).toHaveBeenCalledWith('remote-1', 'hi')
+    expect(mocks.appExecuteAgent).toHaveBeenCalledWith('hi', undefined, { chatSid: 'remote-1' })
+    expect(await runRemoteCommand({ type: 'new', chatId: 'chat1', text: 'hi' }, d)).toBe('exists')
+  })
+
   it('正在跑时不发，也不推气泡', async () => {
     const d = deps({ busy: true })
     expect(await runRemoteCommand({ type: 'send', chatId: 'chat1', text: 'hi' }, d)).toBe('busy')

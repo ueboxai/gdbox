@@ -117,6 +117,16 @@ describe('RemoteServer', () => {
     sendCommand.mockResolvedValueOnce({ ok: false, error: 'busy' } as never)
     expect((await post('/rc/chats/chat1/send', operator, { text: 'again' })).status).toBe(409)
     expect((await post('/rc/chats/chat1/approval', operator, { verdict: 'yes' })).status).toBe(400)
+
+    const created = await post('/rc/chats', operator, { text: '新的一条' })
+    const body = (await created.json()) as { chatId: string }
+    expect(body.chatId).toMatch(/^remote-/)
+    expect(sendCommand).toHaveBeenLastCalledWith({
+      type: 'new',
+      chatId: body.chatId,
+      text: '新的一条'
+    })
+    expect((await post('/rc/chats', reader, { text: 'x' })).status).toBe(403)
   })
 
   it('配对码连错十次锁住', async () => {
@@ -159,8 +169,16 @@ describe('RemoteServer', () => {
     const chat = (await (await get('/rc/chats/chat1', token)).json()) as { pending: unknown[] }
     expect(chat.pending).toHaveLength(1)
 
+    emit({ type: 'started', sessionId: 'agent-1' })
+    await vi.waitFor(async () => {
+      const list = (await (await get('/rc/chats', token)).json()) as {
+        chats: { running: boolean }[]
+      }
+      expect(list.chats[0].running).toBe(true)
+    })
+
     emit({ type: 'approval-settled', sessionId: 'agent-1', toolCallId: 't1' })
-    await vi.waitFor(() => expect(received).toHaveLength(3))
+    await vi.waitFor(() => expect(received).toHaveLength(4))
     const after = (await (await get('/rc/chats/chat1', token)).json()) as { pending: unknown[] }
     expect(after.pending).toHaveLength(0)
     ws.close()

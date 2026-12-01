@@ -9,6 +9,7 @@
  * 手机发的消息和桌面上敲的走同一条路，界面上也看得到。
  */
 
+import { randomBytes } from 'node:crypto'
 import type { Server } from 'node:http'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
@@ -61,6 +62,8 @@ export class RemoteServer {
   /** 还在等人的审批和反问，晚连上的手机也要看得到 */
   private readonly pending = new Map<string, RemoteEvent>()
   private readonly chatIds = new Map<string, string>()
+  /** 正在跑的内核 session。列表上给每条对话标「运行中」 */
+  private readonly running = new Set<string>()
 
   constructor(private readonly deps: RemoteServerDeps) {}
 
@@ -159,7 +162,13 @@ export class RemoteServer {
     })
 
     app.get('/rc/chats', authed, async (_req, res) => {
-      res.json({ chats: await listRemoteChats(this.deps.userData) })
+      const chats = await listRemoteChats(this.deps.userData)
+      res.json({
+        chats: chats.map((chat) => ({
+          ...chat,
+          running: Boolean(chat.agentSessionId && this.running.has(chat.agentSessionId))
+        }))
+      })
     })
 
     app.get('/rc/chats/:id', authed, async (req, res) => {
@@ -176,6 +185,15 @@ export class RemoteServer {
       const result = await this.deps.sendCommand(command)
       res.status(result.ok ? 200 : 409).json(result)
     }
+
+    app.post('/rc/chats', authed, operate, async (req, res) => {
+      const text = String(req.body?.text ?? '').trim()
+      if (!text) return res.status(400).json({ error: 'empty' })
+      if (text.length > MAX_TEXT_LENGTH) return res.status(413).json({ error: 'tooLong' })
+      const chatId = `remote-${Date.now()}-${randomBytes(3).toString('hex')}`
+      const result = await this.deps.sendCommand({ type: 'new', chatId, text })
+      return res.status(result.ok ? 200 : 409).json(result.ok ? { ok: true, chatId } : result)
+    })
 
     app.post('/rc/chats/:id/send', authed, operate, async (req, res) => {
       const text = String(req.body?.text ?? '').trim()
@@ -262,6 +280,10 @@ export class RemoteServer {
   }
 
   private async onSignal(signal: AgentRunSignal): Promise<void> {
+    if (signal.type === 'started') this.running.add(signal.sessionId)
+    else if (signal.type === 'released' || signal.type === 'error' || signal.type === 'stopped') {
+      this.running.delete(signal.sessionId)
+    }
     const chatId = await this.chatIdOf(signal.sessionId)
     if (!chatId) return
     const event: RemoteEvent = { ...signal, chatId }
