@@ -188,7 +188,11 @@ function normalizeModel(
     badge: str(source.badge) || undefined,
     description: str(source.description) || undefined,
     allowedRoles: normalizeAllowedRoles(source.allowedRoles),
-    freeOnFailure: source.freeOnFailure === true ? true : undefined
+    freeOnFailure: source.freeOnFailure === true ? true : undefined,
+    teamPreference:
+      kind === 'chat' && (source.teamPreference === 'prefer' || source.teamPreference === 'avoid')
+        ? source.teamPreference
+        : undefined
   }
 }
 

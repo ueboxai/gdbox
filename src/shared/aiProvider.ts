@@ -539,7 +539,15 @@ export interface ModelConfig {
   allowedRoles?: ModelRole[]
   /** 上游出错、流中断不扣费（清单 `models[].free_on_failure`）。主进程据此失败后自动重试一次 */
   freeOnFailure?: boolean
+  /**
+   * 团队制作人给队员挑模型时用户的偏好（#15）。不写 = 普通。
+   * `prefer` 排在候选名单最前并标明是用户优先；`avoid` 不进名单，制作人和子任务都选不到。
+   * 只影响给队员、子任务挑模型，不影响角色绑定和输入框里手选的模型。
+   */
+  teamPreference?: TeamModelPreference
 }
+
+export type TeamModelPreference = 'prefer' | 'avoid'
 
 /** 这个模型能不能绑到这个角色。没写 `allowedRoles` 的不限 */
 export function modelAllowsRole(

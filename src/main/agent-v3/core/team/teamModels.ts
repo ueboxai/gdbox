@@ -84,6 +84,7 @@ export function describeCandidates(models: TeamModels): string {
   return models.candidates
     .map((c) => {
       const facts = [
+        ...(c.preferred ? ['用户指定优先用'] : []),
         c.providerName,
         c.vision ? '能看图' : '看不了图',
         ...(c.contextWindow ? [`上下文 ${formatContext(c.contextWindow)}`] : []),

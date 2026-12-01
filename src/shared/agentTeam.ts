@@ -155,6 +155,8 @@ export interface TeamModelCandidate extends TeamModel {
   contextWindow?: number
   /** 官方标价，美元 / 百万 token。只有直连官方端点、模型目录里查得到时才有 */
   price?: { input: number; output: number }
+  /** 用户在模型设置里标了「优先给队员用」 */
+  preferred?: true
 }
 
 /**
@@ -234,6 +236,8 @@ export function teamModelLabel(
  * 和输入框模型下拉框同一个来源、同一个顺序（设置页里的顺序），用户在两处看到的是同一份名单。
  * 不能调工具的去掉，是因为队员干的每件活都靠工具；能力位没填的照留 —— 用户手填的模型
  * 多半没填这一位，按「不知道」处理，不按「不能」处理。
+ *
+ * 用户标了「不给队员用」的去掉，标了「优先」的挪到最前（各自保持设置页里的顺序）。
  */
 export function teamModelCandidates(
   providers: readonly {
@@ -242,7 +246,13 @@ export function teamModelCandidates(
     kind: ProviderKind
     models: readonly Pick<
       ModelConfig,
-      'id' | 'displayName' | 'supportsTools' | 'supportsVision' | 'contextWindow' | 'allowedRoles'
+      | 'id'
+      | 'displayName'
+      | 'supportsTools'
+      | 'supportsVision'
+      | 'contextWindow'
+      | 'allowedRoles'
+      | 'teamPreference'
     >[]
   }[]
 ): TeamModelCandidate[] {
@@ -252,6 +262,7 @@ export function teamModelCandidates(
     const providerName = provider.displayName?.trim() || provider.id
     for (const model of provider.models) {
       if (model.supportsTools === false || !modelAllowsRole(model, 'agent')) continue
+      if (model.teamPreference === 'avoid') continue
       if (list.some((c) => c.providerId === provider.id && c.modelId === model.id)) continue
       // 模型 id 常带斜杠（`anthropic/claude-…`），拼出来可能和别的来源撞上；撞了加序号，不丢模型
       const base = `${provider.id}/${model.id}`
@@ -263,11 +274,12 @@ export function teamModelCandidates(
         name: model.displayName?.trim() || model.id,
         providerName,
         vision: model.supportsVision === true,
-        ...(model.contextWindow ? { contextWindow: model.contextWindow } : {})
+        ...(model.contextWindow ? { contextWindow: model.contextWindow } : {}),
+        ...(model.teamPreference === 'prefer' ? { preferred: true as const } : {})
       })
     }
   }
-  return list
+  return [...list.filter((c) => c.preferred), ...list.filter((c) => !c.preferred)]
 }
 
 export const TASK_STATUSES = ['todo', 'doing', 'done', 'blocked'] as const

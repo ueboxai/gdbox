@@ -80,6 +80,14 @@ const CAPABILITIES = [
 
 const showAdvanced = ref(false)
 
+/** 给队员挑模型时的偏好，存成 `teamPreference`（普通 = 不写） */
+const teamPreference = computed<'normal' | 'prefer' | 'avoid'>({
+  get: () => model.value?.teamPreference ?? 'normal',
+  set: (value) => {
+    if (model.value) model.value.teamPreference = value === 'normal' ? undefined : value
+  }
+})
+
 /**
  * 思考请求格式：自动 / 自适应 / 思考预算，存成 `thinkingFormat`（自动 = 不写）。
  *
@@ -137,6 +145,15 @@ const thinkingFormat = computed<'auto' | 'adaptive' | 'budget'>({
         </AppCheckbox>
       </div>
     </div>
+
+    <label v-if="providerKind === 'chat' && model.supportsTools !== false" class="field">
+      <span class="field-label">{{ $t('aiProvider.model.teamPreference') }}</span>
+      <select v-model="teamPreference" class="field-input">
+        <option value="prefer">{{ $t('aiProvider.model.teamPreferences.prefer') }}</option>
+        <option value="normal">{{ $t('aiProvider.model.teamPreferences.normal') }}</option>
+        <option value="avoid">{{ $t('aiProvider.model.teamPreferences.avoid') }}</option>
+      </select>
+    </label>
 
     <label v-if="providerKind === 'tts'" class="field">
       <span class="field-label">{{ $t('aiProvider.model.ttsVoice') }}</span>
