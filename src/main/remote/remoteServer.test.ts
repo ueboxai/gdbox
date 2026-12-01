@@ -2,7 +2,7 @@
  * @vitest-environment node
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -51,6 +51,7 @@ beforeEach(async () => {
   sendCommand = vi.fn(async () => ({ ok: true }))
   server = new RemoteServer({
     auth,
+    product: { id: 'gdbox', name: 'GDBox', version: '0.1.0' },
     userData: dir,
     sendCommand,
     observe: (listener) => {
@@ -67,15 +68,25 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-async function pair(scope: 'read' | 'operate'): Promise<string> {
+interface Paired {
+  token: string
+  scope: string
+  protocol: number
+  host: string
+  product: { id: string; name: string }
+}
+
+async function pairRaw(scope: 'read' | 'operate'): Promise<Paired> {
   const { code } = auth.createPairing(scope)
   const res = await fetch(`${base}/rc/pair`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ code, name: 'Phone' })
   })
-  return ((await res.json()) as { token: string }).token
+  return (await res.json()) as Paired
 }
+
+const pair = async (scope: 'read' | 'operate'): Promise<string> => (await pairRaw(scope)).token
 
 const get = (path: string, token?: string): Promise<Response> =>
   fetch(`${base}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
@@ -103,6 +114,26 @@ describe('RemoteServer', () => {
       { id: 'a1', role: 'assistant', text: '在', tools: ['read_file'], status: 'done' }
     ])
     expect((await get('/rc/chats/nope', token)).status).toBe(404)
+  })
+
+  it('不带令牌也能看产品、协议版本和电脑名；配对结果里也带一份', async () => {
+    const info = (await (await get('/rc/info')).json()) as Omit<Paired, 'token' | 'scope'> & {
+      features: string[]
+    }
+    expect(info).toMatchObject({
+      protocol: 1,
+      product: { id: 'gdbox', name: 'GDBox' },
+      host: hostname()
+    })
+    expect(info.features).toContain('approvals')
+
+    const paired = await pairRaw('read')
+    expect(paired).toMatchObject({
+      scope: 'read',
+      protocol: 1,
+      product: { id: 'gdbox' },
+      host: hostname()
+    })
   })
 
   it('只读设备不能发消息；可操作设备的消息转给渲染层', async () => {

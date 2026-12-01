@@ -170,6 +170,7 @@ async function syncServer(): Promise<void> {
   const { RemoteServer } = await import('./remoteServer')
   const instance = new RemoteServer({
     auth,
+    product: { id: 'gdbox', name: 'GDBox', version: app.getVersion() },
     userData: app.getPath('userData'),
     sendCommand,
     observe: observeAgentRuns

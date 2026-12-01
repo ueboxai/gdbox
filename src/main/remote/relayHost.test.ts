@@ -1,24 +1,75 @@
 /**
  * @vitest-environment node
  *
- * 中转全链路：真的中转 + 桌面端连接器 + 本机远程控制服务 + 一个按页面协议说话的假手机。
+ * 中转全链路：按 Rebox 中转协议说话的最小中转 + 桌面端连接器 + 本机远程控制服务 + 假手机。
+ * 正式的中转在 box-remote-app 仓库（relay/），这里只留协议要求的那几条帧，不依赖它。
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import type { Server } from 'node:http'
+import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import WebSocket from 'ws'
+import WebSocket, { WebSocketServer } from 'ws'
 
-import { createRelayServer } from '../../../packages/relay/src/relay'
 import { RemoteAuth } from './remoteAuth'
 import { generateRelayKey, openFrame, sealFrame } from './relayCrypto'
 import { RelayHost, type RelayStatus } from './relayHost'
 import { RemoteServer } from './remoteServer'
 
 const HOST_ID = 'host_abcdefghijklmnopqrstuvwxyz'
+
+/**
+ * 最小中转：主机 `hello` 后回 `ready`（key 不认就 4003 关掉）；手机连 `/relay/c/<id>` 就给主机发 `open`，
+ * 之后两边的 `data` 原样转；`GET /relay/h/<id>/` 向主机要页面。
+ */
+function fakeRelay(authorized: string): Server {
+  let hostSocket: WebSocket | null = null
+  const clients = new Map<string, WebSocket>()
+  const pages = new Map<string, (html: string) => void>()
+  let counter = 0
+  const wss = new WebSocketServer({ noServer: true })
+  const server = createServer((req, res) => {
+    if (!hostSocket || !req.url?.startsWith(`/relay/h/${HOST_ID}/`))
+      return void res.writeHead(404).end()
+    const id = String(++counter)
+    pages.set(id, (html) => res.writeHead(200).end(html))
+    hostSocket.send(JSON.stringify({ t: 'page', id }))
+  })
+  server.on('upgrade', (req, socket, head) => {
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      if (req.url === '/relay/host') {
+        ws.once('message', (raw) => {
+          const hello = JSON.parse(String(raw)) as { key: string }
+          if (hello.key !== authorized) return ws.close(4003, 'unauthorized')
+          hostSocket = ws
+          ws.send(JSON.stringify({ t: 'ready' }))
+          ws.on('message', (data) => {
+            const m = JSON.parse(String(data)) as {
+              t: string
+              ch?: string
+              d?: string
+              id?: string
+              html?: string
+            }
+            if (m.t === 'page') pages.get(String(m.id))?.(String(m.html))
+            else if (m.t === 'data') clients.get(String(m.ch))?.send(String(m.d))
+          })
+        })
+      } else {
+        const ch = `ch${++counter}`
+        clients.set(ch, ws)
+        hostSocket?.send(JSON.stringify({ t: 'open', ch }))
+        ws.on('message', (data) =>
+          hostSocket?.send(JSON.stringify({ t: 'data', ch, d: String(data) }))
+        )
+      }
+    })
+  })
+  server.on('close', () => wss.close())
+  return server
+}
 let dir: string
 let relayServer: Server
 let local: RemoteServer
@@ -36,13 +87,14 @@ beforeEach(async () => {
     JSON.stringify({ sessions: [{ id: 'chat1', title: '经中转', updatedAt: 1 }] })
   )
 
-  relayServer = createRelayServer({ authorize: async (k) => (k === 'plan-key' ? 'acct' : null) })
+  relayServer = fakeRelay('plan-key')
   await new Promise<void>((resolve) => relayServer.listen(0, '127.0.0.1', () => resolve()))
   relayOrigin = `127.0.0.1:${(relayServer.address() as AddressInfo).port}`
 
   auth = new RemoteAuth(join(dir, 'devices.json'))
   local = new RemoteServer({
     auth,
+    product: { id: 'gdbox', name: 'GDBox' },
     userData: dir,
     sendCommand: async () => ({ ok: true }),
     observe: () => () => undefined

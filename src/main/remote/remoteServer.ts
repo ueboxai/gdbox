@@ -10,6 +10,7 @@
  */
 
 import { randomBytes } from 'node:crypto'
+import { hostname } from 'node:os'
 import type { Server } from 'node:http'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
@@ -27,8 +28,27 @@ import { REMOTE_PAGE_HTML } from './remotePage'
 
 export type { RemoteCommand, RemoteCommandResult }
 
+/**
+ * Rebox 协议版本。手机端（Rebox App）按它判断能不能连：
+ * 只加字段不升版本，改了已有字段或接口的含义才升。协议见 box-remote-app 仓库的 docs/PROTOCOL.md
+ */
+export const REBOX_PROTOCOL = 1
+
+/** 告诉手机这台电脑上跑的是哪个产品 */
+export interface RemoteProduct {
+  /** 稳定的小写标识，如 `gdbox` */
+  id: string
+  /** 给人看的名字，如 `GDBox` */
+  name: string
+  version?: string
+}
+
+/** 本机支持的可选能力；手机按它决定显示哪些操作 */
+const FEATURES = ['newChat', 'stop', 'approvals', 'questions']
+
 export interface RemoteServerDeps {
   auth: RemoteAuth
+  product: RemoteProduct
   userData: string
   sendCommand(command: RemoteCommand): Promise<RemoteCommandResult>
   observe(listener: (signal: AgentRunSignal) => void): () => void
@@ -122,6 +142,11 @@ export class RemoteServer {
       res.type('html').send(REMOTE_PAGE_HTML)
     })
 
+    // 不要令牌：手机配对前先看一眼这是什么、协议版本对不对得上
+    app.get('/rc/info', (_req, res) => {
+      res.json(this.info())
+    })
+
     app.post('/rc/pair', async (req, res) => {
       const ip = clientIp(req)
       if (this.throttle.isLocked(ip)) return res.status(429).json({ error: 'locked' })
@@ -131,7 +156,7 @@ export class RemoteServer {
         return res.status(401).json({ error: 'invalidCode' })
       }
       this.throttle.reset(ip)
-      return res.json({ token: paired.token, scope: paired.device.scope })
+      return res.json({ token: paired.token, scope: paired.device.scope, ...this.info() })
     })
 
     const authed = async (req: AuthedRequest, res: Response, next: NextFunction): Promise<void> => {
@@ -235,6 +260,15 @@ export class RemoteServer {
 
     app.use((_req, res) => res.status(404).json({ error: 'notFound' }))
     return app
+  }
+
+  private info(): { protocol: number; product: RemoteProduct; host: string; features: string[] } {
+    return {
+      protocol: REBOX_PROTOCOL,
+      product: this.deps.product,
+      host: hostname(),
+      features: FEATURES
+    }
   }
 
   private handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
