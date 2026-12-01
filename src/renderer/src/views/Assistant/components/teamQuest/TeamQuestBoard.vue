@@ -83,7 +83,7 @@
             <span class="bubble-text">{{ producerSay }}</span>
           </span>
           <span class="card-name-row">
-            <span class="card-swatch" :style="{ background: crewColor(-1, 'v2') }" />
+            <span class="card-swatch" :style="{ background: crewColor(-1) }" />
             <span class="card-name">{{ t('assistant.teamBoard.producer') }}</span>
           </span>
           <span v-if="producer.model" class="card-model" :title="producer.model">
@@ -647,10 +647,10 @@ const objective = computed(() => props.team.objective)
 const memberColor = (name: string): string => {
   const c = props.model.crew.find((x) => x.id === name.trim().toLowerCase())
   return name.trim().toLowerCase() === PRODUCER
-    ? crewColor(-1, 'v2')
-    : crewColor(c?.crew ?? 0, 'v2')
+    ? crewColor(-1)
+    : crewColor(c?.crew ?? 0)
 }
-const colorOf = (c: CrewView): string => crewColor(c.crew, 'v2')
+const colorOf = (c: CrewView): string => crewColor(c.crew)
 
 // ── 委托 ────────────────────────────────────────────────────────────────
 

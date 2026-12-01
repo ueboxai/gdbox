@@ -2,7 +2,7 @@
  * 团队办公室的模拟：谁在哪、往哪走、摆什么姿势、头顶冒什么。
  *
  * 思路学自 pixel-agents（一个 agent 一个小人，动作跟着它真实在干的事走），
- * 画风和场景是自己的：侧视剖面的一间小办公室，墨线单色 + 每人一种衬衫颜色。
+ * 画风和场景是自己的：侧视剖面的一间小办公室，每人一种衬衫颜色。
  *
  * 这里只有数据和规则，不碰 DOM 和画布，测试里能一帧一帧推。
  *
@@ -171,8 +171,8 @@ export interface Layout {
 }
 
 /**
- * 一套画风的几何：场景多高、人多大、家具摆在哪、人站在哪干闲事。
- * 模拟只认这些数，不认画法 —— 简约版和豪华版共用同一套模拟，各给一份几何。
+ * 场景的几何：场景多高、人多大、家具摆在哪、人站在哪干闲事。
+ * 模拟只认这些数，不认画法。实际用的那份在 v2/artV2.ts。
  */
 export interface OfficeProfile {
   sceneH: number
@@ -226,49 +226,10 @@ export interface OfficeProfile {
   hit: { plant: [number, number, number, number]; machine: [number, number, number, number] }
 }
 
-/** 简约版（墨线单色）的几何 */
-export const V1_PROFILE: OfficeProfile = {
-  sceneH: 72,
-  floorY: 64,
-  wallY: 52,
-  spriteW: 9,
-  spriteH: 19,
-  sitDrop: 4,
-  machineX: 6,
-  coolerX: 22,
-  plantX: 34,
-  deskStart: 44,
-  boardW: 30,
-  producerInset: 13,
-  boardGap: 6,
-  slotMin: 28,
-  slotMax: 48,
-  deskOffset: 9,
-  seatOffset: 1,
-  deskWMin: 14,
-  deskWMax: 26,
-  deskPad: 11,
-  monitorW: 11,
-  sofaNeed: 34,
-  windowW: 18,
-  windowStart: 44,
-  windowEvery: 64,
-  walkSpeed: 20,
-  hurrySpeed: 34,
-  spots: { machine: 10, cooler: 9, plant: 9, sofa: 8, peek: -10 },
-  steam: { machine: [4, -25], mug: [-5, -10] },
-  hit: { plant: [-1, 8, -20, 0], machine: [-1, 10, -24, -10] }
-}
-
-export const SPRITE_W = V1_PROFILE.spriteW
-export const SPRITE_H = V1_PROFILE.spriteH
-/** 坐下比站着矮几格 */
-export const SIT_DROP = V1_PROFILE.sitDrop
-export const SCENE_H = V1_PROFILE.sceneH
 const ACCEL = 90
 
 /** 至少要多宽才摆得下：厨房、白板、每人一格 */
-export function minSceneWidth(desks: number, profile: OfficeProfile = V1_PROFILE): number {
+export function minSceneWidth(desks: number, profile: OfficeProfile): number {
   const P = profile
   return P.deskStart + P.boardW + P.producerInset + P.boardGap + 4 + Math.max(1, desks) * P.slotMin
 }
@@ -276,7 +237,7 @@ export function minSceneWidth(desks: number, profile: OfficeProfile = V1_PROFILE
 export function computeLayout(
   width: number,
   deskIds: string[],
-  profile: OfficeProfile = V1_PROFILE
+  profile: OfficeProfile
 ): Layout {
   const P = profile
   const producerX = width - P.producerInset
@@ -342,8 +303,8 @@ export interface MemberInput {
 
 export interface SimOptions {
   random?: () => number
-  /** 画风的几何，默认简约版 */
-  profile?: OfficeProfile
+  /** 场景的几何 */
+  profile: OfficeProfile
   /** 减少动效：不走路（瞬移）、不放粒子 */
   reduced?: boolean
 }
@@ -380,10 +341,10 @@ export class OfficeSim {
   readonly profile: OfficeProfile
   private taken = new Map<string, string>()
 
-  constructor(width: number, options: SimOptions = {}) {
+  constructor(width: number, options: SimOptions) {
     this.random = options.random ?? Math.random
     this.reduced = !!options.reduced
-    this.profile = options.profile ?? V1_PROFILE
+    this.profile = options.profile
     this.layout = computeLayout(width, [], this.profile)
   }
 

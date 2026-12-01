@@ -2,7 +2,7 @@
   <!--
     任务板上辞退一个队员：一个不起眼的文字按钮，点开要写理由才能确认。
     对话框里摆出盒子从账上数出的事实，和存进档案的是同一份（countDismissalFacts）。
-    两种画风的任务板共用；像素画风只换按钮外观（`pixel`）。
+    放在深木色的委托板上时带 `pixel`，只换按钮外观。
   -->
   <span class="member-dismiss-wrap">
     <button

@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 
 import TeamBoardPanel from './TeamBoardPanel.vue'
-import { setOfficeStyle } from './teamOffice/officeStyle'
 import type { TeamModelCandidate, TeamStateView, TeamUsage } from '@core/shared/agentTeam'
 
 const now = Date.now()
@@ -88,11 +87,8 @@ function docked(props: Record<string, unknown> = {}): VueWrapper {
 const labelOf = (wrapper: VueWrapper, selector: string): string[] =>
   wrapper.findAll(`${selector} [aria-label]`).map((el) => el.attributes('aria-label')!)
 
-afterEach(() => setOfficeStyle('v2'))
-
 describe('团队最新要求', () => {
-  it.each(['v1', 'v2'] as const)('任务板 %s 显示最新要求，悬停保留全文', (style) => {
-    setOfficeStyle(style)
+  it('任务板显示最新要求，悬停保留全文', () => {
     const latestRequest = `${'上下文'.repeat(60)}主角换成猫`
     const wrapper = docked({ team: { ...team, latestRequest } })
     const line = wrapper.find(`[title="${latestRequest}"]`)
@@ -332,34 +328,6 @@ describe('像素画风：委托板', () => {
     }
     const wrapper = docked({ team: waiting })
     expect(wrapper.find('.crew-card.is-producer .bubble').text()).toBe('等配置统计员交活')
-  })
-})
-
-describe('简约画风：泳道', () => {
-  it('一人一条：此刻在干嘛、时间轴上一件活一段；点一条就地展开交回的成果', async () => {
-    setOfficeStyle('v1')
-    const wrapper = docked({ running: true })
-    expect(wrapper.find('.quest').exists()).toBe(false)
-    expect(wrapper.find('.lane.is-producer').text()).toContain('制作人')
-    const lanes = wrapper.findAll('.lane:not(.is-producer)')
-    expect(lanes).toHaveLength(2)
-    expect(lanes[1]!.findAll('.track-mark')).toHaveLength(1)
-    expect(lanes[0]!.findAll('.track-bar.is-writing')).toHaveLength(1)
-    expect(wrapper.findAll('.track-crash').length).toBeGreaterThan(0)
-
-    await lanes[1]!.find('.lane-row').trigger('click')
-    const body = wrapper.find('.lane-body')
-    expect(body.find('.report-title').text()).toBe('配置统计报告')
-    expect(body.find('.md-stub').exists()).toBe(false)
-    await body.find('.report-head').trigger('click')
-    expect(wrapper.find('.lane-body .md-stub').text().startsWith('- 引擎 5.7')).toBe(true)
-  })
-
-  it('点时间轴上的菱形：展开这个人和那份成果', async () => {
-    setOfficeStyle('v1')
-    const wrapper = docked({ running: true })
-    await wrapper.find('.track-mark').trigger('click')
-    expect(wrapper.find('.lane.is-open .md-stub').exists()).toBe(true)
   })
 })
 

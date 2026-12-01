@@ -23,7 +23,7 @@ describe('素材里的洞', () => {
   })
 })
 
-describe('豪华版的几何', () => {
+describe('办公室的几何', () => {
   it('最窄时工位不重叠、不压到白板，制作人站得下', () => {
     for (const count of [1, 3, 5, 8]) {
       const ids = Array.from({ length: count }, (_, i) => `m${i}`)
@@ -40,7 +40,7 @@ describe('豪华版的几何', () => {
     }
   })
 
-  it('同一套模拟换上豪华版几何也照常跑：开工的人坐回自己的工位', () => {
+  it('开工的人坐回自己的工位', () => {
     const sim = new OfficeSim(320, { random: seededRandom(1), profile: V2_PROFILE })
     sim.sync(
       [{ id: 'a', name: 'a', style: 0, crew: 0, mode: { kind: 'idle' } }],

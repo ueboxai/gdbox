@@ -14,8 +14,8 @@ import type { TaskStatus, TeamActivity, TeamStateView } from '@core/shared/agent
 import { parseTeamMail } from '../teamBoardText'
 import { toolKind } from './officeActivity'
 import { modelLook } from './modelLook'
-import { CREW_COUNT } from './officePalette'
 import { PRODUCER_ID, type MemberInput, type Mode } from './officeSim'
+import { CREW_COUNT } from './officeStyle'
 
 /** 某人最近一次调用的工具。空字符串 = 在组织语言（没调工具） */
 export interface RecentTool {

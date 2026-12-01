@@ -3,7 +3,7 @@
     辞退档案：默认只露一行「已辞退 N 人」，点开逐条看谁辞的、依据、理由、证据、
     盒子数出的事实、任务交接。读的是主进程的 `dismissals.json`，不截断。
   -->
-  <section v-if="records.length" class="dismissals" :class="{ 'is-pixel': pixel }">
+  <section v-if="records.length" class="dismissals">
     <button type="button" class="fold" :aria-expanded="open" @click="open = !open">
       <PhCaretRight class="caret" :class="{ 'is-open': open }" />
       {{ t('assistant.teamBoard.dismiss.records', { n: records.length }) }}
@@ -69,8 +69,6 @@ import { useTeamLabels } from './teamBoardLabels'
 
 const props = defineProps<{
   dismissals?: TeamDismissal[]
-  /** 像素画风：底是深木色，字换成委托板那套颜色 */
-  pixel?: boolean
 }>()
 const { t } = useI18n()
 const { ago, exact } = useTeamLabels()
@@ -94,13 +92,13 @@ const records = computed(() => [...(props.dismissals ?? [])].reverse())
   padding: 0;
   border: none;
   background: transparent;
-  color: var(--color-text-secondary);
+  color: var(--q-dim);
   font-family: inherit;
   font-size: var(--font-size-sm);
   cursor: pointer;
 
   &:hover {
-    color: var(--color-text-primary);
+    color: var(--q-paper);
   }
 
   &:focus-visible {
@@ -146,38 +144,23 @@ const records = computed(() => [...(props.dismissals ?? [])].reverse())
 }
 
 .record-name {
-  color: var(--color-text-primary);
+  color: var(--q-paper);
   font-weight: 600;
 }
 
 .record-meta,
 .record-line,
 .record-evidence {
-  color: var(--color-text-secondary);
+  color: var(--q-dim);
 }
 
 .record-reason {
-  color: var(--color-text-primary);
+  color: var(--q-paper);
   white-space: pre-wrap;
 }
 
 .record-evidence {
   margin: 0;
   padding-left: var(--space-4);
-}
-
-.is-pixel {
-  .fold,
-  .record-meta,
-  .record-line,
-  .record-evidence {
-    color: var(--q-dim);
-  }
-
-  .fold:hover,
-  .record-name,
-  .record-reason {
-    color: var(--q-paper);
-  }
 }
 </style>

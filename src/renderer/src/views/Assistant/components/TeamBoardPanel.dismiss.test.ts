@@ -5,7 +5,6 @@ import { mount, type VueWrapper } from '@vue/test-utils'
  * 任务板上的辞退：入口、对话框、档案列表。和 TeamBoardPanel.test.ts 同一份团队样例
  */
 import TeamBoardPanel from './TeamBoardPanel.vue'
-import { setOfficeStyle } from './teamOffice/officeStyle'
 import type { TeamStateView } from '@core/shared/agentTeam'
 
 const now = Date.now()
@@ -108,7 +107,6 @@ describe('辞退队员', () => {
   })
 
   it('手上有活的灰掉；空着的点开写了理由才能确认，确认后报给外面', async () => {
-    setOfficeStyle('v2')
     const wrapper = mountWith()
     await openCard(wrapper, '资产统计员')
     expect(wrapper.find('.member-dismiss').attributes('disabled')).toBeDefined()
@@ -132,14 +130,12 @@ describe('辞退队员', () => {
   })
 
   it('外部团队不给辞退入口', async () => {
-    setOfficeStyle('v2')
     const wrapper = mountWith({ team: { ...team, external: true } })
     await openCard(wrapper, '配置统计员')
     expect(wrapper.find('.member-dismiss').exists()).toBe(false)
   })
 
   it('辞退档案默认收着，点开看谁辞的、理由、事实和交接', async () => {
-    setOfficeStyle('v1')
     const wrapper = mountWith({
       team: {
         ...team,

@@ -1,15 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  computeLayout,
-  minSceneWidth,
   OfficeSim,
   PRODUCER_ID,
   seededRandom,
-  SPRITE_W,
   type MemberInput,
   type Mode
 } from './officeSim'
+import { V2_PROFILE } from './v2/artV2'
 
 const member = (id: string, mode: Mode, crew = 0): MemberInput => ({
   id,
@@ -26,26 +24,9 @@ function run(sim: OfficeSim, seconds: number, each?: () => void): void {
   }
 }
 
-describe('布局', () => {
-  it('最窄时工位也不重叠、不出画面，制作人站在白板右边', () => {
-    for (const count of [1, 3, 6, 8]) {
-      const ids = Array.from({ length: count }, (_, i) => `m${i}`)
-      const layout = computeLayout(minSceneWidth(count), ids)
-      const desks = [...layout.desks.values()]
-      desks.forEach((desk, i) => {
-        expect(desk.deskX + desk.deskW).toBeLessThanOrEqual(desk.x + desk.width)
-        if (i > 0)
-          expect(desk.seatX).toBeGreaterThanOrEqual(desks[i - 1]!.deskX + desks[i - 1]!.deskW)
-      })
-      expect(desks.at(-1)!.x + desks.at(-1)!.width).toBeLessThanOrEqual(layout.boardX)
-      expect(layout.producerX + SPRITE_W).toBeLessThanOrEqual(layout.width)
-    }
-  })
-})
-
 describe('谁在哪', () => {
   it('打开时干活的人已经坐在工位上，不从门口走进来', () => {
-    const sim = new OfficeSim(300, { random: seededRandom(1) })
+    const sim = new OfficeSim(300, { profile: V2_PROFILE, random: seededRandom(1) })
     sim.sync([member('a', { kind: 'work', tool: 'write' })], { kind: 'board' }, { fresh: true })
     const a = sim.actors.get('a')!
     expect(a.seated).toBe(true)
@@ -55,7 +36,7 @@ describe('谁在哪', () => {
   })
 
   it('闲着的人一开工：放下手上的事，走回工位坐下，姿势跟着工具变', () => {
-    const sim = new OfficeSim(300, { random: seededRandom(2) })
+    const sim = new OfficeSim(300, { profile: V2_PROFILE, random: seededRandom(2) })
     sim.sync([member('a', { kind: 'idle' })], { kind: 'idle' }, { fresh: true })
     run(sim, 3)
     sim.sync([member('a', { kind: 'work', tool: 'run' })], { kind: 'idle' })
@@ -70,7 +51,7 @@ describe('谁在哪', () => {
   })
 
   it('等回话的人头上一直冒省略号，回了就没了；停工的人趴着睡', () => {
-    const sim = new OfficeSim(300, { random: seededRandom(3) })
+    const sim = new OfficeSim(300, { profile: V2_PROFILE, random: seededRandom(3) })
     sim.sync(
       [member('a', { kind: 'wait' }), member('b', { kind: 'out' }, 1)],
       { kind: 'idle' },
@@ -87,7 +68,7 @@ describe('谁在哪', () => {
   })
 
   it('闲着的一群人到处走，但同一个地方一次只站一个人', () => {
-    const sim = new OfficeSim(360, { random: seededRandom(4) })
+    const sim = new OfficeSim(360, { profile: V2_PROFILE, random: seededRandom(4) })
     const members = Array.from({ length: 5 }, (_, i) => member(`m${i}`, { kind: 'idle' }, i))
     sim.sync(members, { kind: 'idle' }, { fresh: true })
     const visited = new Set<string>()
@@ -101,7 +82,7 @@ describe('谁在哪', () => {
   })
 
   it('新招来的人从门口走进来', () => {
-    const sim = new OfficeSim(300, { random: seededRandom(5) })
+    const sim = new OfficeSim(300, { profile: V2_PROFILE, random: seededRandom(5) })
     sim.sync([], { kind: 'idle' }, { fresh: true })
     sim.sync([member('new', { kind: 'work', tool: 'write' })], { kind: 'idle' })
     const a = sim.actors.get('new')!
@@ -113,7 +94,7 @@ describe('谁在哪', () => {
 
 describe('事件', () => {
   it('留言是一架纸飞机，落地时收信人头上冒个信封', () => {
-    const sim = new OfficeSim(300, { random: seededRandom(6) })
+    const sim = new OfficeSim(300, { profile: V2_PROFILE, random: seededRandom(6) })
     sim.sync(
       [
         member('a', { kind: 'work', tool: 'write' }),
@@ -131,7 +112,7 @@ describe('事件', () => {
   })
 
   it('验收通过撒彩带、大家一起跳；没过白板下雨', () => {
-    const sim = new OfficeSim(300, { random: seededRandom(7) })
+    const sim = new OfficeSim(300, { profile: V2_PROFILE, random: seededRandom(7) })
     sim.sync([member('a', { kind: 'idle' })], { kind: 'idle' }, { fresh: true })
     sim.verdict('pass')
     expect(sim.particles.some((p) => p.kind === 'confetti')).toBe(true)
@@ -141,7 +122,7 @@ describe('事件', () => {
   })
 
   it('减少动效：不走路直接到位，不放粒子', () => {
-    const sim = new OfficeSim(300, { random: seededRandom(8), reduced: true })
+    const sim = new OfficeSim(300, { profile: V2_PROFILE, random: seededRandom(8), reduced: true })
     sim.sync([member('a', { kind: 'idle' })], { kind: 'idle' }, { fresh: true })
     sim.sync([member('a', { kind: 'work', tool: 'write' })], { kind: 'idle' })
     run(sim, 1)
@@ -154,7 +135,7 @@ describe('事件', () => {
   })
 
   it('点人能点中，点空地点不中', () => {
-    const sim = new OfficeSim(300, { random: seededRandom(9) })
+    const sim = new OfficeSim(300, { profile: V2_PROFILE, random: seededRandom(9) })
     sim.sync([member('a', { kind: 'work', tool: 'write' })], { kind: 'board' }, { fresh: true })
     const head = sim.headOf(sim.actors.get('a')!)
     expect(sim.hit(head.x, head.y + 4)?.id).toBe('a')

@@ -1,7 +1,7 @@
 <template>
   <!--
     团队办公室：把队员画成像素小人，干活的坐在工位上敲键盘、闲着的去冲咖啡浇花。
-    动作全由任务板的实时数据推出来（officeInput.ts），模拟在 officeSim.ts，画在 officeDraw.ts。
+    动作全由任务板的实时数据推出来（officeInput.ts），模拟在 officeSim.ts，画在 v2/drawV2.ts。
 
     只在「团队任务」页签里出现。看不见的时候（切走页签、窗口最小化、滚出视野）不跑动画。
   -->
@@ -10,7 +10,6 @@
     class="team-office"
     :class="{ 'is-pointing': hoverId !== null || hoverProp !== null }"
   >
-    <span ref="probeRef" class="probe" aria-hidden="true" />
     <canvas
       ref="canvasRef"
       class="office-canvas"
@@ -21,14 +20,6 @@
       @pointerleave="onPointerLeave"
       @click="onClick"
     />
-    <button
-      type="button"
-      class="office-style"
-      :title="t('assistant.teamBoard.office.styleHint')"
-      @click="toggleStyle"
-    >
-      {{ t(`assistant.teamBoard.office.style.${style}`) }}
-    </button>
     <div v-if="card" class="office-card" :style="card.style" role="tooltip">
       <div class="card-head">
         <span class="card-swatch" :style="{ background: card.color }" />
@@ -54,7 +45,6 @@ import {
 } from '@core/shared/agentTeam'
 
 import { useTeamLabels } from '../teamBoardLabels'
-import { drawOffice } from './officeDraw'
 import {
   actorId,
   officeMembers,
@@ -64,9 +54,8 @@ import {
   teamEvents,
   type RecentTool
 } from './officeInput'
-import { readPalette, type OfficePalette } from './officePalette'
 import { minSceneWidth, OfficeSim, PRODUCER_ID, type Actor } from './officeSim'
-import { officeStyle, setOfficeStyle } from './officeStyle'
+import { crewColor } from './officeStyle'
 import { V2_PROFILE } from './v2/artV2'
 import { drawOfficeV2, OfficeCat } from './v2/drawV2'
 import { loadSprites, type SpriteSet } from './v2/spritesV2'
@@ -91,42 +80,24 @@ const { toolVerb } = useTeamLabels()
 const { resolvedMotion } = useMotionPreference()
 
 const hostRef = ref<HTMLElement | null>(null)
-const probeRef = ref<HTMLElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const cssWidth = ref(0)
-const scale = ref(3)
+const scale = ref(2)
 
-/**
- * 两种画风：v2 豪华像素（默认）、v1 简约墨线（见 officeStyle.ts）。
- * 两种用的是同一套模拟，只是几何和画法不同；切换时按新几何重摆一遍。
- */
-const style = officeStyle
-const profile = computed(() => (style.value === 'v2' ? V2_PROFILE : undefined))
-const cssHeight = computed(() => Math.round((profile.value ?? sim.profile).sceneH * scale.value))
+const cssHeight = computed(() => Math.round(V2_PROFILE.sceneH * scale.value))
 const hoverId = ref<string | null>(null)
 const hoverProp = ref<'plant' | 'machine' | null>(null)
 /** 每帧都变的东西不进响应式；卡片要跟着人走，单独一个计数器触发重算 */
 const frameTick = ref(0)
 
-function makeSim(): OfficeSim {
-  return new OfficeSim(240, {
-    reduced: resolvedMotion.value === 'reduced',
-    ...(profile.value ? { profile: profile.value } : {})
-  })
-}
-let sim = makeSim()
+const sim = new OfficeSim(240, {
+  reduced: resolvedMotion.value === 'reduced',
+  profile: V2_PROFILE
+})
 const cat = new OfficeCat()
 const sprites = ref<SpriteSet>({})
 let offscreen: HTMLCanvasElement | null = null
 
-function toggleStyle(): void {
-  setOfficeStyle(style.value === 'v2' ? 'v1' : 'v2')
-  sim = makeSim()
-  lastTeam = null
-  syncSim(true)
-  lastTeam = props.team
-  measure()
-}
 /** 制作人自己最近调的工具（它不走队员动态那条推送） */
 const producerTool = ref<RecentTool | null>(null)
 const tools = computed(() => {
@@ -134,7 +105,6 @@ const tools = computed(() => {
   if (producerTool.value) map.set(PRODUCER_ID, producerTool.value)
   return map
 })
-let palette: OfficePalette | null = null
 let lastTeam: TeamStateView | null = null
 
 // ── 数据 → 模拟 ─────────────────────────────────────────────────────────
@@ -171,10 +141,9 @@ function onToolCall(...args: unknown[]): void {
   producerTool.value = { tool: data.toolName, at: Date.now() }
 }
 
-// ── 尺寸、调色板 ────────────────────────────────────────────────────────
+// ── 尺寸 ────────────────────────────────────────────────────────────────
 
 let resizeObserver: ResizeObserver | null = null
-let themeObserver: MutationObserver | null = null
 
 function measure(): void {
   const host = hostRef.value
@@ -183,16 +152,9 @@ function measure(): void {
   if (available <= 0) return
   const members = props.team.members.length
   const minWidth = minSceneWidth(members, sim.profile)
-  let width: number
-  if (style.value === 'v2') {
-    // 豪华版细节多，放 2 倍；面板窄了就按比例缩（不再是整数倍，但不至于挤掉人）
-    scale.value = available >= minWidth * 2 ? 2 : Math.max(1, available / minWidth)
-    width = scale.value === 2 ? Math.max(minWidth, Math.floor(available / 2)) : minWidth
-  } else {
-    // 放得下就放大到 3 倍，窄了退到 2 倍；场景宽度跟着面板走
-    scale.value = available >= minWidth * 3 ? 3 : 2
-    width = Math.max(minWidth, Math.floor(available / scale.value))
-  }
+  // 放 2 倍；面板窄了就按比例缩（不再是整数倍，但不至于挤掉人）
+  scale.value = available >= minWidth * 2 ? 2 : Math.max(1, available / minWidth)
+  const width = scale.value === 2 ? Math.max(minWidth, Math.floor(available / 2)) : minWidth
   cssWidth.value = Math.min(available, Math.round(width * scale.value))
   if (width !== sim.layout.width) sim.resize(width)
   const canvas = canvasRef.value
@@ -200,11 +162,6 @@ function measure(): void {
   const dpr = window.devicePixelRatio || 1
   canvas.width = Math.round(cssWidth.value * dpr)
   canvas.height = Math.round(sim.profile.sceneH * scale.value * dpr)
-  render()
-}
-
-function refreshPalette(): void {
-  if (probeRef.value) palette = readPalette(probeRef.value)
   render()
 }
 
@@ -220,24 +177,7 @@ function render(): void {
   const canvas = canvasRef.value
   const ctx = canvas?.getContext('2d')
   if (!canvas || !ctx) return
-  if (style.value === 'v2') {
-    renderV2(canvas, ctx)
-    return
-  }
-  if (!palette) return
-  const k = canvas.width / sim.layout.width
-  ctx.setTransform(k, 0, 0, k, 0, 0)
-  ctx.imageSmoothingEnabled = false
-  drawOffice(ctx, sim, palette, {
-    board: props.team.board.map((task) => task.status),
-    hover: hoverId.value ?? props.highlight ?? null,
-    selected: props.selected ?? null,
-    now: new Date()
-  })
-}
-
-/** 豪华版先按 1 倍画在离屏画布上，再整张放大贴过去：缩放比不是整数时每个像素也一样大小 */
-function renderV2(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D): void {
+  // 先按 1 倍画在离屏画布上，再整张放大贴过去：缩放比不是整数时每个像素也一样大小
   const { width, height } = sim.layout
   offscreen ??= document.createElement('canvas')
   if (offscreen.width !== width || offscreen.height !== height) {
@@ -315,7 +255,7 @@ function onPointerMove(event: PointerEvent): void {
   hoverProp.value = actor
     ? null
     : (sim.hitProp(point.x, point.y) ??
-      (style.value === 'v2' && cat.hit(sim, point.x, point.y) ? 'plant' : null))
+      (cat.hit(sim, point.x, point.y) ? 'plant' : null))
 }
 
 function onPointerLeave(): void {
@@ -334,7 +274,7 @@ function onClick(event: MouseEvent): void {
   }
   const prop = sim.hitProp(point.x, point.y)
   if (prop) sim.pokeProp(prop)
-  else if (style.value === 'v2' && cat.hit(sim, point.x, point.y)) cat.poke(sim)
+  else if (cat.hit(sim, point.x, point.y)) cat.poke(sim)
   else if (props.selected) emit('select', null)
 }
 
@@ -424,11 +364,7 @@ const card = computed(() => {
     status: status.text,
     alert: status.alert,
     assignment: assignment ?? '',
-    color: palette
-      ? actor.crew < 0
-        ? palette.accent
-        : palette.crew[actor.crew % palette.crew.length]
-      : undefined,
+    color: crewColor(actor.crew),
     style: {
       top: `${Math.max(0, head.y * k - 8)}px`,
       ...(flip ? { right: `${host.clientWidth - x + 14}px` } : { left: `${x + 14}px` })
@@ -453,16 +389,9 @@ onMounted(() => {
     sprites.value = set
     render()
   })
-  refreshPalette()
   measure()
   resizeObserver = new ResizeObserver(measure)
   if (hostRef.value) resizeObserver.observe(hostRef.value)
-  // 换主题、换自定义配色：根元素的属性或内联样式会变
-  themeObserver = new MutationObserver(refreshPalette)
-  themeObserver.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['data-theme', 'style', 'class']
-  })
   visibility = new IntersectionObserver((entries) => {
     onScreen = entries.some((entry) => entry.isIntersecting)
     schedule()
@@ -477,7 +406,6 @@ onBeforeUnmount(() => {
   if (frame) cancelAnimationFrame(frame)
   if (reducedTimer) clearTimeout(reducedTimer)
   resizeObserver?.disconnect()
-  themeObserver?.disconnect()
   visibility?.disconnect()
   document.removeEventListener('visibilitychange', onVisibility)
   // preload 的 on() 返回包过一层的处理器，off() 要传回这一个
@@ -511,46 +439,10 @@ defineExpose({ sim })
   cursor: pointer;
 }
 
-.probe {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-}
-
 .office-canvas {
   display: block;
   border-radius: var(--radius-md);
   image-rendering: pixelated;
-}
-
-/* 画风切换：右上角一个小角标，悬停办公室时才显出来 */
-.office-style {
-  position: absolute;
-  top: var(--space-1);
-  right: var(--space-1);
-  z-index: 1;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full);
-  background: var(--color-bg-raised);
-  color: var(--color-text-secondary);
-  font-family: inherit;
-  font-size: var(--font-size-xs);
-  line-height: 18px;
-  opacity: 0;
-  cursor: pointer;
-  transition: opacity 140ms ease;
-}
-
-.team-office:hover .office-style,
-.office-style:focus-visible {
-  opacity: 1;
-}
-
-.office-style:focus-visible {
-  outline: 2px solid var(--color-border-focus);
-  outline-offset: 1px;
 }
 
 .office-card {

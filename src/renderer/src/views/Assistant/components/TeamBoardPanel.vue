@@ -7,8 +7,7 @@
     整块高度给办公室和任务板。不另开页面 —— 它是这条对话的一部分
     （见 docs/AI游戏工作室设计-2026-09-25.md 第 3 节）。
 
-    办公室有两种画风，下面跟着走：像素画风是「委托板」（TeamQuestBoard），
-    简约画风是一人一条泳道（TeamLaneBoard）。两者读同一份模型（teamBoardModel.ts），
+    办公室下面是「委托板」（TeamQuestBoard），读 teamBoardModel.ts 的模型，
     设计见 docs/团队任务板可读性-2026-10-14.md。
   -->
   <section
@@ -79,12 +78,7 @@
       </AppButton>
     </component>
 
-    <div
-      v-if="docked"
-      class="team-board-body"
-      :class="`is-${style}`"
-      :style="style === 'v2' ? QUEST_VARS : undefined"
-    >
+    <div v-if="docked" class="team-board-body" :style="QUEST_VARS">
       <PmBriefSection v-if="team.pm" :contract="team.pm" :session-id="sessionId ?? ''" />
       <div class="office-wrap">
         <TeamOffice
@@ -98,8 +92,7 @@
           @select="select"
         />
       </div>
-      <component
-        :is="style === 'v2' ? TeamQuestBoard : TeamLaneBoard"
+      <TeamQuestBoard
         :team="team"
         :model="model"
         :activity="activity ?? []"
@@ -125,14 +118,10 @@
         class="team-board-champion"
         :champion="team.champion"
         :running="running"
-        :pixel="style === 'v2'"
+        pixel
         @restore="emit('restore-champion')"
       />
-      <TeamDismissalList
-        class="team-board-dismissals"
-        :dismissals="team.dismissals"
-        :pixel="style === 'v2'"
-      />
+      <TeamDismissalList class="team-board-dismissals" :dismissals="team.dismissals" />
     </div>
   </section>
 </template>
@@ -161,9 +150,7 @@ import type { TeamReportTab } from '../composables/useTeamTab'
 import TeamChampionCard from './TeamChampionCard.vue'
 import PmBriefSection from './PmBriefSection.vue'
 import TeamDismissalList from './TeamDismissalList.vue'
-import TeamLaneBoard from './teamLanes/TeamLaneBoard.vue'
 import TeamOffice from './teamOffice/TeamOffice.vue'
-import { officeStyle } from './teamOffice/officeStyle'
 import TeamQuestBoard from './teamQuest/TeamQuestBoard.vue'
 import { QUEST_VARS } from './teamQuest/questPalette'
 import { useTeamLabels } from './teamBoardLabels'
@@ -214,7 +201,6 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 const { ago, now } = useTeamLabels()
-const style = officeStyle
 
 /** 打开时顺手重读模型名单：用户可能刚在设置页增删过来源，模型名和「用不了」要跟上 */
 onMounted(() => {
@@ -322,7 +308,7 @@ const verdictTag = computed(() => {
   }
 })
 
-// ── 只看某个队员（在办公室里点人，或点下面的卡片 / 泳道） ───────────────
+// ── 只看某个队员（在办公室里点人，或点下面的卡片） ─────────────────────
 
 const memberId = (name: string): string => name.trim().toLowerCase()
 const selected = ref<string | null>(null)
@@ -423,12 +409,9 @@ watch(
 .team-board-body {
   flex: 1;
   min-height: 0;
+  /* 办公室下面接一整块深木色的委托板，滚到底也是它 */
+  background: var(--q-bg);
   overflow-y: auto;
-
-  /* 像素画风下，办公室下面接一整块深木色的委托板，滚到底也是它 */
-  &.is-v2 {
-    background: var(--q-bg);
-  }
 }
 
 .team-board-champion {
@@ -440,25 +423,21 @@ watch(
 }
 
 .office-wrap {
-  padding: var(--space-4) var(--space-4) 0;
+  /* 办公室装进一个缺角的木框，和下面委托板的框是一套 */
+  padding: 19px 19px 0;
 
-  /* 像素画风：办公室装进一个缺角的木框，和下面委托板的框是一套 */
-  .is-v2 > & {
-    padding: 19px 19px 0;
+  :deep(.team-office),
+  :deep(.office-canvas) {
+    border-radius: 0;
+  }
 
-    :deep(.team-office),
-    :deep(.office-canvas) {
-      border-radius: 0;
-    }
-
-    :deep(.team-office) {
-      background: var(--q-ink);
-      box-shadow:
-        0 -3px 0 0 var(--q-banner-edge),
-        0 3px 0 0 var(--q-banner-edge),
-        -3px 0 0 0 var(--q-banner-edge),
-        3px 0 0 0 var(--q-banner-edge);
-    }
+  :deep(.team-office) {
+    background: var(--q-ink);
+    box-shadow:
+      0 -3px 0 0 var(--q-banner-edge),
+      0 3px 0 0 var(--q-banner-edge),
+      -3px 0 0 0 var(--q-banner-edge),
+      3px 0 0 0 var(--q-banner-edge);
   }
 }
 
