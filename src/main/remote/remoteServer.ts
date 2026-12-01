@@ -11,6 +11,7 @@
 
 import { randomBytes } from 'node:crypto'
 import { hostname } from 'node:os'
+import { join } from 'node:path'
 import type { Server } from 'node:http'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
@@ -20,6 +21,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 
 import {
   REMOTE_APPROVAL_MODES,
+  type RemoteAttachment,
   type RemoteChatSettingsPatch,
   type RemoteCommand,
   type RemoteCommandResult,
@@ -27,6 +29,7 @@ import {
 } from '../../shared/remoteAccess'
 import type { AgentRunSignal } from '../agent-v3/host/runObserver'
 import { AuthThrottle } from '../networkV2/ServerAuth'
+import { RemoteUploads } from './remoteUploads'
 import { listenOnce } from '../services/http/listen'
 import type { RemoteAuth, RemoteDevice } from './remoteAuth'
 import { chatIdForAgentSession, findChatMedia, listRemoteChats, readRemoteChat } from './remoteData'
@@ -59,7 +62,8 @@ const FEATURES = [
   'manage',
   'media',
   'steer',
-  'rewind'
+  'rewind',
+  'upload'
 ]
 
 export interface RemoteServerDeps {
@@ -106,6 +110,13 @@ function projectRef(value: unknown): RemoteProjectRef | undefined {
 type RemoteEvent = AgentRunSignal & { chatId: string }
 
 const MAX_TEXT_LENGTH = 20_000
+/** 一条消息最多带几个附件 */
+const MAX_ATTACHMENTS = 10
+
+/** 普通请求体上限；上传分片单独放宽（一片 base64 后不到 700KB） */
+const smallJson = express.json({ limit: '64kb' })
+const chunkJson = express.json({ limit: '1mb' })
+const isChunk = (path: string): boolean => /^\/rc\/uploads\/[^/]+\/chunk$/.test(path)
 const WS_AUTH_TIMEOUT_MS = 10_000
 
 interface AuthedRequest extends Request {
@@ -133,7 +144,11 @@ export class RemoteServer {
   /** 正在跑的内核 session。列表上给每条对话标「运行中」 */
   private readonly running = new Set<string>()
 
-  constructor(private readonly deps: RemoteServerDeps) {}
+  private readonly uploads: RemoteUploads
+
+  constructor(private readonly deps: RemoteServerDeps) {
+    this.uploads = new RemoteUploads(join(deps.userData, 'remote-uploads'))
+  }
 
   get port(): number | null {
     const address = this.server?.address()
@@ -171,10 +186,23 @@ export class RemoteServer {
     }
   }
 
+  /** 消息里的 `files`（上传编号）认回本机文件。没有回空数组，有认不出的回 null */
+  private attachmentsOf(files: unknown): RemoteAttachment[] | null {
+    if (files === undefined) return []
+    if (!Array.isArray(files) || files.length > MAX_ATTACHMENTS) return null
+    const list: RemoteAttachment[] = []
+    for (const id of files) {
+      const upload = typeof id === 'string' ? this.uploads.resolve(id) : null
+      if (!upload) return null
+      list.push({ path: upload.path, name: upload.name, mime: upload.mime, size: upload.size })
+    }
+    return list
+  }
+
   private createApp(): express.Express {
     const app = express()
     app.disable('x-powered-by')
-    app.use(express.json({ limit: '64kb' }))
+    app.use((req, res, next) => (isChunk(req.path) ? next() : smallJson(req, res, next)))
     app.use((_req, res, next) => {
       res.setHeader('Cache-Control', 'no-store')
       res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -330,9 +358,37 @@ export class RemoteServer {
       return res.type('image/jpeg').send(image)
     })
 
+    // 附件：先分片传上来（经中转一帧最多 1MB），发消息时按编号带上
+    app.post('/rc/uploads', authed, operate, async (req, res) => {
+      const result = await this.uploads.begin(req.body?.name, req.body?.size, req.body?.mime)
+      if ('error' in result) {
+        return res.status(result.error === 'tooLarge' ? 413 : 400).json(result)
+      }
+      return res.json(result)
+    })
+
+    app.post('/rc/uploads/:id/chunk', authed, operate, chunkJson, async (req, res) => {
+      const error = await this.uploads.chunk(String(req.params.id), req.body?.index, req.body?.data)
+      if (error) {
+        const status = error === 'notFound' ? 404 : error === 'tooLarge' ? 413 : 400
+        return res.status(status).json({ error })
+      }
+      return res.json({ ok: true })
+    })
+
+    app.post('/rc/uploads/:id/finish', authed, operate, async (req, res) => {
+      const result = await this.uploads.finish(String(req.params.id))
+      if ('error' in result) {
+        return res.status(result.error === 'notFound' ? 404 : 409).json(result)
+      }
+      return res.json({ ok: true, id: result.id, name: result.name, size: result.size })
+    })
+
     app.post('/rc/chats', authed, operate, async (req, res) => {
       const text = String(req.body?.text ?? '').trim()
-      if (!text) return res.status(400).json({ error: 'empty' })
+      const attachments = this.attachmentsOf(req.body?.files)
+      if (!attachments) return res.status(400).json({ error: 'badRequest' })
+      if (!text && attachments.length === 0) return res.status(400).json({ error: 'empty' })
       if (text.length > MAX_TEXT_LENGTH) return res.status(413).json({ error: 'tooLong' })
       const settings =
         req.body?.settings === undefined ? undefined : settingsPatch(req.body.settings)
@@ -344,16 +400,24 @@ export class RemoteServer {
         chatId,
         text,
         ...(settings ? { settings } : {}),
-        ...(project ? { project } : {})
+        ...(project ? { project } : {}),
+        ...(attachments.length > 0 ? { attachments } : {})
       })
       return res.status(result.ok ? 200 : 409).json(result.ok ? { ok: true, chatId } : result)
     })
 
     app.post('/rc/chats/:id/send', authed, operate, async (req, res) => {
       const text = String(req.body?.text ?? '').trim()
-      if (!text) return res.status(400).json({ error: 'empty' })
+      const attachments = this.attachmentsOf(req.body?.files)
+      if (!attachments) return res.status(400).json({ error: 'badRequest' })
+      if (!text && attachments.length === 0) return res.status(400).json({ error: 'empty' })
       if (text.length > MAX_TEXT_LENGTH) return res.status(413).json({ error: 'tooLong' })
-      return run(res, { type: 'send', chatId: String(req.params.id), text })
+      return run(res, {
+        type: 'send',
+        chatId: String(req.params.id),
+        text,
+        ...(attachments.length > 0 ? { attachments } : {})
+      })
     })
 
     app.post('/rc/chats/:id/stop', authed, operate, async (req, res) =>

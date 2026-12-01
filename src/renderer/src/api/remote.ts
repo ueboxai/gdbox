@@ -42,6 +42,15 @@ export const remoteAPI = {
       ...(data !== undefined ? { data } : {})
     })
   },
+  /** 读手机传上来的文件（发图前要压一遍） */
+  async readUpload(path: string): Promise<ArrayBuffer | null> {
+    const result = await window.api.fs.readFileBuffer(path)
+    return result.success && result.data ? result.data : null
+  },
+  /** 手机传上来的文档、表格，和桌面拖进来的走同一个解析 */
+  ingestUpload(path: string): ReturnType<typeof window.api.attachment.ingest> {
+    return window.api.attachment.ingest(path)
+  },
   /** 用浏览器打开 Rebox 的项目页 */
   openAppPage(url: string): Promise<unknown> {
     return window.api.shell.openExternal(url)

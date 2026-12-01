@@ -25,9 +25,15 @@ export interface RemoteChatSummary {
 }
 
 export interface RemoteChatMedia {
-  /** `<消息序号>.<第几张>`，按它来要图 */
+  /** 工具产出的图是 `<消息序号>.<第几张>`，用户发的图是 `<消息序号>.u<第几张>`，按它来要图 */
   id: string
   kind: 'image'
+}
+
+/** 用户消息带的文件（气泡上那排附件） */
+export interface RemoteChatFile {
+  name: string
+  kind: 'excel' | 'document' | 'video' | 'audio'
 }
 
 /** 回复的时间线：正文、工具、用户插进来的话，按发生的顺序 */
@@ -42,6 +48,7 @@ export interface RemoteChatMessage {
   text: string
   tools: string[]
   media?: RemoteChatMedia[]
+  files?: RemoteChatFile[]
   /** 只在这条回复里有插话时给：插话要显示在它发生的位置，光有正文和工具名排不出来 */
   timeline?: RemoteTimelineItem[]
   status?: string
@@ -112,6 +119,7 @@ interface StoredMessage {
   agentProcess?: unknown
   status?: unknown
   outcome?: unknown
+  excelFiles?: unknown
 }
 
 function textOf(content: unknown): string {
@@ -129,6 +137,27 @@ function toolsOf(process: unknown): string[] {
     .filter((item) => item?.type === 'tool-call')
     .map((item) => str(item.data?.name) || str(item.data?.toolName))
     .filter(Boolean)
+}
+
+/** 用户消息里内联的图（data URL） */
+function userImagesOf(content: unknown): string[] {
+  if (!Array.isArray(content)) return []
+  return content
+    .map((item) => (item?.type === 'image_url' ? str(item.image_url?.url) : ''))
+    .filter((url) => url.startsWith('data:image/'))
+}
+
+const FILE_KINDS = new Set(['excel', 'document', 'video', 'audio'])
+
+function filesOf(value: unknown): { files?: RemoteChatFile[] } {
+  if (!Array.isArray(value)) return {}
+  const files = value
+    .map((item) => ({
+      name: str(item?.fileName),
+      kind: (FILE_KINDS.has(str(item?.kind)) ? str(item?.kind) : 'document') as RemoteChatFile['kind']
+    }))
+    .filter((file) => file.name)
+  return files.length ? { files } : {}
 }
 
 const IMAGE_FILE = /\.(png|jpe?g|webp|gif|bmp)$/i
@@ -184,17 +213,18 @@ async function readMessages(userData: string, chatId: string): Promise<unknown[]
   }
 }
 
-/** 编号认回路径。认不出回 null */
+/** 编号认回图：工具产出的回本机路径，用户发的回 data URL。认不出回 null */
 export async function findChatMedia(
   userData: string,
   chatId: string,
   mediaId: string
 ): Promise<string | null> {
-  const match = /^(\d+)\.(\d+)$/.exec(mediaId)
+  const match = /^(\d+)\.(u?)(\d+)$/.exec(mediaId)
   if (!match) return null
   const messages = await readMessages(userData, chatId)
-  const message = messages?.[Number(match[1])] as { agentProcess?: unknown } | undefined
-  return mediaPathsOf(message?.agentProcess)[Number(match[2])] ?? null
+  const message = messages?.[Number(match[1])] as StoredMessage | undefined
+  const list = match[2] ? userImagesOf(message?.content) : mediaPathsOf(message?.agentProcess)
+  return list[Number(match[3])] ?? null
 }
 
 /** 一条对话的消息。对话不存在回 null */
@@ -212,11 +242,20 @@ export async function readRemoteChat(
       role: message.role as RemoteChatMessage['role'],
       text: textOf(message.content),
       tools: toolsOf(message.agentProcess),
-      ...mediaOf(message.agentProcess, index),
+      ...(message.role === 'user'
+        ? { ...userMediaOf(message.content, index), ...filesOf(message.excelFiles) }
+        : mediaOf(message.agentProcess, index)),
       ...timelineOf(message.agentProcess),
       ...(str(message.status) ? { status: str(message.status) } : {}),
       ...(str(message.outcome) ? { outcome: str(message.outcome) } : {})
     }))
+}
+
+function userMediaOf(content: unknown, index: number): { media?: RemoteChatMedia[] } {
+  const images = userImagesOf(content)
+  return images.length
+    ? { media: images.map((_, k) => ({ id: `${index}.u${k}`, kind: 'image' as const })) }
+    : {}
 }
 
 function mediaOf(process: unknown, index: number): { media?: RemoteChatMedia[] } {

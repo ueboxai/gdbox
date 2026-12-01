@@ -22,6 +22,7 @@ vi.mock('@renderer/views/Assistant/composables/chatSendPrimitives', () => ({
 }))
 vi.mock('./remoteSettings', () => ({}))
 vi.mock('./remoteRewind', () => ({}))
+vi.mock('./remoteAttachments', () => ({}))
 vi.mock('@renderer/composables/useBridgeStatus', () => ({ useConnectedProjects: vi.fn() }))
 
 const { runRemoteCommand } = await import('./remoteCommands')
@@ -54,7 +55,13 @@ function deps(overrides: { busy?: boolean; queued?: string[] } = {}): Deps {
     },
     steer: vi.fn(async () => true),
     waitIdle: vi.fn(async () => true),
-    rewind: { regenerate: vi.fn(async () => null), edit: vi.fn(async () => null) }
+    rewind: { regenerate: vi.fn(async () => null), edit: vi.fn(async () => null) },
+    prepare: vi.fn(async (text: string) => ({
+      content: [{ type: 'text', text }],
+      context: '### 文件：表.xlsx',
+      mediaFiles: [{ filePath: 'D:/u/clip.mp4', fileName: 'clip.mp4', kind: 'video' }],
+      files: [{ fileName: 'clip.mp4', kind: 'video' }]
+    }))
   } as unknown as Deps
 }
 
@@ -206,5 +213,31 @@ describe('runRemoteCommand', () => {
     expect(
       await runRemoteCommand({ type: 'edit', chatId: 'chat1', messageId: 'u1', text: ' ' }, d)
     ).toBe('empty')
+  })
+
+  it('带附件：整理成这一轮的消息，正文和音视频随这一轮交出去；跑着的时候不插话，等它空出来', async () => {
+    const d = deps({ busy: true })
+    const attachments = [{ path: 'D:/u/clip.mp4', name: 'clip.mp4', mime: 'video/mp4', size: 9 }]
+    expect(
+      await runRemoteCommand({ type: 'send', chatId: 'chat1', text: '', attachments }, d)
+    ).toBeNull()
+    expect(d.steer).not.toHaveBeenCalled()
+    expect(d.waitIdle).toHaveBeenCalledWith('chat1')
+    expect(d.prepare).toHaveBeenCalledWith('', attachments)
+    expect(d.chatMsgStore.pushUser).toHaveBeenCalledWith(
+      'chat1',
+      [{ type: 'text', text: '' }],
+      undefined,
+      [{ fileName: 'clip.mp4', kind: 'video' }]
+    )
+    expect(d.ensureTitle).toHaveBeenCalledWith('chat1', 'clip.mp4')
+    expect(mocks.appExecuteAgent).toHaveBeenCalledWith(
+      [{ type: 'text', text: '' }],
+      '### 文件：表.xlsx',
+      {
+        chatSid: 'chat1',
+        mediaFiles: [{ filePath: 'D:/u/clip.mp4', fileName: 'clip.mp4', kind: 'video' }]
+      }
+    )
   })
 })
