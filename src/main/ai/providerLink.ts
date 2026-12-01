@@ -22,6 +22,7 @@ import type { ProviderLinkGroup, ProviderLinkPreview } from '../../shared/aiProv
 import { findMainWindow } from '../appWindows'
 import { CREATOR_PLAN_ORIGIN } from './creatorPlan/endpoint'
 import { saveLiteralKey } from './credentials'
+import { listedModelCategory } from './modelCategory'
 import { describeProbeError, modelFromListItem } from './probe'
 import { readSettings, updateSettings } from './store'
 import type { ProviderConfig } from './types'
@@ -29,11 +30,6 @@ import type { ProviderConfig } from './types'
 export const PROVIDER_LINK_CHANNEL = 'ai-provider:link'
 
 const KEY_PATTERN = /^(sk-)?[A-Za-z0-9_-]{16,128}$/
-
-/** 中转站 `/v1/models` 里不是对话模型的端点类型 */
-const NON_CHAT_ENDPOINTS = ['image-generation', 'embeddings', 'openai-video', 'jina-rerank']
-/** 端点类型缺失时的兜底：按名字认生图、向量模型 */
-const NON_CHAT_NAME = /image|dall-e|flux|seedream|imagen|midjourney|embed|rerank|bge|tts|whisper/i
 
 const SLOTS: Record<
   'anthropic' | 'openai',
@@ -89,11 +85,10 @@ export function handleProviderDeepLink(raw: string): boolean {
 
 /** 一个模型归哪一档；不是对话模型回 null */
 export function slotOfModel(id: string, endpoints: unknown): 'anthropic' | 'openai' | null {
-  const types = Array.isArray(endpoints) ? endpoints.map(String) : []
-  if (types.length === 0) return NON_CHAT_NAME.test(id) ? null : 'openai'
-  if (types.includes('anthropic')) return 'anthropic'
-  if (types.some((type) => !NON_CHAT_ENDPOINTS.includes(type))) return 'openai'
-  return null
+  if (listedModelCategory(id, endpoints) !== 'chat') return null
+  return Array.isArray(endpoints) && endpoints.map(String).includes('anthropic')
+    ? 'anthropic'
+    : 'openai'
 }
 
 /** 已有的、同协议同地址的对话来源 */
