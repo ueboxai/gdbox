@@ -24,7 +24,7 @@ const HOST_ID = 'host_abcdefghijklmnopqrstuvwxyz'
  * 最小中转：主机 `hello` 后回 `ready`（key 不认就 4003 关掉）；手机连 `/relay/c/<id>` 就给主机发 `open`，
  * 之后两边的 `data` 原样转；`GET /relay/h/<id>/` 向主机要页面。
  */
-function fakeRelay(authorized: string): Server {
+function fakeRelay(authorized: string, ready: Record<string, unknown> = {}): Server {
   let hostSocket: WebSocket | null = null
   const clients = new Map<string, WebSocket>()
   const pages = new Map<string, (html: string) => void>()
@@ -44,7 +44,7 @@ function fakeRelay(authorized: string): Server {
           const hello = JSON.parse(String(raw)) as { key: string }
           if (hello.key !== authorized) return ws.close(4003, 'unauthorized')
           hostSocket = ws
-          ws.send(JSON.stringify({ t: 'ready' }))
+          ws.send(JSON.stringify({ t: 'ready', ...ready }))
           ws.on('message', (data) => {
             const m = JSON.parse(String(data)) as {
               t: string
@@ -267,6 +267,41 @@ describe('经中转远程控制', () => {
   it('中转不认 Key 时报 unauthorized', async () => {
     startHost('expired')
     await vi.waitFor(() => expect(statuses).toContain('unauthorized'))
+  })
+
+  it('中转说是免费档：报给设置页，经它来的大图请求被本机服务拦下', async () => {
+    relayServer.closeAllConnections()
+    await new Promise<void>((resolve) => relayServer.close(() => resolve()))
+    relayServer = fakeRelay('plan-key', { tier: 'free', used: 5, limit: 100 })
+    await new Promise<void>((resolve) => relayServer.listen(0, '127.0.0.1', () => resolve()))
+    relayOrigin = `127.0.0.1:${(relayServer.address() as AddressInfo).port}`
+
+    const plans: unknown[] = []
+    host = new RelayHost({
+      url: `ws://${relayOrigin}/relay/host`,
+      authKey: 'plan-key',
+      hostId: HOST_ID,
+      relayKey: key,
+      localPort: () => local.port,
+      page: '<html>page</html>',
+      onStatus: (status) => statuses.push(status),
+      onPlan: (plan) => plans.push(plan)
+    })
+    host.start()
+    await vi.waitFor(() => expect(statuses).toContain('online'))
+    expect(plans[0]).toEqual({ tier: 'free', used: 5, limit: 100 })
+
+    const p = await phone()
+    const { code } = auth.createPairing('read')
+    const paired = await p.request('POST', '/rc/pair', { code, name: 'Phone' })
+    const token = String(paired.data.token)
+    expect(
+      (await p.request('GET', '/rc/chats/chat1/media/0.0?size=full', undefined, token)).status
+    ).toBe(402)
+    expect((await p.request('GET', '/rc/chats/chat1/media/0.0', undefined, token)).status).toBe(200)
+    const info = await p.request('GET', '/rc/info')
+    expect(info.data).toMatchObject({ tier: 'free' })
+    p.raw.close()
   })
 })
 

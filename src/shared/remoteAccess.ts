@@ -29,6 +29,7 @@ export type RemoteRelayStatus =
   | 'offline'
   | 'unauthorized'
   | 'conflict'
+  | 'quota'
 
 export interface RemoteRelayState {
   enabled: boolean
@@ -38,7 +39,16 @@ export interface RemoteRelayState {
   hasSecret: boolean
   /** 在线时给：手机打开的链接前半段，后面接 `&code=<配对码>` */
   linkBase?: string
+  /** 中转给的档位：注册账号免费，订阅了 Box Plan 是 plan */
+  tier?: RemoteTier
+  /** 本月经中转用了多少流量、上限多少（字节） */
+  used?: number
+  limit?: number
+  /** 免费档升级去哪 */
+  upgradeUrl?: string
 }
+
+export type RemoteTier = 'free' | 'plan'
 
 export interface RemoteAccessState {
   /** 局域网直连 */

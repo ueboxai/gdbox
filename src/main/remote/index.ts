@@ -63,6 +63,7 @@ let server: RemoteServer | null = null
 let serverHost = ''
 let relay: RelayHost | null = null
 let relayStatus: RemoteRelayStatus = 'off'
+let relayPlan: { tier: 'free' | 'plan'; used: number; limit: number } | null = null
 let lastError: string | undefined
 const pendingCommands = new Map<
   string,
@@ -173,6 +174,9 @@ async function relayKey(): Promise<string> {
   return key
 }
 
+/** 免费档升级：中转站的网页端，在那里订阅 Box Plan */
+const UPGRADE_URL = `${CREATOR_PLAN_ORIGIN}/`
+
 function relayOrigin(): string {
   return settings.relayUrl || CREATOR_PLAN_ORIGIN
 }
@@ -194,6 +198,7 @@ async function syncServer(): Promise<void> {
     auth,
     product: { id: 'gdbox', name: 'GDBox', version: app.getVersion() },
     renderImage,
+    upgradeUrl: UPGRADE_URL,
     userData: app.getPath('userData'),
     sendCommand,
     observe: observeAgentRuns
@@ -239,6 +244,9 @@ async function syncRelay(): Promise<void> {
     relayKey: Buffer.from(await relayKey(), 'base64url'),
     localPort: () => server?.port ?? null,
     page: REMOTE_PAGE_HTML,
+    onPlan: (plan) => {
+      relayPlan = plan
+    },
     onStatus: (status) => {
       relayStatus = status
     }
@@ -267,6 +275,14 @@ async function state(): Promise<RemoteAccessState> {
     relay: {
       enabled: settings.relayEnabled,
       status: relayStatus,
+      ...(relayPlan && settings.relayEnabled
+        ? {
+            tier: relayPlan.tier,
+            used: relayPlan.used,
+            limit: relayPlan.limit,
+            ...(relayPlan.tier === 'free' && !settings.relayUrl ? { upgradeUrl: UPGRADE_URL } : {})
+          }
+        : {}),
       customUrl: settings.relayUrl,
       hasSecret: Boolean(await secret(RELAY_SECRET_ID)),
       ...(linkBase ? { linkBase } : {})

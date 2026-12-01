@@ -3675,14 +3675,21 @@ export default {
       save: '保存',
       relayStatus: {
         off: '未开启',
-        noPlan: '需要先连接 Box Plan（任一档）',
+        noPlan: '需要先连接 Box Plan 账号（免费账号也可以）',
         noSecret: '填写自建中转的密钥',
         connecting: '正在连接中转',
         online: '已连接中转',
         offline: '中转连接断开，正在重连',
         unauthorized: '中转不接受当前 Key，检查 Box Plan 是否有效',
-        conflict: '这台主机的 ID 已被其他账号使用'
-      }
+        conflict: '这台主机的 ID 已被其他账号使用',
+        quota: '本月中转流量已用完，局域网不受影响'
+      },
+      relayPlan: '{tier} · 本月 {used} / {limit}',
+      tier: {
+        free: '免费版',
+        plan: '订阅版'
+      },
+      upgrade: '升级'
     },
     cli: {
       title: '命令行',

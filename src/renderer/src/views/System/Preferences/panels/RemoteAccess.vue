@@ -20,6 +20,7 @@ import AppButton from '@renderer/components/AppButton.vue'
 import AppSegmented from '@renderer/components/AppSegmented.vue'
 import AppSwitch from '@renderer/components/AppSwitch.vue'
 import { message } from '@renderer/utils/messageManager'
+import { formatFileSize } from '@renderer/utils/tool'
 
 const { t } = useI18n()
 
@@ -145,6 +146,18 @@ const relayProblem = computed(() => {
   return t(`profile.remote.relayStatus.${status}`)
 })
 
+/** 中转档位和本月流量，例如「免费版 · 本月 120 MB / 1 GB」 */
+const relayPlan = computed(() => {
+  const relay = state.value?.relay
+  if (!relayShown.value || !relay?.tier) return ''
+  return t('profile.remote.relayPlan', {
+    tier: t(`profile.remote.tier.${relay.tier}`),
+    used: formatFileSize(relay.used ?? 0),
+    limit: formatFileSize(relay.limit ?? 0)
+  })
+})
+const upgradeUrl = computed(() => (relayShown.value ? state.value?.relay.upgradeUrl : undefined))
+
 function applyPort(): void {
   if (!state.value?.enabled || port.value === state.value.port) return
   void apply(() => remoteAPI.setEnabled(true, port.value ?? undefined))
@@ -256,6 +269,17 @@ onBeforeUnmount(() => {
               </span>
             </div>
             <div v-if="relayProblem" class="setting-desc">{{ relayProblem }}</div>
+            <div v-if="relayPlan" class="setting-desc plan-line">
+              <span>{{ relayPlan }}</span>
+              <AppButton
+                v-if="upgradeUrl"
+                variant="text"
+                size="small"
+                @click="remoteAPI.openAppPage(upgradeUrl)"
+              >
+                {{ $t('profile.remote.upgrade') }}
+              </AppButton>
+            </div>
 
             <div class="pair-actions">
               <AppButton variant="soft" size="small" :disabled="!link" @click="copyLink">
@@ -524,6 +548,12 @@ onBeforeUnmount(() => {
 
 .port-input {
   width: calc(var(--space-24) + var(--space-10));
+}
+
+.plan-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .relay-fields {

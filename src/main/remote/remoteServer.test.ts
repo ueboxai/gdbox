@@ -138,7 +138,8 @@ beforeEach(async () => {
       emit = listener
       return () => undefined
     },
-    renderImage: async (path, edge) => Buffer.from(`jpeg:${path}:${edge}`)
+    renderImage: async (path, edge) => Buffer.from(`jpeg:${path}:${edge}`),
+    upgradeUrl: 'https://plan.example/'
   })
   await server.start(0, '127.0.0.1')
   base = `http://127.0.0.1:${server.port}`
@@ -503,5 +504,51 @@ describe('RemoteServer', () => {
     expect((await get('/rc/chats/chat1/outputs/4.o0?part=2', token)).status).toBe(404)
     expect((await get('/rc/chats/chat1/outputs/4.o3', token)).status).toBe(404)
     expect((await get('/rc/chats/chat1/outputs/1.0', token)).status).toBe(404)
+  })
+
+  it('经中转的免费档：大图和传文件要订阅，/rc/info 少这两项并给升级地址；订阅档和局域网不受影响', async () => {
+    const free = { 'x-rebox-route': 'relay', 'x-rebox-tier': 'free' }
+    const token = await pair('operate')
+    const auth = { Authorization: `Bearer ${token}` }
+
+    const info = (await (await fetch(`${base}/rc/info`, { headers: free })).json()) as {
+      features: string[]
+      tier?: string
+      upgradeUrl?: string
+    }
+    expect(info.features).not.toContain('mediaFull')
+    expect(info.features).not.toContain('upload')
+    expect(info.features).toContain('media')
+    expect(info).toMatchObject({ tier: 'free', upgradeUrl: 'https://plan.example/' })
+
+    expect(
+      (await fetch(`${base}/rc/chats/chat1/media/1.0?size=full`, { headers: { ...auth, ...free } }))
+        .status
+    ).toBe(402)
+    expect(
+      (await fetch(`${base}/rc/chats/chat1/media/1.0`, { headers: { ...auth, ...free } })).status
+    ).toBe(200)
+    const upload = await fetch(`${base}/rc/uploads`, {
+      method: 'POST',
+      headers: { ...auth, ...free, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'a.png', size: 3, mime: 'image/png' })
+    })
+    expect(upload.status).toBe(402)
+    expect(info.features).not.toContain('outputs')
+    expect(
+      (await fetch(`${base}/rc/chats/chat1/outputs/4.o0`, { headers: { ...auth, ...free } })).status
+    ).toBe(402)
+
+    const paid = { 'x-rebox-route': 'relay', 'x-rebox-tier': 'plan' }
+    expect(
+      (await fetch(`${base}/rc/chats/chat1/media/1.0?size=full`, { headers: { ...auth, ...paid } }))
+        .status
+    ).toBe(200)
+    const lan = (await (await fetch(`${base}/rc/info`)).json()) as {
+      features: string[]
+      tier?: string
+    }
+    expect(lan.features).toContain('mediaFull')
+    expect(lan.tier).toBeUndefined()
   })
 })

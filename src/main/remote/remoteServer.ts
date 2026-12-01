@@ -68,11 +68,20 @@ const FEATURES = [
   'settings',
   'manage',
   'media',
+  'mediaFull',
   'steer',
   'rewind',
   'upload',
   'outputs'
 ]
+
+/** 经中转、免费档时不给的功能：费流量的那些 */
+const PAID_FEATURES = new Set(['mediaFull', 'upload', 'outputs'])
+
+/** 这条请求是经中转来的免费档。只有本机的中转连接器会带这两个头，手机自己加不进来 */
+function restricted(req: IncomingMessage): boolean {
+  return req.headers['x-rebox-route'] === 'relay' && req.headers['x-rebox-tier'] !== 'plan'
+}
 
 export interface RemoteServerDeps {
   auth: RemoteAuth
@@ -82,6 +91,8 @@ export interface RemoteServerDeps {
   observe(listener: (signal: AgentRunSignal) => void): () => void
   /** 把一张本地图缩到最长边不超过 maxEdge，回 JPEG。读不了回 null */
   renderImage?(path: string, maxEdge: number): Promise<Buffer | null>
+  /** 免费档升级的页面 */
+  upgradeUrl?: string
 }
 
 /** 图的两档尺寸：列表里的缩略图、点开看的大图（经中转也要塞得进 1MB 一帧） */
@@ -241,8 +252,8 @@ export class RemoteServer {
     })
 
     // 不要令牌：手机配对前先看一眼这是什么、协议版本对不对得上
-    app.get('/rc/info', (_req, res) => {
-      res.json(this.info())
+    app.get('/rc/info', (req, res) => {
+      res.json(this.info(req))
     })
 
     app.post('/rc/pair', async (req, res) => {
@@ -254,7 +265,7 @@ export class RemoteServer {
         return res.status(401).json({ error: 'invalidCode' })
       }
       this.throttle.reset(ip)
-      return res.json({ token: paired.token, scope: paired.device.scope, ...this.info() })
+      return res.json({ token: paired.token, scope: paired.device.scope, ...this.info(req) })
     })
 
     const authed = async (req: AuthedRequest, res: Response, next: NextFunction): Promise<void> => {
@@ -373,7 +384,10 @@ export class RemoteServer {
         String(req.params.mediaId)
       )
       if (!render || !path) return res.status(404).json({ error: 'notFound' })
-      const edge = req.query.size === 'full' ? IMAGE_EDGE.full : IMAGE_EDGE.thumb
+      const full = req.query.size === 'full'
+      // 经中转看大图要订阅；缩略图谁都能看
+      if (full && restricted(req)) return res.status(402).json({ error: 'planRequired' })
+      const edge = full ? IMAGE_EDGE.full : IMAGE_EDGE.thumb
       const image = await render(path, edge).catch(() => null)
       if (!image) return res.status(404).json({ error: 'notFound' })
       res.setHeader('Cache-Control', 'private, max-age=86400')
@@ -382,6 +396,8 @@ export class RemoteServer {
 
     // 附件：先分片传上来（经中转一帧最多 1MB），发消息时按编号带上
     app.post('/rc/uploads', authed, operate, async (req, res) => {
+      // 经中转传文件要订阅
+      if (restricted(req)) return res.status(402).json({ error: 'planRequired' })
       const result = await this.uploads.begin(req.body?.name, req.body?.size, req.body?.mime)
       if ('error' in result) {
         return res.status(result.error === 'tooLarge' ? 413 : 400).json(result)
@@ -408,6 +424,7 @@ export class RemoteServer {
 
     // 音频、视频、模型按片下：经中转一帧最多 1MB，大小在消息的 `outputs` 里
     app.get('/rc/chats/:id/outputs/:outputId', authed, async (req, res) => {
+      if (restricted(req)) return res.status(402).json({ error: 'planRequired' })
       const path = await findChatOutput(
         this.deps.userData,
         String(req.params.id),
@@ -496,12 +513,23 @@ export class RemoteServer {
     return app
   }
 
-  private info(): { protocol: number; product: RemoteProduct; host: string; features: string[] } {
+  private info(req: IncomingMessage): {
+    protocol: number
+    product: RemoteProduct
+    host: string
+    features: string[]
+    tier?: 'free' | 'plan'
+    upgradeUrl?: string
+  } {
+    const viaRelay = req.headers['x-rebox-route'] === 'relay'
+    const limited = restricted(req)
     return {
       protocol: REBOX_PROTOCOL,
       product: this.deps.product,
       host: hostname(),
-      features: FEATURES
+      features: limited ? FEATURES.filter((feature) => !PAID_FEATURES.has(feature)) : FEATURES,
+      ...(viaRelay ? { tier: limited ? ('free' as const) : ('plan' as const) } : {}),
+      ...(limited && this.deps.upgradeUrl ? { upgradeUrl: this.deps.upgradeUrl } : {})
     }
   }
 

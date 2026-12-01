@@ -3877,14 +3877,21 @@ First work out why the install failed from the output above. If you can run comm
       save: 'Save',
       relayStatus: {
         off: 'Off',
-        noPlan: 'Connect Box Plan first (any tier)',
+        noPlan: 'Connect a Box Plan account first (free accounts work)',
         noSecret: 'Enter the self-hosted relay secret',
         connecting: 'Connecting to relay',
         online: 'Connected to relay',
         offline: 'Relay disconnected. Reconnecting',
         unauthorized: 'The relay rejected the key. Check that Box Plan is active',
-        conflict: 'This host ID is used by another account'
-      }
+        conflict: 'This host ID is used by another account',
+        quota: 'Relay traffic for this month is used up. LAN still works'
+      },
+      relayPlan: '{tier} · {used} / {limit} this month',
+      tier: {
+        free: 'Free',
+        plan: 'Subscribed'
+      },
+      upgrade: 'Upgrade'
     },
     cli: {
       title: 'Command line',

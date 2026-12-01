@@ -14,7 +14,20 @@ import WebSocket from 'ws'
 
 import { openFrame, sealFrame } from './relayCrypto'
 
-export type RelayStatus = 'connecting' | 'online' | 'unauthorized' | 'conflict' | 'offline'
+export type RelayStatus =
+  | 'connecting'
+  | 'online'
+  | 'unauthorized'
+  | 'conflict'
+  | 'offline'
+  | 'quota'
+
+/** 中转告诉主机的档位和本月用量 */
+export interface RelayPlan {
+  tier: 'free' | 'plan'
+  used: number
+  limit: number
+}
 
 export interface RelayHostOptions {
   /** `wss://…/relay/host` */
@@ -27,6 +40,7 @@ export interface RelayHostOptions {
   localPort(): number | null
   page: string
   onStatus(status: RelayStatus): void
+  onPlan?(plan: RelayPlan): void
 }
 
 interface Channel {
@@ -56,6 +70,8 @@ export class RelayHost {
   private stopped = false
   private retry = 0
   private timer: NodeJS.Timeout | null = null
+  /** 中转给的档位；免费档经中转的请求会被本机服务限制 */
+  private tier: 'free' | 'plan' = 'free'
 
   constructor(private readonly options: RelayHostOptions) {}
 
@@ -101,6 +117,14 @@ export class RelayHost {
     })
   }
 
+  private reportPlan(message: { used?: number; limit?: number }): void {
+    this.options.onPlan?.({
+      tier: this.tier,
+      used: Number(message.used) || 0,
+      limit: Number(message.limit) || 0
+    })
+  }
+
   private closeChannels(): void {
     for (const channel of this.channels.values()) channel.events?.close()
     this.channels.clear()
@@ -121,7 +145,15 @@ export class RelayHost {
   }
 
   private onRelayMessage(raw: string): void {
-    let message: { t?: string; ch?: string; d?: string; id?: string }
+    let message: {
+      t?: string
+      ch?: string
+      d?: string
+      id?: string
+      tier?: string
+      used?: number
+      limit?: number
+    }
     try {
       message = JSON.parse(raw)
     } catch {
@@ -130,7 +162,16 @@ export class RelayHost {
     switch (message.t) {
       case 'ready':
         this.retry = 0
+        this.tier = message.tier === 'plan' ? 'plan' : message.tier === 'free' ? 'free' : 'plan'
+        this.reportPlan(message)
         this.options.onStatus('online')
+        return
+      case 'usage':
+        this.reportPlan(message)
+        return
+      case 'quota':
+        this.reportPlan(message)
+        this.options.onStatus('quota')
         return
       case 'page':
         this.toRelay({ t: 'page', id: message.id, html: this.options.page })
@@ -192,7 +233,8 @@ export class RelayHost {
     const path = String(message.path ?? '')
     const method = message.method === 'POST' ? 'POST' : 'GET'
     if (!path.startsWith('/rc/')) return { status: 404, body: '{"error":"notFound"}' }
-    const headers: Record<string, string> = {}
+    // 告诉本机服务这条是经中转来的、账号什么档：免费档的大流量功能在那边拦
+    const headers: Record<string, string> = { 'x-rebox-route': 'relay', 'x-rebox-tier': this.tier }
     const auth = message.headers?.authorization
     if (typeof auth === 'string') headers.Authorization = auth
     if (method === 'POST') headers['Content-Type'] = 'application/json'
