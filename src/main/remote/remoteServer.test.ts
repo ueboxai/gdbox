@@ -27,7 +27,8 @@ beforeEach(async () => {
     JSON.stringify({
       sessions: [
         { id: 'chat1', title: '第一条', updatedAt: 2, agentSessionId: 'agent-1' },
-        { id: 'old', title: '归档', updatedAt: 1, archived: true }
+        { id: 'old', title: '归档', updatedAt: 1, archived: true },
+        { id: 'pinned', title: '置顶', updatedAt: 0, pinned: true }
       ]
     })
   )
@@ -42,7 +43,23 @@ beforeEach(async () => {
           role: 'assistant',
           content: [{ type: 'text', text: '在' }],
           status: 'done',
-          agentProcess: [{ type: 'tool-call', data: { name: 'read_file' } }]
+          agentProcess: [
+            { type: 'tool-call', data: { name: 'read_file' } },
+            {
+              type: 'tool-result',
+              data: {
+                toolName: 'generate_image',
+                result: { image_paths: ['C:/shots/a.png', 'C:/shots/b.png'] }
+              }
+            },
+            {
+              type: 'tool-result',
+              data: {
+                toolName: 'screenshot',
+                result: JSON.stringify({ path: 'res://not-a-file.png' })
+              }
+            }
+          ]
         }
       ]
     })
@@ -57,7 +74,8 @@ beforeEach(async () => {
     observe: (listener) => {
       emit = listener
       return () => undefined
-    }
+    },
+    renderImage: async (path, edge) => Buffer.from(`jpeg:${path}:${edge}`)
   })
   await server.start(0, '127.0.0.1')
   base = `http://127.0.0.1:${server.port}`
@@ -104,14 +122,24 @@ describe('RemoteServer', () => {
     const token = await pair('read')
 
     const chats = (await (await get('/rc/chats', token)).json()) as { chats: { id: string }[] }
-    expect(chats.chats.map((chat) => chat.id)).toEqual(['chat1'])
+    expect(chats.chats.map((chat) => chat.id)).toEqual(['pinned', 'chat1'])
 
     const chat = (await (await get('/rc/chats/chat1', token)).json()) as {
       messages: { role: string; text: string; tools: string[] }[]
     }
     expect(chat.messages).toEqual([
       { id: 'u1', role: 'user', text: '你好', tools: [] },
-      { id: 'a1', role: 'assistant', text: '在', tools: ['read_file'], status: 'done' }
+      {
+        id: 'a1',
+        role: 'assistant',
+        text: '在',
+        tools: ['read_file'],
+        media: [
+          { id: '1.0', kind: 'image' },
+          { id: '1.1', kind: 'image' }
+        ],
+        status: 'done'
+      }
     ])
     expect((await get('/rc/chats/nope', token)).status).toBe(404)
   })
@@ -203,9 +231,9 @@ describe('RemoteServer', () => {
     emit({ type: 'started', sessionId: 'agent-1' })
     await vi.waitFor(async () => {
       const list = (await (await get('/rc/chats', token)).json()) as {
-        chats: { running: boolean }[]
+        chats: { id: string; running: boolean }[]
       }
-      expect(list.chats[0].running).toBe(true)
+      expect(list.chats.find((chat) => chat.id === 'chat1')?.running).toBe(true)
     })
 
     emit({ type: 'approval-settled', sessionId: 'agent-1', toolCallId: 't1' })
@@ -221,5 +249,87 @@ describe('RemoteServer', () => {
     const closed = new Promise<number>((resolve) => ws.on('close', (code) => resolve(code)))
     ws.send(JSON.stringify({ type: 'auth', token: 'nope' }))
     expect(await closed).toBe(4003)
+  })
+
+  it('置顶的排前面；工具产出的图只给编号，按编号要回缩好的图', async () => {
+    const token = await pair('read')
+    const chats = (await (await get('/rc/chats', token)).json()) as { chats: { id: string }[] }
+    expect(chats.chats.map((chat) => chat.id)).toEqual(['pinned', 'chat1'])
+
+    const detail = (await (await get('/rc/chats/chat1', token)).json()) as {
+      messages: { media?: { id: string }[] }[]
+    }
+    const media = detail.messages[1].media!
+    expect(media.map((item) => item.id)).toEqual(['1.0', '1.1'])
+    expect(JSON.stringify(detail)).not.toContain('C:/shots')
+
+    const thumb = await get('/rc/chats/chat1/media/1.1', token)
+    expect(thumb.headers.get('content-type')).toContain('image/jpeg')
+    expect(await thumb.text()).toBe('jpeg:C:/shots/b.png:360')
+    expect(await (await get('/rc/chats/chat1/media/1.0?size=full', token)).text()).toBe(
+      'jpeg:C:/shots/a.png:1280'
+    )
+    expect((await get('/rc/chats/chat1/media/1.9', token)).status).toBe(404)
+    expect((await get('/rc/chats/chat1/media/..%2F..', token)).status).toBe(404)
+  })
+
+  it('选项和设置经渲染层查；改设置、管理对话要可操作权限，参数不对直接 400', async () => {
+    sendCommand.mockImplementation(async (command: RemoteCommand) =>
+      command.type === 'options' ? { ok: true, data: { models: [] } } : { ok: true }
+    )
+    const reader = await pair('read')
+    expect(await (await get('/rc/options', reader)).json()).toEqual({ models: [] })
+    expect((await post('/rc/chats/chat1/settings', reader, { approvalMode: 'ask' })).status).toBe(
+      403
+    )
+
+    const token = await pair('operate')
+    expect(
+      (await post('/rc/chats/chat1/settings', token, { approvalMode: 'whatever' })).status
+    ).toBe(400)
+    expect(
+      (
+        await post('/rc/chats/chat1/settings', token, {
+          model: { providerId: 'p', modelId: 'm' },
+          thinkingLevel: 'high'
+        })
+      ).status
+    ).toBe(200)
+    expect(sendCommand).toHaveBeenLastCalledWith({
+      type: 'setSettings',
+      chatId: 'chat1',
+      settings: { model: { providerId: 'p', modelId: 'm' }, thinkingLevel: 'high' }
+    })
+
+    await post('/rc/chats/chat1/rename', token, { title: ' 新名字 ' })
+    expect(sendCommand).toHaveBeenLastCalledWith({
+      type: 'rename',
+      chatId: 'chat1',
+      title: '新名字'
+    })
+    await post('/rc/chats/chat1/pin', token, { pinned: false })
+    expect(sendCommand).toHaveBeenLastCalledWith({ type: 'pin', chatId: 'chat1', pinned: false })
+    await post('/rc/chats/chat1/archive', token, {})
+    expect(sendCommand).toHaveBeenLastCalledWith({
+      type: 'archive',
+      chatId: 'chat1',
+      archived: true
+    })
+    await post('/rc/chats/chat1/delete', token, {})
+    expect(sendCommand).toHaveBeenLastCalledWith({ type: 'delete', chatId: 'chat1' })
+
+    await post('/rc/chats', token, {
+      text: 'hi',
+      settings: { approvalMode: 'auto-edit' },
+      project: { name: 'Pixel Runner', path: 'D:/games/pixel' }
+    })
+    expect(sendCommand).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: 'new',
+        text: 'hi',
+        settings: { approvalMode: 'auto-edit' },
+        project: { name: 'Pixel Runner', path: 'D:/games/pixel' }
+      })
+    )
   })
 })

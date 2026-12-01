@@ -34,8 +34,13 @@ export const remoteAPI = {
   onCommand(handler: (command: RemoteCommandMessage) => void): () => void {
     return window.api.remote.onCommand(handler)
   },
-  reply(id: string, ok: boolean, error?: string): void {
-    window.api.remote.reply({ id, ok, ...(error ? { error } : {}) })
+  reply(id: string, ok: boolean, error?: string, data?: unknown): void {
+    window.api.remote.reply({
+      id,
+      ok,
+      ...(error ? { error } : {}),
+      ...(data !== undefined ? { data } : {})
+    })
   },
   /** 用浏览器打开 Rebox 的项目页 */
   openAppPage(url: string): Promise<unknown> {

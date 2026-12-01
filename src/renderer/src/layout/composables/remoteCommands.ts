@@ -20,6 +20,16 @@ import { useTabsStore } from '@renderer/store/modules/tabs'
 import { answerAgentQuestion } from '@renderer/views/Assistant/composables/agentEventDispatcher'
 import { appExecuteAgent } from '@renderer/views/Assistant/composables/appAgentRunner'
 import { ensureSessionWithTitle } from '@renderer/views/Assistant/composables/chatSendPrimitives'
+import { useConnectedProjects } from '@renderer/composables/useBridgeStatus'
+
+import {
+  createRemoteManagePort,
+  createRemoteSettingsPort,
+  createRemoteSteer,
+  type RemoteManagePort,
+  type RemoteSettingsPort,
+  type RemoteSteer
+} from './remoteSettings'
 
 export interface RemoteCommandDeps {
   chatStore: ReturnType<typeof useChatSessionsStore>
@@ -27,17 +37,29 @@ export interface RemoteCommandDeps {
   streamStore: ReturnType<typeof useAgentStreamStore>
   approvals: ReturnType<typeof usePendingApprovalsStore>
   ensureTitle(chatId: string, text: string): void
+  settings: RemoteSettingsPort
+  manage: RemoteManagePort
+  steer: RemoteSteer
 }
 
-/** 办一件。回 null 表示办成了，否则是给手机看的错误码 */
+/** 办一件。回 null 表示办成了，字符串是给手机看的错误码，`{ data }` 是查询的结果 */
+export type RemoteOutcome = string | null | { data: unknown }
+
 export async function runRemoteCommand(
   command: RemoteCommand,
   deps: RemoteCommandDeps
-): Promise<string | null> {
+): Promise<RemoteOutcome> {
   const { chatStore, chatMsgStore, streamStore, approvals } = deps
+  if (command.type === 'options') return { data: await deps.settings.options() }
   if (command.type === 'new') {
     if (chatStore.sessionById(command.chatId)) return 'exists'
     deps.ensureTitle(command.chatId, command.text)
+    // 设置要在起这一轮之前落到对话上：模型、审批档位都是起跑那一刻定的
+    if (command.settings) {
+      const error = await deps.settings.apply(command.chatId, command.settings)
+      if (error) return error
+    }
+    if (command.project?.name) deps.settings.bindProject(command.chatId, command.project)
     chatMsgStore.pushUser(command.chatId, command.text)
     void appExecuteAgent(command.text, undefined, { chatSid: command.chatId })
     return null
@@ -46,9 +68,36 @@ export async function runRemoteCommand(
   const agentSessionId = chatStore.getAgentSessionId(command.chatId)
 
   switch (command.type) {
-    case 'send': {
-      // 正在跑的时候发会被主进程顶回 SESSION_BUSY，而气泡已经推上去了
+    case 'getSettings':
+      return { data: await deps.settings.get(command.chatId) }
+    case 'setSettings': {
+      // 跑着的时候换模型桌面上也不让：这一轮用哪个模型起跑那一刻就定了
+      if (command.settings.model && streamStore.isBusy(command.chatId)) return 'busy'
+      return deps.settings.apply(command.chatId, command.settings)
+    }
+    case 'rename': {
+      const title = command.title.trim()
+      if (!title) return 'empty'
+      deps.manage.rename(command.chatId, title.slice(0, 200))
+      return null
+    }
+    case 'pin':
+      deps.manage.pin(command.chatId, command.pinned)
+      return null
+    case 'archive':
+      deps.manage.archive(command.chatId, command.archived)
+      return null
+    case 'delete': {
       if (streamStore.isBusy(command.chatId)) return 'busy'
+      await deps.manage.remove(command.chatId)
+      return null
+    }
+    case 'send': {
+      // 正在跑：和桌面上运行中打字一样，插进这一轮
+      if (streamStore.isBusy(command.chatId)) {
+        if (!agentSessionId) return 'busy'
+        return (await deps.steer(command.chatId, agentSessionId, command.text)) ? null : 'busy'
+      }
       chatMsgStore.pushUser(command.chatId, command.text)
       deps.ensureTitle(command.chatId, command.text)
       void appExecuteAgent(command.text, undefined, { chatSid: command.chatId })
@@ -84,6 +133,7 @@ export function useRemoteCommands(): void {
   const { t } = useI18n()
   const chatStore = useChatSessionsStore()
   const tabsStore = useTabsStore()
+  const connectedProjects = useConnectedProjects()
   const deps: RemoteCommandDeps = {
     chatStore,
     chatMsgStore: useChatMessagesStore(),
@@ -95,13 +145,20 @@ export function useRemoteCommands(): void {
         tabsStore,
         route,
         unnamedTitle: t('assistant.chatFlow.unnamedChat')
-      })
+      }),
+    settings: createRemoteSettingsPort(connectedProjects),
+    manage: createRemoteManagePort(),
+    steer: createRemoteSteer()
   }
 
   remoteAPI.onCommand((message) => {
     const { id, ...command } = message
     runRemoteCommand(command as RemoteCommand, deps)
-      .then((error) => remoteAPI.reply(id, error === null, error ?? undefined))
+      .then((outcome) => {
+        if (outcome !== null && typeof outcome === 'object')
+          remoteAPI.reply(id, true, undefined, outcome.data)
+        else remoteAPI.reply(id, outcome === null, outcome ?? undefined)
+      })
       .catch((error: unknown) =>
         remoteAPI.reply(id, false, error instanceof Error ? error.message : String(error))
       )

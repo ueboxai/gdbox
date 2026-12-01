@@ -18,12 +18,18 @@ import type { Duplex } from 'node:stream'
 import express, { type Request, type Response, type NextFunction } from 'express'
 import { WebSocketServer, type WebSocket } from 'ws'
 
-import type { RemoteCommand, RemoteCommandResult } from '../../shared/remoteAccess'
+import {
+  REMOTE_APPROVAL_MODES,
+  type RemoteChatSettingsPatch,
+  type RemoteCommand,
+  type RemoteCommandResult,
+  type RemoteProjectRef
+} from '../../shared/remoteAccess'
 import type { AgentRunSignal } from '../agent-v3/host/runObserver'
 import { AuthThrottle } from '../networkV2/ServerAuth'
 import { listenOnce } from '../services/http/listen'
 import type { RemoteAuth, RemoteDevice } from './remoteAuth'
-import { chatIdForAgentSession, listRemoteChats, readRemoteChat } from './remoteData'
+import { chatIdForAgentSession, findChatMedia, listRemoteChats, readRemoteChat } from './remoteData'
 import { REMOTE_PAGE_HTML } from './remotePage'
 
 export type { RemoteCommand, RemoteCommandResult }
@@ -44,7 +50,16 @@ export interface RemoteProduct {
 }
 
 /** 本机支持的可选能力；手机按它决定显示哪些操作 */
-const FEATURES = ['newChat', 'stop', 'approvals', 'questions']
+const FEATURES = [
+  'newChat',
+  'stop',
+  'approvals',
+  'questions',
+  'settings',
+  'manage',
+  'media',
+  'steer'
+]
 
 export interface RemoteServerDeps {
   auth: RemoteAuth
@@ -52,6 +67,38 @@ export interface RemoteServerDeps {
   userData: string
   sendCommand(command: RemoteCommand): Promise<RemoteCommandResult>
   observe(listener: (signal: AgentRunSignal) => void): () => void
+  /** 把一张本地图缩到最长边不超过 maxEdge，回 JPEG。读不了回 null */
+  renderImage?(path: string, maxEdge: number): Promise<Buffer | null>
+}
+
+/** 图的两档尺寸：列表里的缩略图、点开看的大图（经中转也要塞得进 1MB 一帧） */
+const IMAGE_EDGE = { thumb: 360, full: 1280 } as const
+
+function settingsPatch(body: unknown): RemoteChatSettingsPatch | null {
+  if (!body || typeof body !== 'object') return null
+  const raw = body as Record<string, unknown>
+  const patch: RemoteChatSettingsPatch = {}
+  const model = raw.model as Record<string, unknown> | undefined
+  if (model !== undefined) {
+    if (typeof model?.providerId !== 'string' || typeof model?.modelId !== 'string') return null
+    patch.model = { providerId: model.providerId, modelId: model.modelId }
+  }
+  if (raw.approvalMode !== undefined) {
+    if (!(REMOTE_APPROVAL_MODES as readonly unknown[]).includes(raw.approvalMode)) return null
+    patch.approvalMode = raw.approvalMode as RemoteChatSettingsPatch['approvalMode']
+  }
+  if (raw.thinkingLevel !== undefined) {
+    if (typeof raw.thinkingLevel !== 'string') return null
+    patch.thinkingLevel = raw.thinkingLevel
+  }
+  return patch
+}
+
+function projectRef(value: unknown): RemoteProjectRef | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const raw = value as Record<string, unknown>
+  if (typeof raw.name !== 'string' || !raw.name.trim()) return undefined
+  return { name: raw.name.trim(), ...(typeof raw.path === 'string' ? { path: raw.path } : {}) }
 }
 
 /** 推给手机的事件：runObserver 的信号带上对话 id */
@@ -211,12 +258,79 @@ export class RemoteServer {
       res.status(result.ok ? 200 : 409).json(result)
     }
 
+    /** 查询类命令：渲染层回 data */
+    const query = async (res: Response, command: RemoteCommand): Promise<void> => {
+      const result = await this.deps.sendCommand(command)
+      if (result.ok) res.json(result.data ?? {})
+      else res.status(409).json(result)
+    }
+
+    app.get('/rc/options', authed, (_req, res) => query(res, { type: 'options' }))
+
+    app.get('/rc/chats/:id/settings', authed, (req, res) =>
+      query(res, { type: 'getSettings', chatId: String(req.params.id) })
+    )
+
+    app.post('/rc/chats/:id/settings', authed, operate, async (req, res) => {
+      const settings = settingsPatch(req.body)
+      if (!settings) return res.status(400).json({ error: 'badRequest' })
+      return run(res, { type: 'setSettings', chatId: String(req.params.id), settings })
+    })
+
+    app.post('/rc/chats/:id/rename', authed, operate, async (req, res) => {
+      const title = String(req.body?.title ?? '').trim()
+      if (!title) return res.status(400).json({ error: 'empty' })
+      return run(res, { type: 'rename', chatId: String(req.params.id), title })
+    })
+
+    app.post('/rc/chats/:id/pin', authed, operate, async (req, res) =>
+      run(res, { type: 'pin', chatId: String(req.params.id), pinned: req.body?.pinned !== false })
+    )
+
+    app.post('/rc/chats/:id/archive', authed, operate, async (req, res) =>
+      run(res, {
+        type: 'archive',
+        chatId: String(req.params.id),
+        archived: req.body?.archived !== false
+      })
+    )
+
+    app.post('/rc/chats/:id/delete', authed, operate, async (req, res) =>
+      run(res, { type: 'delete', chatId: String(req.params.id) })
+    )
+
+    // 图按编号要：这边从对话记录里认回路径，手机点不了名要任意文件
+    app.get('/rc/chats/:id/media/:mediaId', authed, async (req, res) => {
+      const render = this.deps.renderImage
+      const path = await findChatMedia(
+        this.deps.userData,
+        String(req.params.id),
+        String(req.params.mediaId)
+      )
+      if (!render || !path) return res.status(404).json({ error: 'notFound' })
+      const edge = req.query.size === 'full' ? IMAGE_EDGE.full : IMAGE_EDGE.thumb
+      const image = await render(path, edge).catch(() => null)
+      if (!image) return res.status(404).json({ error: 'notFound' })
+      res.setHeader('Cache-Control', 'private, max-age=86400')
+      return res.type('image/jpeg').send(image)
+    })
+
     app.post('/rc/chats', authed, operate, async (req, res) => {
       const text = String(req.body?.text ?? '').trim()
       if (!text) return res.status(400).json({ error: 'empty' })
       if (text.length > MAX_TEXT_LENGTH) return res.status(413).json({ error: 'tooLong' })
+      const settings =
+        req.body?.settings === undefined ? undefined : settingsPatch(req.body.settings)
+      if (settings === null) return res.status(400).json({ error: 'badRequest' })
+      const project = projectRef(req.body?.project)
       const chatId = `remote-${Date.now()}-${randomBytes(3).toString('hex')}`
-      const result = await this.deps.sendCommand({ type: 'new', chatId, text })
+      const result = await this.deps.sendCommand({
+        type: 'new',
+        chatId,
+        text,
+        ...(settings ? { settings } : {}),
+        ...(project ? { project } : {})
+      })
       return res.status(result.ok ? 200 : 409).json(result.ok ? { ok: true, chatId } : result)
     })
 

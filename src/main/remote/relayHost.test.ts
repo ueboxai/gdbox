@@ -86,6 +86,21 @@ beforeEach(async () => {
     join(dir, 'chat-history', 'chat-sessions.json'),
     JSON.stringify({ sessions: [{ id: 'chat1', title: '经中转', updatedAt: 1 }] })
   )
+  writeFileSync(
+    join(dir, 'chat-history', 'sessions', 'chat1.json'),
+    JSON.stringify({
+      messages: [
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: '图',
+          agentProcess: [
+            { type: 'tool-result', data: { result: { image_paths: ['C:/shots/a.png'] } } }
+          ]
+        }
+      ]
+    })
+  )
 
   relayServer = fakeRelay('plan-key')
   await new Promise<void>((resolve) => relayServer.listen(0, '127.0.0.1', () => resolve()))
@@ -97,7 +112,8 @@ beforeEach(async () => {
     product: { id: 'gdbox', name: 'GDBox' },
     userData: dir,
     sendCommand: async () => ({ ok: true }),
-    observe: () => () => undefined
+    observe: () => () => undefined,
+    renderImage: async () => Buffer.from([0xff, 0xd8, 0x00, 0x7f])
   })
   await local.start(0, '127.0.0.1')
 
@@ -136,6 +152,7 @@ async function phone(): Promise<{
   ): Promise<{
     status: number
     data: Record<string, unknown>
+    raw: Record<string, unknown>
   }>
   raw: WebSocket
   replies: unknown[]
@@ -166,7 +183,13 @@ async function phone(): Promise<{
     request: (method, path, body, token) =>
       new Promise((resolve) => {
         const id = String(next++)
-        waiters.set(id, (m) => resolve({ status: m.status, data: JSON.parse(m.body || '{}') }))
+        waiters.set(id, (m) =>
+          resolve({
+            status: m.status,
+            data: (m as { encoding?: string }).encoding ? {} : JSON.parse(m.body || '{}'),
+            raw: m as unknown as Record<string, unknown>
+          })
+        )
         ws.send(
           sealFrame(key, HOST_ID, {
             kind: 'req',
@@ -198,6 +221,25 @@ describe('经中转远程控制', () => {
 
     const chats = await p.request('GET', '/rc/chats', undefined, String(paired.data.token))
     expect((chats.data.chats as { title: string }[])[0].title).toBe('经中转')
+    p.raw.close()
+  })
+
+  it('图这类二进制经中转用 base64 传，字节不变', async () => {
+    startHost()
+    await vi.waitFor(() => expect(statuses).toContain('online'))
+    const p = await phone()
+    const { code } = auth.createPairing('read')
+    const paired = await p.request('POST', '/rc/pair', { code, name: 'Phone' })
+    const image = await p.request(
+      'GET',
+      '/rc/chats/chat1/media/0.0',
+      undefined,
+      String(paired.data.token)
+    )
+    expect(image.status).toBe(200)
+    expect(image.raw.encoding).toBe('base64')
+    expect(image.raw.contentType).toContain('image/jpeg')
+    expect([...Buffer.from(String(image.raw.body), 'base64')]).toEqual([0xff, 0xd8, 0x00, 0x7f])
     p.raw.close()
   })
 

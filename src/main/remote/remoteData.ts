@@ -4,7 +4,8 @@
  * 渲染层每 2 秒节流写一次盘，所以正在跑的那一轮在盘上会落后一点；实时进度走
  * `runObserver` 的信号，跑完再来这里读一次就齐了。
  *
- * 只给手机看得懂的东西：正文和用过的工具名。附件、思考过程、元数据都不出这台机器。
+ * 只给手机看得懂的东西：正文、用过的工具名、工具产出的图。附件、思考过程、元数据都不出这台机器；
+ * 图只给编号，手机按编号来要，这边再从对话记录里认回路径 —— 手机没法点名要任意文件。
  */
 
 import { promises as fs } from 'node:fs'
@@ -20,6 +21,13 @@ export interface RemoteChatSummary {
   project?: string
   /** 内核 session id，和 runObserver 信号里的 sessionId 对得上 */
   agentSessionId?: string
+  pinned?: boolean
+}
+
+export interface RemoteChatMedia {
+  /** `<消息序号>.<第几张>`，按它来要图 */
+  id: string
+  kind: 'image'
 }
 
 export interface RemoteChatMessage {
@@ -27,6 +35,7 @@ export interface RemoteChatMessage {
   role: 'user' | 'assistant'
   text: string
   tools: string[]
+  media?: RemoteChatMedia[]
   status?: string
   outcome?: string
 }
@@ -39,6 +48,7 @@ interface StoredSession {
   project?: { projectName?: unknown } | null
   archived?: unknown
   agentSessionId?: unknown
+  pinned?: unknown
 }
 
 const str = (value: unknown): string => (typeof value === 'string' ? value : '')
@@ -55,17 +65,25 @@ async function readSessions(userData: string): Promise<StoredSession[]> {
 }
 
 export async function listRemoteChats(userData: string): Promise<RemoteChatSummary[]> {
-  return (await readSessions(userData))
-    .filter((session) => str(session.id) && session.archived !== true)
-    .map((session) => ({
-      id: str(session.id),
-      title: str(session.title) || str(session.id),
-      updatedAt: Number(session.updatedAt) || 0,
-      ...(str(session.lastMessagePreview) ? { preview: str(session.lastMessagePreview) } : {}),
-      ...(str(session.project?.projectName) ? { project: str(session.project?.projectName) } : {}),
-      ...(str(session.agentSessionId) ? { agentSessionId: str(session.agentSessionId) } : {})
-    }))
-    .sort((a, b) => b.updatedAt - a.updatedAt)
+  return (
+    (await readSessions(userData))
+      .filter((session) => str(session.id) && session.archived !== true)
+      .map((session) => ({
+        id: str(session.id),
+        title: str(session.title) || str(session.id),
+        updatedAt: Number(session.updatedAt) || 0,
+        ...(str(session.lastMessagePreview) ? { preview: str(session.lastMessagePreview) } : {}),
+        ...(str(session.project?.projectName)
+          ? { project: str(session.project?.projectName) }
+          : {}),
+        ...(str(session.agentSessionId) ? { agentSessionId: str(session.agentSessionId) } : {}),
+        ...(session.pinned === true ? { pinned: true } : {})
+      }))
+      // 置顶的在前，和桌面侧边栏一样
+      .sort(
+        (a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false) || b.updatedAt - a.updatedAt
+      )
+  )
 }
 
 /** 内核 session id → 对话 id。对不上回空串 */
@@ -77,6 +95,15 @@ export async function chatIdForAgentSession(
     (session) => str(session.agentSessionId) === agentSessionId
   )
   return match ? str(match.id) : ''
+}
+
+interface StoredMessage {
+  id?: unknown
+  role?: unknown
+  content?: unknown
+  agentProcess?: unknown
+  status?: unknown
+  outcome?: unknown
 }
 
 function textOf(content: unknown): string {
@@ -96,31 +123,96 @@ function toolsOf(process: unknown): string[] {
     .filter(Boolean)
 }
 
+const IMAGE_FILE = /\.(png|jpe?g|webp|gif|bmp)$/i
+const ABSOLUTE = /^([A-Za-z]:[\\/]|\/)/
+
+function imagePath(value: unknown): string | null {
+  return typeof value === 'string' && ABSOLUTE.test(value) && IMAGE_FILE.test(value) ? value : null
+}
+
+/**
+ * 工具产出的图：生图的 `image_paths`、截图的 `screenshot_path`、老截图工具的 `path`。
+ * 和桌面 `agentToolMedia.ts` 认同一批字段；`path` 太泛，必须是绝对路径且是图片扩展名。
+ */
+function mediaPathsOf(process: unknown): string[] {
+  if (!Array.isArray(process)) return []
+  const paths: string[] = []
+  for (const item of process) {
+    if (item?.type !== 'tool-result') continue
+    let result: unknown = item.data?.result
+    if (typeof result === 'string') {
+      try {
+        result = JSON.parse(result)
+      } catch {
+        continue
+      }
+    }
+    if (!result || typeof result !== 'object') continue
+    const record = result as Record<string, unknown>
+    const list = Array.isArray(record.image_paths)
+      ? record.image_paths.map(imagePath).filter((path): path is string => Boolean(path))
+      : []
+    if (list.length > 0) {
+      paths.push(...list)
+      continue
+    }
+    const single = imagePath(record.screenshot_path) ?? imagePath(record.path)
+    if (single) paths.push(single)
+  }
+  return [...new Set(paths)]
+}
+
+async function readMessages(userData: string, chatId: string): Promise<unknown[] | null> {
+  if (!(await readSessions(userData)).some((session) => str(session.id) === chatId)) return null
+  try {
+    const messages = (
+      JSON.parse(
+        await fs.readFile(join(userData, 'chat-history', 'sessions', fileNameFor(chatId)), 'utf8')
+      ) as { messages?: unknown }
+    ).messages
+    return Array.isArray(messages) ? messages : []
+  } catch {
+    return []
+  }
+}
+
+/** 编号认回路径。认不出回 null */
+export async function findChatMedia(
+  userData: string,
+  chatId: string,
+  mediaId: string
+): Promise<string | null> {
+  const match = /^(\d+)\.(\d+)$/.exec(mediaId)
+  if (!match) return null
+  const messages = await readMessages(userData, chatId)
+  const message = messages?.[Number(match[1])] as { agentProcess?: unknown } | undefined
+  return mediaPathsOf(message?.agentProcess)[Number(match[2])] ?? null
+}
+
 /** 一条对话的消息。对话不存在回 null */
 export async function readRemoteChat(
   userData: string,
   chatId: string
 ): Promise<RemoteChatMessage[] | null> {
-  if (!(await readSessions(userData)).some((session) => str(session.id) === chatId)) return null
-  let messages: unknown
-  try {
-    messages = (
-      JSON.parse(
-        await fs.readFile(join(userData, 'chat-history', 'sessions', fileNameFor(chatId)), 'utf8')
-      ) as { messages?: unknown }
-    ).messages
-  } catch {
-    return []
-  }
-  if (!Array.isArray(messages)) return []
+  const messages = (await readMessages(userData, chatId)) as StoredMessage[] | null
+  if (!messages) return null
   return messages
-    .filter((message) => message?.role === 'user' || message?.role === 'assistant')
-    .map((message, index) => ({
+    .map((message, index) => ({ message, index }))
+    .filter(({ message }) => message?.role === 'user' || message?.role === 'assistant')
+    .map(({ message, index }) => ({
       id: str(message.id) || String(index),
-      role: message.role,
+      role: message.role as RemoteChatMessage['role'],
       text: textOf(message.content),
       tools: toolsOf(message.agentProcess),
+      ...mediaOf(message.agentProcess, index),
       ...(str(message.status) ? { status: str(message.status) } : {}),
       ...(str(message.outcome) ? { outcome: str(message.outcome) } : {})
     }))
+}
+
+function mediaOf(process: unknown, index: number): { media?: RemoteChatMedia[] } {
+  const paths = mediaPathsOf(process)
+  return paths.length
+    ? { media: paths.map((_, k) => ({ id: `${index}.${k}`, kind: 'image' as const })) }
+    : {}
 }

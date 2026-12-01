@@ -1823,7 +1823,7 @@ declare global {
       onCommand: (
         handler: (command: import('../shared/remoteAccess').RemoteCommandMessage) => void
       ) => () => void
-      reply: (result: { id: string; ok: boolean; error?: string }) => void
+      reply: (result: { id: string; ok: boolean; error?: string; data?: unknown }) => void
     }
     /** 实时语音连接。密钥只在主进程，渲染层只负责麦克风与喇叭 */
     realtimeVoice: {
