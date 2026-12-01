@@ -244,6 +244,22 @@ describe('listToolCatalog', () => {
     // 生成资源说明长、只在要素材时用，留在折叠区
     expect(byName.get('gen_sprite')).toBe(false)
   })
+
+  it('七个基本功工具默认常驻，且锁在打开位置', () => {
+    const basics = [
+      'edit_local_file',
+      'find_local_files',
+      'grep_local_files',
+      'list_local_dir',
+      'read_local_file',
+      'run_shell_command',
+      'write_local_file'
+    ]
+    const catalog = listToolCatalog()
+    const alwaysOn = catalog.filter((entry) => entry.alwaysOn)
+    expect(alwaysOn.map((entry) => entry.name).sort()).toEqual(basics)
+    expect(alwaysOn.every((entry) => entry.defaultResident)).toBe(true)
+  })
 })
 
 /*

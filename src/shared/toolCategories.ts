@@ -86,6 +86,7 @@ export interface ToolSummary {
   description: string
   risk: string
   defaultResident: boolean
+  alwaysOn: boolean
 }
 
 export interface ToolCategoryGroup<T> {

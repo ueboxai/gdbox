@@ -84,8 +84,32 @@ export const RESIDENT_TOOL_GROUPS = new Set<string>(['local', 'godot', 'godot.ed
  * 是唯一的加载入口，把它们挪出常驻区就没人能再加载任何工具；`ask_user` 是模型
  * 卡住时唯一能问人的通道；`task` 是派生子任务的入口。这几个被关掉的失败方式是
  * 「助手整个不动了，而设置页上看不出为什么」—— 不给这个开关。
+ * 外加 `BASIC_TOOL_NAMES` 那七个基本功工具。
  */
+/**
+ * 基本功工具：读写本机文件、查找、跑命令。两种模式下都在清单里，设置页列出来但锁在打开位置。
+ *
+ * 2026-12-02 加。用户反馈：工具搜索模式下把 `run_shell_command` 关成按需加载之后，
+ * 助手说找不到这个工具。这几个是做任何事都要用的底座，模型默认它们在手边，
+ * 不会为了「跑条命令」先去搜一次；Claude Code 的延迟工具也是这样分的
+ * （Bash / Read / Edit / Grep 常驻，其余按需）。七个定义的体积由
+ * `toolSearchCatalog.test.ts` 的常驻字节门禁盯着。
+ *
+ * 只读 / Ask 对话里写文件和命令行照样不给：`applyFinalToolPolicy` 先按风险滤过，
+ * 常驻只在滤剩下的池子里生效。
+ */
+export const BASIC_TOOL_NAMES = new Set<string>([
+  'read_local_file',
+  'list_local_dir',
+  'find_local_files',
+  'grep_local_files',
+  'write_local_file',
+  'edit_local_file',
+  'run_shell_command'
+])
+
 export const ALWAYS_RESIDENT_TOOL_NAMES = new Set<string>([
+  ...BASIC_TOOL_NAMES,
   'load_skill',
   'read_skill_resource',
   'search_tools',
@@ -109,7 +133,11 @@ export const ALWAYS_RESIDENT_TOOL_NAMES = new Set<string>([
 
 /** 没人动过设置时，这个工具是不是常驻。设置页拿它当每一条的默认值 */
 export function isDefaultResidentTool(tool: GroupedTool): boolean {
-  return CORE_NAMES.has(tool.name) || RESIDENT_TOOL_GROUPS.has(toolSearchGroup(tool))
+  return (
+    CORE_NAMES.has(tool.name) ||
+    BASIC_TOOL_NAMES.has(tool.name) ||
+    RESIDENT_TOOL_GROUPS.has(toolSearchGroup(tool))
+  )
 }
 
 /**
@@ -337,7 +365,7 @@ Loaded groups are never evicted, and there is no cap on how many you may load: a
  */
 export const TOOL_SEARCH_FIXED_RULES = `
 <tool_search_beta>
-Your tool list stays the same for the whole conversation. Every capability not in it (file, shell, web, browser and every engine tool) is reached through call_tool.
+Your tool list stays the same for the whole conversation. Every capability not in it (web, browser and every engine tool) is reached through call_tool.
 For a task matching a skill, call load_skill first: its result ends with the full definitions (name, description, JSON schema of the arguments) of the tools the skill uses. read_skill_resource does the same for tools named in that resource. search_tools is the fallback: it returns full definitions of the matching tools, and names returns exact definitions for tool names seen in skills or earlier messages. Search before deciding a capability is unavailable or writing a shell/Python workaround.
 To use one of those tools, call call_tool with {"name": "<tool name>", "arguments": {...}} following its schema. A definition that appeared earlier in this conversation stays valid; you do not need to fetch it again. Tool names appearing in system instructions, skills or earlier messages are called the same way.
 Permissions, approval, validation and execution are exactly the same as calling the tool directly. When the arguments do not match, the error returns the tool's schema so you can fix them.

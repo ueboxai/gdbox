@@ -40,7 +40,7 @@ import { createProjectListTool } from './adapted/project/listProjects'
 import { createLocalWriteTools, createShellTool } from './builtin/localShell'
 import { mcpTools } from './builtin/mcpConnect'
 import { createBrowserTools } from './builtin/browser'
-import { isDefaultResidentTool } from './builtin/toolSearch'
+import { BASIC_TOOL_NAMES, isDefaultResidentTool } from './builtin/toolSearch'
 import { estimateTokens } from '../../../shared/tokenBudget'
 import { formatSkillLint, isSkillFile, lintSkillFile } from '../capabilities/skillLint'
 import type { WebContents } from 'electron'
@@ -400,6 +400,8 @@ export interface ToolCatalogEntry {
   risk: ToolRisk
   /** 没人动过设置时，工具搜索模式下它是不是常驻 */
   defaultResident: boolean
+  /** 基本功工具：两种模式下都在清单里，设置页锁在打开位置。见 `BASIC_TOOL_NAMES` */
+  alwaysOn: boolean
   /**
    * 这一条塞进每次请求要花多少 token（名字 + 说明 + 参数表）。
    *
@@ -420,6 +422,7 @@ export function listToolCatalog(deps: BuildToolsDeps = {}): ToolCatalogEntry[] {
       description: tool.description,
       risk: tool.unrealBox.risk,
       defaultResident: isDefaultResidentTool(tool),
+      alwaysOn: BASIC_TOOL_NAMES.has(tool.name),
       tokens: estimateTokens(
         JSON.stringify({
           name: tool.name,

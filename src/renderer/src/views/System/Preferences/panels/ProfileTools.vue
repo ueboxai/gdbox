@@ -37,6 +37,7 @@
  * ## 不可撤销的那批列出来，但关不掉
  *
  * 全量模式下它们的开关是灰的、锁在打开位置，理由见 `lockedOn()`。
+ * 基本功工具（读写文件、查找、命令行）两种模式都锁在打开位置。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -129,9 +130,19 @@ const groups = computed(() => groupToolsByCategory(visibleTools.value))
  *
  * 工具搜索模式下不锁：那边关掉不等于不可用，只是改成按需加载，
  * 没有「把能力拿走」这回事，也就没什么要拦的。
+ *
+ * 基本功工具（`alwaysOn`：读写文件、查找、命令行）两种模式都锁：关成按需加载后
+ * 模型不会为了跑条命令先去搜一次，表现就是「助手说没有这个工具」。
  */
 function lockedOn(tool: AgentV3ToolSummary): boolean {
-  return !toolSearchEnabled.value && tool.risk === 'destructive'
+  return tool.alwaysOn || (!toolSearchEnabled.value && tool.risk === 'destructive')
+}
+
+function toggleLabel(tool: AgentV3ToolSummary): string {
+  if (tool.alwaysOn) return t('profile.tools.alwaysOnToggleLabel', { name: tool.name })
+  return lockedOn(tool)
+    ? t('profile.tools.lockedToggleLabel', { name: tool.name })
+    : t('profile.tools.toggleLabel', { name: tool.name })
 }
 
 /** 整组都关不掉时，大类那个开关也跟着锁住 —— 否则点了没反应 */
@@ -408,11 +419,8 @@ onMounted(refresh)
                 :class="{ locked: lockedOn(tool) }"
                 :checked="isOn(tool)"
                 :disabled="!prefsLoaded || !!savingKey || lockedOn(tool)"
-                :aria-label="
-                  lockedOn(tool)
-                    ? $t('profile.tools.lockedToggleLabel', { name: tool.name })
-                    : $t('profile.tools.toggleLabel', { name: tool.name })
-                "
+                :aria-label="toggleLabel(tool)"
+                :title="tool.alwaysOn ? $t('profile.tools.alwaysOnHint') : undefined"
                 @update:checked="(value: boolean) => toggleTool(tool, value)"
               />
             </li>

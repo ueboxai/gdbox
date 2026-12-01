@@ -3412,6 +3412,8 @@ export default {
       listNoteSearchNoCost: '常驻 {on} / {total} 个，其余按需加载。',
       lockedHint: '不可撤销的工具无法关闭，此类工具由每一步的审批控制，而非本清单。',
       lockedToggleLabel: '{name}：不可撤销的工具不能关闭',
+      alwaysOnHint: '基础工具始终提供。',
+      alwaysOnToggleLabel: '{name}：基础工具不能关闭',
       categoryToggleLabel: '{name}：已开启 {on} / {total}',
       toggleLabel: '开关 {name}',
       searchPlaceholder: '搜索工具名或说明',

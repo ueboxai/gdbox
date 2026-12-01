@@ -9,6 +9,7 @@ vi.mock('../../core/projectTargetContext', async (importOriginal) =>
 
 import { buildSystemPrompt, resolveAgentTools, type SessionContext } from '../../core/createAgent'
 import {
+  BASIC_TOOL_NAMES,
   createToolSearch,
   groupDomainTerms,
   RESIDENT_TOOL_GROUPS,
@@ -85,6 +86,25 @@ describe('真实工具库检索回归', () => {
         name
       ).toBe(false)
     }
+  })
+
+  // 用户反馈：把 run_shell_command 关成按需加载后，助手说找不到这个工具
+  it.each([false, true])('基本功工具关不成按需加载（固定清单 %s）', (fixed) => {
+    const off = Object.fromEntries([...BASIC_TOOL_NAMES].map((name) => [name, false]))
+    const names = createToolSearch(catalog, () => catalog, off, { fixed })
+      .getTools()
+      .map((tool) => tool.name)
+    expect(names).toEqual(expect.arrayContaining([...BASIC_TOOL_NAMES]))
+  })
+
+  it('只读对话里基本功工具只留只读的那几个', () => {
+    const tools = resolveAgentTools({ ...ctx, readOnly: true }, [], task)
+    const names = createToolSearch(tools, () => tools)
+      .getTools()
+      .map((tool) => tool.name)
+    expect(names).toContain('read_local_file')
+    for (const name of ['write_local_file', 'edit_local_file', 'run_shell_command'])
+      expect(names).not.toContain(name)
   })
 
   /**

@@ -3533,6 +3533,8 @@ First work out why the install failed from the output above. If you can run comm
       lockedHint:
         'Irreversible tools cannot be turned off — what holds them back is the per-step approval, not this list.',
       lockedToggleLabel: '{name}: irreversible tools cannot be turned off',
+      alwaysOnHint: 'Basic tools are always provided.',
+      alwaysOnToggleLabel: '{name}: basic tools cannot be turned off',
       categoryToggleLabel: '{name}: {on} of {total} on',
       toggleLabel: 'Toggle {name}',
       searchPlaceholder: 'Search tool names or descriptions',

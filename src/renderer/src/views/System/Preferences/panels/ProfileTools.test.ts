@@ -17,6 +17,7 @@ const CATALOG: AgentV3ToolSummary[] = [
     description: '检查项目报错。【参数说明】：scene 要检查的场景（选填）',
     risk: 'mutating',
     defaultResident: false,
+    alwaysOn: false,
     tokens: 400
   },
   {
@@ -25,6 +26,7 @@ const CATALOG: AgentV3ToolSummary[] = [
     description: '运行项目',
     risk: 'mutating',
     defaultResident: false,
+    alwaysOn: false,
     tokens: 400
   },
   {
@@ -33,6 +35,7 @@ const CATALOG: AgentV3ToolSummary[] = [
     description: '没登记大类的工具',
     risk: 'mutating',
     defaultResident: false,
+    alwaysOn: false,
     tokens: 400
   },
   {
@@ -41,6 +44,7 @@ const CATALOG: AgentV3ToolSummary[] = [
     description: '生成一张精灵图',
     risk: 'mutating',
     defaultResident: false,
+    alwaysOn: false,
     tokens: 400
   },
   {
@@ -49,6 +53,7 @@ const CATALOG: AgentV3ToolSummary[] = [
     description: '读本机文件',
     risk: 'safe',
     defaultResident: true,
+    alwaysOn: false,
     tokens: 300
   },
   {
@@ -57,6 +62,7 @@ const CATALOG: AgentV3ToolSummary[] = [
     description: '删掉一个节点',
     risk: 'destructive',
     defaultResident: false,
+    alwaysOn: false,
     tokens: 100
   }
 ]
@@ -365,6 +371,41 @@ describe('工具清单', () => {
       })
       wrapper.unmount()
     })
+  })
+
+  // 用户反馈：工具搜索模式下把命令行关掉后，助手说找不到这个工具
+  it.each([false, true])('基本功工具锁在打开位置（工具搜索 %s）', async (toolSearch) => {
+    listTools.mockResolvedValue({
+      tools: [
+        {
+          name: 'run_shell_command',
+          namespace: 'local.shell',
+          description: '执行一条 shell 命令',
+          risk: 'destructive',
+          defaultResident: true,
+          alwaysOn: true,
+          tokens: 500
+        },
+        ...CATALOG
+      ]
+    })
+    getSettings.mockResolvedValue({
+      agentToolSearchEnabled: toolSearch,
+      agentDisabledTools: ['run_shell_command'],
+      agentResidentTools: { run_shell_command: false }
+    })
+    const wrapper = panel()
+    await flushPromises()
+    await categoryHead(wrapper, 'profile.tools.category.box').trigger('click')
+
+    const toggle = toolToggle(wrapper, 'run_shell_command')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    expect(toggle.attributes('disabled')).toBeDefined()
+    expect(toggle.attributes('title')).toBe('profile.tools.alwaysOnHint')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(setSettings).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   /*

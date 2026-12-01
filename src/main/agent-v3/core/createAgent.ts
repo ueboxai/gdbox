@@ -629,8 +629,9 @@ function applyFinalToolPolicy(
    * 两份状态各管各的模式 —— 一个人在全量模式下关掉整摊 PCG，切到搜索模式
    * 不该发现 PCG 连搜都搜不到，那是他没点过的第二件事。
    *
-   * `ALWAYS_RESIDENT_TOOL_NAMES` 里那几个不受这道滤影响：设置页压根不列它们，
-   * 但配置文件是能手改的，而它们被关掉的表现是「助手整个不动了」。
+   * `ALWAYS_RESIDENT_TOOL_NAMES` 里那几个不受这道滤影响：设置页不列它们或锁着开关
+   * （基本功工具），但配置文件是能手改的、老配置里也可能留着，而它们被关掉的表现是
+   * 「助手整个不动了」。
    */
   if (ctx.disabledToolNames?.length && !ctx.toolSearchEnabled) {
     const off = new Set(ctx.disabledToolNames)

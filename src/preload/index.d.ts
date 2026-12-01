@@ -3333,6 +3333,8 @@ declare global {
     risk: 'safe' | 'mutating' | 'destructive'
     /** 没人动过设置时，工具搜索模式下它是不是常驻 */
     defaultResident: boolean
+    /** 基本功工具（读写文件、查找、命令行）：两种模式下都提供，开关锁在打开位置 */
+    alwaysOn: boolean
     /** 这一条塞进每次请求大约多少 token（名字 + 说明 + 参数表），偏保守 */
     tokens: number
   }
