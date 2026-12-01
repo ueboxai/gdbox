@@ -80,7 +80,7 @@ export async function runRemoteCommand(
   command: RemoteCommand,
   deps: RemoteCommandDeps
 ): Promise<RemoteOutcome> {
-  const { chatStore, chatMsgStore, streamStore, approvals } = deps
+  const { chatStore, streamStore, approvals } = deps
   if (command.type === 'options') return { data: await deps.settings.options() }
   if (command.type === 'new') {
     if (chatStore.sessionById(command.chatId)) return 'exists'

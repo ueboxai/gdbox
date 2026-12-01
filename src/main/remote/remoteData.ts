@@ -154,7 +154,9 @@ function filesOf(value: unknown): { files?: RemoteChatFile[] } {
   const files = value
     .map((item) => ({
       name: str(item?.fileName),
-      kind: (FILE_KINDS.has(str(item?.kind)) ? str(item?.kind) : 'document') as RemoteChatFile['kind']
+      kind: (FILE_KINDS.has(str(item?.kind))
+        ? str(item?.kind)
+        : 'document') as RemoteChatFile['kind']
     }))
     .filter((file) => file.name)
   return files.length ? { files } : {}

@@ -67,7 +67,16 @@ export const CHAT_VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv', 'avi'
  * 厂商那边是同一套接口，只是请求分片不同（见 `configuredVideoAnalysis`）。
  * 所以用户勾一次「视频」能力，音视频都能用，不用再单勾一次。
  */
-export const CHAT_AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac', 'opus', 'aiff'])
+export const CHAT_AUDIO_EXTENSIONS = new Set([
+  'mp3',
+  'wav',
+  'flac',
+  'ogg',
+  'm4a',
+  'aac',
+  'opus',
+  'aiff'
+])
 
 /** 附件种类。卡片据此选图标和颜色 */
 export type AttachmentKind = NonNullable<ExcelFileInfo['kind']>

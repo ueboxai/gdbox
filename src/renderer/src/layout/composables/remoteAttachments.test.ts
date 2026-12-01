@@ -49,7 +49,9 @@ describe('prepareTurn', () => {
     expect(turn.context).toBe(
       ['### 文件：说明.pdf', '### 文件：数值.xlsx', '路径：D:/u/pack.zip'].join('\n\n---\n\n')
     )
-    expect(turn.mediaFiles).toEqual([{ filePath: 'D:/u/clip.mp4', fileName: 'clip.mp4', kind: 'video' }])
+    expect(turn.mediaFiles).toEqual([
+      { filePath: 'D:/u/clip.mp4', fileName: 'clip.mp4', kind: 'video' }
+    ])
     expect(turn.files).toEqual([
       { fileName: '说明.pdf', kind: 'document' },
       { fileName: '数值.xlsx', kind: 'excel' },

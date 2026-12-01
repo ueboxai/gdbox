@@ -395,14 +395,22 @@ describe('RemoteServer', () => {
     expect((await post('/rc/uploads', reader, { name: 'a.txt', size: 3 })).status).toBe(403)
 
     const token = await pair('operate')
-    expect((await post('/rc/uploads', token, { name: 'big.zip', size: 51 * 1024 * 1024 })).status).toBe(413)
-    const begun = await post('/rc/uploads', token, { name: '笔记.txt', size: 300_000, mime: 'text/plain' })
+    expect(
+      (await post('/rc/uploads', token, { name: 'big.zip', size: 51 * 1024 * 1024 })).status
+    ).toBe(413)
+    const begun = await post('/rc/uploads', token, {
+      name: '笔记.txt',
+      size: 300_000,
+      mime: 'text/plain'
+    })
     const { id } = (await begun.json()) as { id: string }
 
     // 一片 300KB，base64 后超过普通请求的 64KB 上限，分片路由单独放宽
     const data = Buffer.alloc(300_000, 97).toString('base64')
     expect((await post(`/rc/uploads/${id}/chunk`, token, { index: 0, data })).status).toBe(200)
-    expect((await post('/rc/chats/chat1/send', token, { text: 'x'.repeat(70_000) })).status).toBe(413)
+    expect((await post('/rc/chats/chat1/send', token, { text: 'x'.repeat(70_000) })).status).toBe(
+      413
+    )
     const finished = await post(`/rc/uploads/${id}/finish`, token, {})
     expect(await finished.json()).toEqual({ ok: true, id, name: '笔记.txt', size: 300_000 })
 
@@ -420,13 +428,19 @@ describe('RemoteServer', () => {
         }
       ]
     })
-    expect((await post('/rc/chats/chat1/send', token, { text: 'hi', files: ['nope'] })).status).toBe(400)
+    expect(
+      (await post('/rc/chats/chat1/send', token, { text: 'hi', files: ['nope'] })).status
+    ).toBe(400)
     expect((await post('/rc/chats/chat1/send', token, { text: '', files: [] })).status).toBe(400)
 
     const created = await post('/rc/chats', token, { text: '', files: [id] })
     expect(created.status).toBe(200)
     expect(sendCommand).toHaveBeenLastCalledWith(
-      expect.objectContaining({ type: 'new', text: '', attachments: [expect.objectContaining({ name: '笔记.txt' })] })
+      expect.objectContaining({
+        type: 'new',
+        text: '',
+        attachments: [expect.objectContaining({ name: '笔记.txt' })]
+      })
     )
   })
 })
