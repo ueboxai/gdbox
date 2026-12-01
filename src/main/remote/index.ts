@@ -18,7 +18,7 @@ import { promises as fs } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 
-import { app, ipcMain } from 'electron'
+import { app, ipcMain, nativeImage } from 'electron'
 
 import { findMainWindow } from '../appWindows'
 import { observeAgentRuns } from '../agent-v3/host/runObserver'
@@ -120,6 +120,23 @@ function lanAddresses(): string[] {
   return list
 }
 
+/** 手机看图：缩到最长边不超过 maxEdge 再压成 JPEG，经中转也塞得进一帧 */
+async function renderImage(path: string, maxEdge: number): Promise<Buffer | null> {
+  const image = nativeImage.createFromPath(path)
+  if (image.isEmpty()) return null
+  const { width, height } = image.getSize()
+  const scale = Math.min(1, maxEdge / Math.max(width, height))
+  const out =
+    scale < 1
+      ? image.resize({
+          width: Math.round(width * scale),
+          height: Math.round(height * scale),
+          quality: 'good'
+        })
+      : image
+  return out.toJPEG(82)
+}
+
 /** 转给主窗口渲染层办。没有主窗口、超时都算失败 */
 function sendCommand(command: RemoteCommand): Promise<RemoteCommandResult> {
   const window = findMainWindow()
@@ -172,6 +189,7 @@ async function syncServer(): Promise<void> {
   const instance = new RemoteServer({
     auth,
     product: { id: 'gdbox', name: 'GDBox', version: app.getVersion() },
+    renderImage,
     userData: app.getPath('userData'),
     sendCommand,
     observe: observeAgentRuns
@@ -262,7 +280,11 @@ export async function initRemoteAccess(): Promise<void> {
     if (!pending) return
     clearTimeout(pending.timer)
     pendingCommands.delete(payload.id!)
-    pending.resolve({ ok: payload.ok === true, ...(payload.error ? { error: payload.error } : {}) })
+    pending.resolve({
+      ok: payload.ok === true,
+      ...(payload.error ? { error: payload.error } : {}),
+      ...(payload.data !== undefined ? { data: payload.data } : {})
+    })
   })
 
   ipcMain.handle('remote:state', () => state())

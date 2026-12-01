@@ -20,6 +20,8 @@ vi.mock('@renderer/api/remote', () => ({ remoteAPI: {} }))
 vi.mock('@renderer/views/Assistant/composables/chatSendPrimitives', () => ({
   ensureSessionWithTitle: vi.fn()
 }))
+vi.mock('./remoteSettings', () => ({}))
+vi.mock('@renderer/composables/useBridgeStatus', () => ({ useConnectedProjects: vi.fn() }))
 
 const { runRemoteCommand } = await import('./remoteCommands')
 type Deps = Parameters<typeof runRemoteCommand>[1]
@@ -36,7 +38,20 @@ function deps(overrides: { busy?: boolean; queued?: string[] } = {}): Deps {
       queue: (overrides.queued ?? []).map((toolCallId) => ({ toolCallId })),
       reply: vi.fn()
     },
-    ensureTitle: vi.fn()
+    ensureTitle: vi.fn(),
+    settings: {
+      options: vi.fn(async () => ({ models: [] })),
+      get: vi.fn(async () => ({ approvalMode: 'ask' })),
+      apply: vi.fn(async () => null),
+      bindProject: vi.fn()
+    },
+    manage: {
+      rename: vi.fn(),
+      pin: vi.fn(),
+      archive: vi.fn(),
+      remove: vi.fn(async () => undefined)
+    },
+    steer: vi.fn(async () => true)
   } as unknown as Deps
 }
 
@@ -60,13 +75,6 @@ describe('runRemoteCommand', () => {
     expect(d.chatMsgStore.pushUser).toHaveBeenCalledWith('remote-1', 'hi')
     expect(mocks.appExecuteAgent).toHaveBeenCalledWith('hi', undefined, { chatSid: 'remote-1' })
     expect(await runRemoteCommand({ type: 'new', chatId: 'chat1', text: 'hi' }, d)).toBe('exists')
-  })
-
-  it('正在跑时不发，也不推气泡', async () => {
-    const d = deps({ busy: true })
-    expect(await runRemoteCommand({ type: 'send', chatId: 'chat1', text: 'hi' }, d)).toBe('busy')
-    expect(d.chatMsgStore.pushUser).not.toHaveBeenCalled()
-    expect(mocks.appExecuteAgent).not.toHaveBeenCalled()
   })
 
   it('对话不存在回 notFound', async () => {
@@ -100,5 +108,78 @@ describe('runRemoteCommand', () => {
       deps()
     )
     expect(mocks.answerAgentQuestion).toHaveBeenCalledWith('agent-1', 'q1', 'accept', ['A'])
+  })
+
+  it('查选项、查设置回 data', async () => {
+    const d = deps()
+    expect(await runRemoteCommand({ type: 'options' }, d)).toEqual({ data: { models: [] } })
+    expect(await runRemoteCommand({ type: 'getSettings', chatId: 'chat1' }, d)).toEqual({
+      data: { approvalMode: 'ask' }
+    })
+  })
+
+  it('跑着的时候不让换模型，审批档位照改', async () => {
+    const d = deps({ busy: true })
+    const model = { providerId: 'p', modelId: 'm' }
+    expect(
+      await runRemoteCommand({ type: 'setSettings', chatId: 'chat1', settings: { model } }, d)
+    ).toBe('busy')
+    expect(
+      await runRemoteCommand(
+        { type: 'setSettings', chatId: 'chat1', settings: { approvalMode: 'auto-edit' } },
+        d
+      )
+    ).toBeNull()
+    expect(d.settings.apply).toHaveBeenCalledWith('chat1', { approvalMode: 'auto-edit' })
+  })
+
+  it('新对话：设置和项目先落到对话上，再起这一轮', async () => {
+    const d = deps()
+    const order: string[] = []
+    vi.mocked(d.settings.apply).mockImplementation(async () => {
+      order.push('settings')
+      return null
+    })
+    mocks.appExecuteAgent.mockImplementation(async () => {
+      order.push('run')
+    })
+    await runRemoteCommand(
+      {
+        type: 'new',
+        chatId: 'remote-2',
+        text: 'hi',
+        settings: { approvalMode: 'yolo' },
+        project: { name: 'Pixel Runner' }
+      },
+      d
+    )
+    expect(d.settings.bindProject).toHaveBeenCalledWith('remote-2', { name: 'Pixel Runner' })
+    expect(order).toEqual(['settings', 'run'])
+  })
+
+  it('跑着的时候发消息：插进这一轮，不推新气泡', async () => {
+    const d = deps({ busy: true })
+    expect(
+      await runRemoteCommand({ type: 'send', chatId: 'chat1', text: '换个方向' }, d)
+    ).toBeNull()
+    expect(d.steer).toHaveBeenCalledWith('chat1', 'agent-1', '换个方向')
+    expect(d.chatMsgStore.pushUser).not.toHaveBeenCalled()
+    vi.mocked(d.steer).mockResolvedValueOnce(false)
+    expect(await runRemoteCommand({ type: 'send', chatId: 'chat1', text: 'x' }, d)).toBe('busy')
+  })
+
+  it('改名、置顶、归档、删除；跑着的对话不让删', async () => {
+    const d = deps()
+    await runRemoteCommand({ type: 'rename', chatId: 'chat1', title: '  新名  ' }, d)
+    expect(d.manage.rename).toHaveBeenCalledWith('chat1', '新名')
+    await runRemoteCommand({ type: 'pin', chatId: 'chat1', pinned: true }, d)
+    expect(d.manage.pin).toHaveBeenCalledWith('chat1', true)
+    await runRemoteCommand({ type: 'archive', chatId: 'chat1', archived: true }, d)
+    expect(d.manage.archive).toHaveBeenCalledWith('chat1', true)
+    await runRemoteCommand({ type: 'delete', chatId: 'chat1' }, d)
+    expect(d.manage.remove).toHaveBeenCalledWith('chat1')
+    expect(await runRemoteCommand({ type: 'delete', chatId: 'chat1' }, deps({ busy: true }))).toBe(
+      'busy'
+    )
   })
 })

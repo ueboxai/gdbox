@@ -54,10 +54,68 @@ export interface RemoteAccessState {
   relay: RemoteRelayState
 }
 
+/** 对话的审批档位，和桌面输入框那个下拉同一组 */
+export type RemoteApprovalMode = 'read-only' | 'ask' | 'auto-edit' | 'yolo'
+export const REMOTE_APPROVAL_MODES: readonly RemoteApprovalMode[] = [
+  'read-only',
+  'ask',
+  'auto-edit',
+  'yolo'
+]
+
+export interface RemoteModelRef {
+  providerId: string
+  modelId: string
+}
+
+export interface RemoteProjectRef {
+  name: string
+  path?: string
+}
+
+/** 新对话、改设置时手机能带的几项。没带的保持原样 */
+export interface RemoteChatSettingsPatch {
+  model?: RemoteModelRef
+  approvalMode?: RemoteApprovalMode
+  thinkingLevel?: string
+}
+
+/** `GET /rc/options`：手机上几个选择面板的选项 */
+export interface RemoteOptions {
+  models: Array<RemoteModelRef & { providerName: string; name: string; badge?: string }>
+  defaultModel: RemoteModelRef | null
+  approvalModes: readonly RemoteApprovalMode[]
+  defaultApprovalMode: RemoteApprovalMode
+  projects: Array<RemoteProjectRef & { connected: boolean }>
+}
+
+/** `GET /rc/chats/:id/settings`：这条对话此刻生效的设置 */
+export interface RemoteChatSettings {
+  model: RemoteModelRef | null
+  approvalMode: RemoteApprovalMode
+  /** 思考档位是全局的（桌面上也是），`thinkingLevels` 是当前模型支持的几档，含 `auto` */
+  thinkingLevel: string
+  thinkingLevels: string[]
+  project: RemoteProjectRef | null
+}
+
 /** 手机端要渲染层代办的操作。`chatId` 是对话 id（ChatSession.id），不是内核 session id */
 export type RemoteCommand =
   /** 新开一条对话并发出第一句。`chatId` 由主进程生成 */
-  | { type: 'new'; chatId: string; text: string }
+  | {
+      type: 'new'
+      chatId: string
+      text: string
+      settings?: RemoteChatSettingsPatch
+      project?: RemoteProjectRef
+    }
+  | { type: 'options' }
+  | { type: 'getSettings'; chatId: string }
+  | { type: 'setSettings'; chatId: string; settings: RemoteChatSettingsPatch }
+  | { type: 'rename'; chatId: string; title: string }
+  | { type: 'pin'; chatId: string; pinned: boolean }
+  | { type: 'archive'; chatId: string; archived: boolean }
+  | { type: 'delete'; chatId: string }
   | { type: 'send'; chatId: string; text: string }
   | { type: 'stop'; chatId: string }
   | {
@@ -79,6 +137,8 @@ export type RemoteCommandMessage = RemoteCommand & { id: string }
 export interface RemoteCommandResult {
   ok: boolean
   error?: string
+  /** 查询类命令（options、getSettings）的结果 */
+  data?: unknown
 }
 
 /** Rebox 的项目页，面板上「获取 Rebox」打开它 */

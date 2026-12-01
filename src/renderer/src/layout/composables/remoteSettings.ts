@@ -1,0 +1,226 @@
+/**
+ * 手机端读写对话设置（模型、思考档位、审批档位、项目）和管理对话（#15）。
+ *
+ * 全部走桌面输入框、侧边栏用的同一批 store 和 API：手机上换了模型，桌面输入框里
+ * 那个下拉跟着变；桌面上改了，手机下次打开也看到新的。没有第二份状态。
+ */
+
+import type { Ref } from 'vue'
+
+import type {
+  RemoteApprovalMode,
+  RemoteChatSettings,
+  RemoteChatSettingsPatch,
+  RemoteModelRef,
+  RemoteOptions,
+  RemoteProjectRef
+} from '@core/shared/remoteAccess'
+import { REMOTE_APPROVAL_MODES } from '@core/shared/remoteAccess'
+import { aiProviderAPI } from '@renderer/api/aiProvider'
+import { agentV3API } from '@renderer/api/agentV3'
+import {
+  collectKnownProjects,
+  libraryProjectRefs,
+  listProjectChoices,
+  type ConnectedProjectRef
+} from '@renderer/layout/composables/chatSessionGrouping'
+import { useAIConfigStore } from '@renderer/store/modules/aiConfig'
+import { useAgentStreamStore } from '@renderer/store/modules/agentStream'
+import { useChatMessagesStore } from '@renderer/store/modules/chatMessages'
+import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
+import { useChatSidebarStore } from '@renderer/store/modules/chatSidebarStore'
+import { useTabsStore } from '@renderer/store/modules/tabs'
+import { deleteChatSession } from '@renderer/composables/deleteChatSession'
+import { buildAgentModelCatalog } from '@renderer/views/Assistant/composables/agentModelSelection'
+import {
+  resolvePermissionMode,
+  setPermissionMode
+} from '@renderer/views/Assistant/composables/sessionPermissionMode'
+import { THINKING_LADDER } from '@renderer/views/Assistant/composables/thinkingLevels'
+import { listConnectedProjects } from '@renderer/views/Assistant/composables/ueProjectContext'
+
+/** 设置读写 */
+export interface RemoteSettingsPort {
+  options(): Promise<RemoteOptions>
+  get(chatId: string): Promise<RemoteChatSettings>
+  /** 回 null 表示改好了，否则是错误码 */
+  apply(chatId: string, patch: RemoteChatSettingsPatch): Promise<string | null>
+  bindProject(chatId: string, project: RemoteProjectRef): void
+}
+
+/** 对话管理 */
+export interface RemoteManagePort {
+  rename(chatId: string, title: string): void
+  pin(chatId: string, pinned: boolean): void
+  archive(chatId: string, archived: boolean): void
+  remove(chatId: string): Promise<void>
+}
+
+/** 运行中插一句话。回 true 表示送进去了 */
+export type RemoteSteer = (chatId: string, agentSessionId: string, text: string) => Promise<boolean>
+
+function isApprovalMode(value: unknown): value is RemoteApprovalMode {
+  return typeof value === 'string' && (REMOTE_APPROVAL_MODES as readonly string[]).includes(value)
+}
+
+function toConnectedRefs(projects: unknown[]): ConnectedProjectRef[] {
+  return listConnectedProjects(projects).map((project) => ({
+    projectName: project.projectName,
+    projectPath: project.projectPath,
+    engineVersion: project.engineVersion
+  }))
+}
+
+/** 当前模型支持哪几档思考，按阶梯顺序，`auto` 打头 */
+async function thinkingLevelsFor(model: RemoteModelRef | null): Promise<string[]> {
+  try {
+    const support = await agentV3API.thinkingLevels(model ?? undefined)
+    if (!support) return [...THINKING_LADDER]
+    return THINKING_LADDER.filter((level) => level === 'auto' || support.levels.includes(level))
+  } catch {
+    return [...THINKING_LADDER]
+  }
+}
+
+export function createRemoteSettingsPort(
+  connectedProjects: Ref<unknown[] | null>
+): RemoteSettingsPort {
+  const chatStore = useChatSessionsStore()
+  const aiConfig = useAIConfigStore()
+  const sidebarStore = useChatSidebarStore()
+
+  async function projectChoices(): Promise<RemoteOptions['projects']> {
+    let library: ConnectedProjectRef[] = []
+    try {
+      const res = await window.api.database.project.getAll()
+      if (res?.success) library = libraryProjectRefs(res.data || [])
+    } catch {
+      // 项目库读不到就只列已知的
+    }
+    const choices = listProjectChoices(
+      collectKnownProjects(chatStore.displayableSessions, [
+        ...sidebarStore.manualProjects,
+        ...library
+      ]),
+      toConnectedRefs(connectedProjects.value ?? [])
+    )
+    return choices.map((choice) => ({
+      name: choice.project.projectName,
+      ...(choice.project.projectPath ? { path: choice.project.projectPath } : {}),
+      connected: choice.connected
+    }))
+  }
+
+  return {
+    async options() {
+      const catalog = buildAgentModelCatalog(await aiProviderAPI.getSettings())
+      return {
+        models: catalog.options.map((option) => ({
+          providerId: option.providerId,
+          providerName: option.providerName,
+          modelId: option.modelId,
+          name: option.modelName,
+          ...(option.badge ? { badge: option.badge } : {})
+        })),
+        defaultModel: catalog.binding
+          ? { providerId: catalog.binding.providerId, modelId: catalog.binding.modelId }
+          : null,
+        approvalModes: REMOTE_APPROVAL_MODES,
+        defaultApprovalMode: aiConfig.agentPermissionMode,
+        projects: await projectChoices()
+      }
+    },
+
+    async get(chatId) {
+      const settings = await aiProviderAPI.getSettings()
+      const catalog = buildAgentModelCatalog(settings, chatStore.getModel(chatId))
+      const model = catalog.binding
+        ? { providerId: catalog.binding.providerId, modelId: catalog.binding.modelId }
+        : null
+      const project = chatStore.sessionById(chatId)?.project
+      return {
+        model,
+        approvalMode: resolvePermissionMode(chatId),
+        thinkingLevel: aiConfig.agentThinkingLevel,
+        thinkingLevels: await thinkingLevelsFor(model),
+        project: project?.projectName
+          ? {
+              name: project.projectName,
+              ...(project.projectPath ? { path: project.projectPath } : {})
+            }
+          : null
+      }
+    },
+
+    async apply(chatId, patch) {
+      if (patch.approvalMode !== undefined) {
+        if (!isApprovalMode(patch.approvalMode)) return 'badRequest'
+        setPermissionMode(chatId, patch.approvalMode)
+      }
+      if (patch.thinkingLevel !== undefined) {
+        if (!(THINKING_LADDER as readonly string[]).includes(patch.thinkingLevel))
+          return 'badRequest'
+        aiConfig.setAgentThinkingLevel(patch.thinkingLevel as (typeof THINKING_LADDER)[number])
+      }
+      if (patch.model) {
+        const catalog = buildAgentModelCatalog(await aiProviderAPI.getSettings())
+        const known = catalog.options.some(
+          (option) =>
+            option.providerId === patch.model!.providerId && option.modelId === patch.model!.modelId
+        )
+        if (!known) return 'unknownModel'
+        // 和桌面输入框一样：先改这条对话，再改新对话的默认
+        chatStore.setModel(chatId, patch.model)
+        await aiProviderAPI.setAgentRole(patch.model)
+      }
+      return null
+    },
+
+    bindProject(chatId, project) {
+      chatStore.setProject(chatId, {
+        projectName: project.name,
+        ...(project.path ? { projectPath: project.path } : {})
+      })
+    }
+  }
+}
+
+export function createRemoteManagePort(): RemoteManagePort {
+  const chatStore = useChatSessionsStore()
+  const chatMsgStore = useChatMessagesStore()
+  const tabsStore = useTabsStore()
+  return {
+    rename: (chatId, title) => chatStore.updateTitle(chatId, title),
+    pin: (chatId, pinned) => chatStore.setPinned(chatId, pinned),
+    archive: (chatId, archived) => chatStore.setArchived(chatId, archived),
+    async remove(chatId) {
+      await deleteChatSession({
+        chatSid: chatId,
+        agentSessionId: chatStore.getAgentSessionId(chatId) || undefined,
+        deleteTranscript: (sessionId) => window.api.agentV3.deleteSession({ sessionId }),
+        dropMessages: (id) => chatMsgStore.dropSession(id),
+        removeSession: (id) => chatStore.removeSession(id),
+        listTabs: () => tabsStore.historyTabs.map((tab) => ({ key: tab.key, path: tab.path })),
+        closeTab: (key) => tabsStore.removeTab(key)
+      })
+    }
+  }
+}
+
+/**
+ * 和桌面输入框运行中打字同一件事：话在当前这一步结束后送进去，写进正在跑的那条回复的时间线。
+ * 没有流在跑（刚好收尾）就退回普通用户气泡。
+ */
+export function createRemoteSteer(): RemoteSteer {
+  const streamStore = useAgentStreamStore()
+  const chatMsgStore = useChatMessagesStore()
+  return async (chatId, agentSessionId, text) => {
+    const result = await agentV3API.steer(agentSessionId, text)
+    if (!result?.success) return false
+    streamStore.flushBuffer(agentSessionId)
+    if (!streamStore.pushUserSteer(agentSessionId, text, result.steerId)) {
+      chatMsgStore.pushUser(chatId, text)
+    }
+    return true
+  }
+}

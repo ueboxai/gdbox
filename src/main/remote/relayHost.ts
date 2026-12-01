@@ -188,7 +188,7 @@ export class RelayHost {
   private async forward(
     port: number,
     message: PhoneMessage
-  ): Promise<{ status: number; body: string }> {
+  ): Promise<{ status: number; body: string; encoding?: 'base64'; contentType?: string }> {
     const path = String(message.path ?? '')
     const method = message.method === 'POST' ? 'POST' : 'GET'
     if (!path.startsWith('/rc/')) return { status: 404, body: '{"error":"notFound"}' }
@@ -203,6 +203,17 @@ export class RelayHost {
         body: method === 'POST' ? String(message.body ?? '') : undefined,
         signal: AbortSignal.timeout(30_000)
       })
+      const contentType = res.headers.get('content-type') ?? ''
+      // 图这类二进制转成 base64，帧里只能放文本
+      if (contentType && !/json|text/.test(contentType)) {
+        const bytes = Buffer.from(await res.arrayBuffer())
+        return {
+          status: res.status,
+          body: bytes.toString('base64'),
+          encoding: 'base64',
+          contentType
+        }
+      }
       return { status: res.status, body: await res.text() }
     } catch {
       return { status: 502, body: '{"error":"unreachable"}' }

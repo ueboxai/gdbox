@@ -2114,7 +2114,7 @@ const api = {
       ipcRenderer.on('remote:command', listener)
       return () => ipcRenderer.removeListener('remote:command', listener)
     },
-    reply: (result: { id: string; ok: boolean; error?: string }) =>
+    reply: (result: { id: string; ok: boolean; error?: string; data?: unknown }) =>
       ipcRenderer.send('remote:command-result', result)
   },
   /**
