@@ -18,6 +18,13 @@ export const remoteAPI = {
   setEnabled(enabled: boolean, port?: number): Promise<RemoteAccessState> {
     return window.api.remote.setEnabled(enabled, port)
   },
+  setRelay(options: {
+    enabled: boolean
+    url?: string
+    secret?: string
+  }): Promise<RemoteAccessState> {
+    return window.api.remote.setRelay(options)
+  },
   createPairing(scope: RemoteScope): Promise<RemoteAccessState> {
     return window.api.remote.createPairing(scope)
   },

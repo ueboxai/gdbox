@@ -1,13 +1,19 @@
 /**
  * 远程控制的总开关和设置页接口（#15）。
  *
- * 设置存在 `<userData>/remote-access/`：`settings.json`（开没开、端口）和
- * `devices.json`（配过的设备，见 remoteAuth）。默认关；关着的时候不监听任何端口。
+ * 两种连法，可以同时开：
+ * - **局域网直连**：本机服务监听 0.0.0.0，手机在同一个网里直接打开。
+ * - **中转**：本机服务只听 127.0.0.1，桌面端主动连到中转（默认 Box Plan 那台，开了任一档就能用；
+ *   也可以填自建的），手机经中转进来。帧端到端加密，见 relayCrypto。
+ * 两样都关着时不监听任何端口、不发任何请求。
+ *
+ * 设置存在 `<userData>/remote-access/`：`settings.json`（开关、端口、中转地址、主机 id）和
+ * `devices.json`（配过的设备）。中转的加密密钥和自建中转的密钥进安全存储。
  *
  * 写操作经主窗口渲染层代办：发 `remote:command`，渲染层办完回 `remote:command-result`。
  */
 
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
@@ -16,26 +22,46 @@ import { app, ipcMain } from 'electron'
 
 import { findMainWindow } from '../appWindows'
 import { observeAgentRuns } from '../agent-v3/host/runObserver'
+import { CREATOR_PLAN_ORIGIN } from '../ai/creatorPlan/endpoint'
 import type {
   RemoteAccessState,
   RemoteCommand,
   RemoteCommandResult,
+  RemoteRelayStatus,
   RemoteScope
 } from '../../shared/remoteAccess'
 import { RemoteAuth } from './remoteAuth'
+import { REMOTE_PAGE_HTML } from './remotePage'
+import type { RelayHost } from './relayHost'
 import type { RemoteServer } from './remoteServer'
 
 export const DEFAULT_REMOTE_PORT = 17880
 const COMMAND_TIMEOUT_MS = 15_000
+const RELAY_KEY_ID = 'remote-relay-key'
+const RELAY_SECRET_ID = 'remote-relay-secret'
 
 interface RemoteSettings {
   enabled: boolean
   port: number
+  relayEnabled: boolean
+  relayUrl: string
+  hostId: string
 }
 
-let settings: RemoteSettings = { enabled: false, port: DEFAULT_REMOTE_PORT }
+const defaults = (): RemoteSettings => ({
+  enabled: false,
+  port: DEFAULT_REMOTE_PORT,
+  relayEnabled: false,
+  relayUrl: '',
+  hostId: randomBytes(24).toString('base64url')
+})
+
+let settings: RemoteSettings = defaults()
 let auth: RemoteAuth | null = null
 let server: RemoteServer | null = null
+let serverHost = ''
+let relay: RelayHost | null = null
+let relayStatus: RemoteRelayStatus = 'off'
 let lastError: string | undefined
 const pendingCommands = new Map<
   string,
@@ -46,7 +72,18 @@ function dir(): string {
   return join(app.getPath('userData'), 'remote-access')
 }
 
+/** `https://host[:port]`，去掉路径和末尾斜杠。不是 http(s) 回空串 */
+export function normalizeRelayUrl(raw: unknown): string {
+  try {
+    const url = new URL(String(raw ?? '').trim())
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.origin : ''
+  } catch {
+    return ''
+  }
+}
+
 async function loadSettings(): Promise<void> {
+  const fallback = defaults()
   try {
     const raw = JSON.parse(
       await fs.readFile(join(dir(), 'settings.json'), 'utf8')
@@ -54,10 +91,16 @@ async function loadSettings(): Promise<void> {
     const port = Number(raw.port)
     settings = {
       enabled: raw.enabled === true,
-      port: Number.isInteger(port) && port > 0 && port < 65536 ? port : DEFAULT_REMOTE_PORT
+      port: Number.isInteger(port) && port > 0 && port < 65536 ? port : DEFAULT_REMOTE_PORT,
+      relayEnabled: raw.relayEnabled === true,
+      relayUrl: normalizeRelayUrl(raw.relayUrl),
+      hostId:
+        typeof raw.hostId === 'string' && /^[A-Za-z0-9_-]{22,64}$/.test(raw.hostId)
+          ? raw.hostId
+          : fallback.hostId
     }
   } catch {
-    settings = { enabled: false, port: DEFAULT_REMOTE_PORT }
+    settings = fallback
   }
 }
 
@@ -93,8 +136,36 @@ function sendCommand(command: RemoteCommand): Promise<RemoteCommandResult> {
   })
 }
 
-async function startServer(): Promise<void> {
-  if (server || !auth) return
+async function secret(id: string): Promise<string> {
+  const { resolveApiKey } = await import('../ai/credentials')
+  return resolveApiKey({ kind: 'literal', id }).catch(() => '')
+}
+
+async function relayKey(): Promise<string> {
+  const existing = await secret(RELAY_KEY_ID)
+  if (existing) return existing
+  const { saveLiteralKey } = await import('../ai/credentials')
+  const { generateRelayKey } = await import('./relayCrypto')
+  const key = generateRelayKey()
+  await saveLiteralKey(RELAY_KEY_ID, key)
+  return key
+}
+
+function relayOrigin(): string {
+  return settings.relayUrl || CREATOR_PLAN_ORIGIN
+}
+
+/** 局域网开着就听 0.0.0.0；只开中转时只听本机 */
+async function syncServer(): Promise<void> {
+  const want = settings.enabled ? '0.0.0.0' : settings.relayEnabled ? '127.0.0.1' : ''
+  if (server && serverHost === want && server.port === settings.port) return
+  const old = server
+  server = null
+  serverHost = ''
+  await old?.stop()
+  lastError = undefined
+  if (!want || !auth) return
+
   // express 只在真开了远程控制时才加载：光加载就要几百毫秒，而这个功能默认关
   const { RemoteServer } = await import('./remoteServer')
   const instance = new RemoteServer({
@@ -104,9 +175,9 @@ async function startServer(): Promise<void> {
     observe: observeAgentRuns
   })
   try {
-    await instance.start(settings.port)
+    await instance.start(settings.port, want)
     server = instance
-    lastError = undefined
+    serverHost = want
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
     lastError = code === 'EADDRINUSE' || code === 'EACCES' ? code : String(error)
@@ -114,21 +185,68 @@ async function startServer(): Promise<void> {
   }
 }
 
-async function stopServer(): Promise<void> {
-  const instance = server
-  server = null
-  await instance?.stop()
+async function syncRelay(): Promise<void> {
+  relay?.stop()
+  relay = null
+  if (!settings.relayEnabled) {
+    relayStatus = 'off'
+    return
+  }
+  let authKey = ''
+  if (settings.relayUrl) {
+    authKey = await secret(RELAY_SECRET_ID)
+    if (!authKey) {
+      relayStatus = 'noSecret'
+      return
+    }
+  } else {
+    const { planConnection } = await import('../ai/creatorPlan/refresh')
+    authKey = (await planConnection())?.apiKey ?? ''
+    if (!authKey) {
+      relayStatus = 'noPlan'
+      return
+    }
+  }
+  const { RelayHost } = await import('./relayHost')
+  relay = new RelayHost({
+    url: `${relayOrigin().replace(/^http/, 'ws')}/relay/host`,
+    authKey,
+    hostId: settings.hostId,
+    relayKey: Buffer.from(await relayKey(), 'base64url'),
+    localPort: () => server?.port ?? null,
+    page: REMOTE_PAGE_HTML,
+    onStatus: (status) => {
+      relayStatus = status
+    }
+  })
+  relay.start()
+}
+
+async function sync(): Promise<void> {
+  await syncServer()
+  await syncRelay()
 }
 
 async function state(): Promise<RemoteAccessState> {
+  const linkBase =
+    relayStatus === 'online'
+      ? `${relayOrigin()}/relay/h/${settings.hostId}/#k=${await relayKey()}`
+      : undefined
   return {
     enabled: settings.enabled,
     running: server !== null,
     port: settings.port,
-    addresses: lanAddresses(),
+    addresses: settings.enabled ? lanAddresses() : [],
     ...(lastError ? { error: lastError } : {}),
     devices: auth ? await auth.listDevices() : [],
-    pairings: auth ? auth.activePairings() : []
+    pairings: auth ? auth.activePairings() : [],
+    relay: {
+      enabled: settings.relayEnabled,
+      status: relayStatus,
+      customUrl: settings.relayUrl,
+      hasSecret: Boolean(await secret(RELAY_SECRET_ID)),
+      ...(linkBase ? { linkBase } : {})
+    }
   }
 }
 
@@ -152,11 +270,24 @@ export async function initRemoteAccess(): Promise<void> {
     if (Number.isInteger(nextPort) && nextPort > 0 && nextPort < 65536) settings.port = nextPort
     settings.enabled = enabled === true
     await saveSettings()
-    await stopServer()
-    lastError = undefined
-    if (settings.enabled) await startServer()
+    await sync()
     return state()
   })
+
+  ipcMain.handle(
+    'remote:set-relay',
+    async (_event, options: { enabled?: unknown; url?: unknown; secret?: unknown }) => {
+      settings.relayEnabled = options?.enabled === true
+      if (options?.url !== undefined) settings.relayUrl = normalizeRelayUrl(options.url)
+      if (typeof options?.secret === 'string' && options.secret.trim()) {
+        const { saveLiteralKey } = await import('../ai/credentials')
+        await saveLiteralKey(RELAY_SECRET_ID, options.secret.trim())
+      }
+      await saveSettings()
+      await sync()
+      return state()
+    }
+  )
 
   ipcMain.handle('remote:create-pairing', async (_event, scope: unknown) => {
     auth!.createPairing(scope === 'operate' ? 'operate' : ('read' as RemoteScope))
@@ -169,9 +300,13 @@ export async function initRemoteAccess(): Promise<void> {
     return state()
   })
 
-  if (settings.enabled) await startServer()
+  if (settings.enabled || settings.relayEnabled) await sync()
 }
 
 export async function shutdownRemoteAccess(): Promise<void> {
-  await stopServer()
+  relay?.stop()
+  relay = null
+  const old = server
+  server = null
+  await old?.stop()
 }

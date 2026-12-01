@@ -56,7 +56,9 @@ const touchesShared = files.some(
 const touchesNode = touchesShared || files.some((file) => file.startsWith('src/main/'))
 const touchesWeb = touchesShared || files.some((file) => file.startsWith('src/renderer/'))
 // CLI 是第三个 TS 工程，另外两份 tsconfig 的 include 都够不着它（见 tsconfig.cli.json）
-const touchesCli = files.some((file) => file.startsWith('packages/cli/'))
+const touchesCli = files.some(
+  (file) => file.startsWith('packages/cli/') || file.startsWith('packages/relay/')
+)
 
 // 什么都没改（或只改了文档/脚本）时，三侧都跑一遍最省心 —— 这一步本来就不贵
 const targets =

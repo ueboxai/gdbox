@@ -19,6 +19,8 @@ const { t } = useI18n()
 const state = ref<RemoteAccessState | null>(null)
 const busy = ref(false)
 const port = ref<number | null>(null)
+const relayUrl = ref('')
+const relaySecret = ref('')
 
 async function apply(task: () => Promise<RemoteAccessState>): Promise<void> {
   if (busy.value) return
@@ -26,6 +28,7 @@ async function apply(task: () => Promise<RemoteAccessState>): Promise<void> {
   try {
     state.value = await task()
     port.value = state.value.port
+    relayUrl.value = state.value.relay.customUrl
   } catch (error) {
     message.error(t('profile.remote.failed', { error: (error as Error).message }))
   } finally {
@@ -50,6 +53,28 @@ function applyPort(): void {
   void apply(() => remoteAPI.setEnabled(true, port.value ?? undefined))
 }
 
+const relayStatusText = computed(() => {
+  const relay = state.value?.relay
+  if (!relay?.enabled) return ''
+  return t(`profile.remote.relayStatus.${relay.status}`)
+})
+
+function toggleRelay(enabled: boolean): void {
+  void apply(() => remoteAPI.setRelay({ enabled }))
+}
+
+function saveRelayServer(): void {
+  const secret = relaySecret.value
+  relaySecret.value = ''
+  void apply(() =>
+    remoteAPI.setRelay({
+      enabled: state.value?.relay.enabled === true,
+      url: relayUrl.value,
+      ...(secret ? { secret } : {})
+    })
+  )
+}
+
 function createPairing(scope: RemoteScope): void {
   void apply(() => remoteAPI.createPairing(scope))
 }
@@ -61,7 +86,8 @@ function revoke(id: string): void {
 function links(code: string): string[] {
   const current = state.value
   if (!current) return []
-  return current.addresses.map((address) => `http://${address}:${current.port}/?code=${code}`)
+  const lan = current.addresses.map((address) => `http://${address}:${current.port}/?code=${code}`)
+  return current.relay.linkBase ? [...lan, `${current.relay.linkBase}&code=${code}`] : lan
 }
 
 async function copy(text: string): Promise<void> {
@@ -110,6 +136,57 @@ onMounted(() => void apply(() => remoteAPI.state()))
             :aria-label="$t('profile.remote.port')"
             @change="applyPort"
           />
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-section">
+      <h4 class="section-title">{{ $t('profile.remote.relay') }}</h4>
+      <div class="settings-list">
+        <div class="setting-item">
+          <div class="setting-info">
+            <div class="setting-label">{{ $t('profile.remote.relayEnable') }}</div>
+            <div v-if="relayStatusText" class="setting-desc">{{ relayStatusText }}</div>
+          </div>
+          <AppSwitch
+            :checked="state?.relay.enabled === true"
+            :disabled="busy || !state"
+            :aria-label="$t('profile.remote.relayEnable')"
+            @update:checked="toggleRelay"
+          />
+        </div>
+
+        <div class="setting-item setting-item-stack">
+          <div class="setting-info relay-fields">
+            <label class="setting-label" for="remote-relay-url">
+              {{ $t('profile.remote.relayUrl') }}
+            </label>
+            <input
+              id="remote-relay-url"
+              v-model="relayUrl"
+              class="text-input"
+              type="url"
+              placeholder="https://relay.example.com"
+              :disabled="busy"
+            />
+            <template v-if="relayUrl.trim()">
+              <label class="setting-label" for="remote-relay-secret">
+                {{ $t('profile.remote.relaySecret') }}
+              </label>
+              <input
+                id="remote-relay-secret"
+                v-model="relaySecret"
+                class="text-input"
+                type="password"
+                autocomplete="off"
+                :placeholder="state?.relay.hasSecret ? '••••••••' : ''"
+                :disabled="busy"
+              />
+            </template>
+          </div>
+          <AppButton variant="soft" :disabled="busy" @click="saveRelayServer">
+            {{ $t('profile.remote.save') }}
+          </AppButton>
         </div>
       </div>
     </section>
@@ -262,6 +339,21 @@ onMounted(() => void apply(() => remoteAPI.state()))
   align-items: center;
   gap: var(--space-2);
   margin-top: var(--space-2);
+}
+
+.relay-fields {
+  flex: 1;
+  gap: var(--space-2);
+}
+
+.text-input {
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-sunken);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
 }
 
 .port-input {

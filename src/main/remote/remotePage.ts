@@ -73,7 +73,11 @@ footer textarea { resize: none; height: 44px; }
     readOnly: 'This device is view-only', failed: 'Action failed', running: 'Running', offline: 'Disconnected. Reconnecting',
     approval: 'Approval needed', question: 'Question'
   };
-  var KEY = 'gdbox-remote-token';
+  // 经中转打开时路径是 /relay/h/<主机 id>/，密钥在 # 后面（浏览器不会发给中转）
+  var relayMatch = /^\\/relay\\/h\\/([A-Za-z0-9_-]+)\\//.exec(location.pathname);
+  var hostId = relayMatch ? relayMatch[1] : '';
+  var KEY = 'gdbox-remote-token' + (hostId ? ':' + hostId : '');
+  var RELAY_KEY = 'gdbox-relay-key:' + hostId;
   var app = document.getElementById('app');
   var state = { token: localStorage.getItem(KEY) || '', scope: 'read', chatId: '', live: '', liveTools: [],
     pending: [], ws: null, retry: 0, reloadTimer: 0 };
@@ -90,21 +94,106 @@ footer textarea { resize: none; height: 44px; }
     return node;
   }
   function clear() { while (app.firstChild) app.removeChild(app.firstChild); }
-  function api(method, path, body) {
-    return fetch(path, {
-      method: method,
-      headers: Object.assign({ 'Content-Type': 'application/json' },
-        state.token ? { Authorization: 'Bearer ' + state.token } : {}),
-      body: body ? JSON.stringify(body) : undefined
-    }).then(function (res) {
-      if (res.status === 401 && path !== '/rc/pair') { logout(); throw new Error('unauthorized'); }
-      return res.json().catch(function () { return {}; }).then(function (data) {
-        if (!res.ok) { var e = new Error(data.error || String(res.status)); e.status = res.status; throw e; }
-        return data;
-      });
+  // ── 中转：所有请求和推送都走一条加密的 WebSocket ──
+  var relay = { socket: null, ready: null, key: null, nonce: '', seq: 0, inSeq: 0, next: 1,
+    waiting: {}, events: null };
+  function b64url(bytes) {
+    var s = ''; for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return btoa(s).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
+  }
+  function unb64url(text) {
+    var s = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
+    var out = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    return out;
+  }
+  function aad() { return new TextEncoder().encode(hostId); }
+  function seal(message) {
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv, additionalData: aad() },
+      relay.key, new TextEncoder().encode(JSON.stringify(message))).then(function (ct) {
+      var out = new Uint8Array(12 + ct.byteLength); out.set(iv, 0); out.set(new Uint8Array(ct), 12);
+      return b64url(out);
     });
   }
-  function logout() { localStorage.removeItem(KEY); state.token = ''; if (state.ws) state.ws.close(); showPair(''); }
+  function unseal(frame) {
+    var raw = unb64url(frame);
+    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.slice(0, 12), additionalData: aad() },
+      relay.key, raw.slice(12)).then(function (plain) { return JSON.parse(new TextDecoder().decode(plain)); });
+  }
+  function relaySend(message) {
+    message.nonce = relay.nonce; message.seq = ++relay.seq;
+    return seal(message).then(function (frame) { relay.socket.send(frame); });
+  }
+  function relayOpen() {
+    if (relay.ready) return relay.ready;
+    relay.ready = new Promise(function (resolve, reject) {
+      var ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/relay/c/' + hostId);
+      relay.socket = ws; relay.seq = 0; relay.inSeq = 0; relay.nonce = '';
+      ws.onmessage = function (e) {
+        unseal(e.data).then(function (m) {
+          if (typeof m.seq !== 'number' || m.seq <= relay.inSeq) return;
+          relay.inSeq = m.seq;
+          if (m.kind === 'hello') { relay.nonce = m.nonce; resolve(); }
+          else if (m.kind === 'res' && relay.waiting[m.id]) { relay.waiting[m.id](m); delete relay.waiting[m.id]; }
+          else if (m.kind === 'ws-msg' && relay.events) relay.events.onmessage({ data: m.data });
+          else if (m.kind === 'ws-close' && relay.events) relay.events.onclose({ code: m.code });
+        }).catch(function () {});
+      };
+      ws.onclose = function () {
+        relay.ready = null;
+        Object.keys(relay.waiting).forEach(function (id) { relay.waiting[id]({ status: 0, body: '' }); });
+        relay.waiting = {};
+        var events = relay.events; relay.events = null;
+        if (events) events.onclose({ code: 1006 });
+        reject(new Error('offline'));
+      };
+    });
+    return relay.ready;
+  }
+  function relayRequest(method, path, headers, body) {
+    return relayOpen().then(function () {
+      var id = String(relay.next++);
+      var done = new Promise(function (resolve) { relay.waiting[id] = resolve; });
+      return relaySend({ kind: 'req', id: id, method: method, path: path, headers: headers, body: body })
+        .then(function () { return done; });
+    }).then(function (res) {
+      var data = {}; try { data = JSON.parse(res.body); } catch (e) {}
+      return { status: res.status, data: data };
+    });
+  }
+  function relayEvents(handlers) {
+    relay.events = handlers;
+    relayOpen().then(function () {
+      return relaySend({ kind: 'ws-open' }).then(handlers.onopen);
+    }).catch(function () { if (relay.events === handlers) { relay.events = null; handlers.onclose({ code: 1006 }); } });
+    return { send: function (text) { relaySend({ kind: 'ws-send', data: text }); } };
+  }
+
+  function api(method, path, body) {
+    var headers = state.token ? { authorization: 'Bearer ' + state.token } : {};
+    var request = hostId
+      ? relayRequest(method, path, headers, body ? JSON.stringify(body) : undefined)
+      : fetch(path, {
+          method: method,
+          headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
+          body: body ? JSON.stringify(body) : undefined
+        }).then(function (res) {
+          return res.json().catch(function () { return {}; }).then(function (data) { return { status: res.status, data: data }; });
+        });
+    return request.then(function (res) {
+      if (res.status === 401 && path !== '/rc/pair') { logout(); throw new Error('unauthorized'); }
+      if (res.status < 200 || res.status >= 300) {
+        var e = new Error(res.data.error || String(res.status)); e.status = res.status; throw e;
+      }
+      return res.data;
+    });
+  }
+  function logout() {
+    localStorage.removeItem(KEY); state.token = '';
+    if (state.ws) state.ws.close();
+    if (relay.socket) relay.socket.close();
+    showPair('');
+  }
   function deviceName() {
     var ua = navigator.userAgent;
     if (/iPhone/.test(ua)) return 'iPhone';
@@ -282,26 +371,36 @@ footer textarea { resize: none; height: 44px; }
   }
 
   function connect() {
-    var ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/rc/events');
-    state.ws = ws;
-    ws.onopen = function () { ws.send(JSON.stringify({ type: 'auth', token: state.token })); };
-    ws.onmessage = function (e) { try { onEvent(JSON.parse(e.data)); } catch (err) {} };
-    ws.onclose = function (e) {
-      if (e.code === 4003) { logout(); return; }
-      if (!state.token) return;
-      state.retry = Math.min(state.retry + 1, 6);
-      setTimeout(connect, 1000 * state.retry);
+    var channel;
+    var handlers = {
+      onopen: function () { channel.send(JSON.stringify({ type: 'auth', token: state.token })); },
+      onmessage: function (e) { try { onEvent(JSON.parse(e.data)); } catch (err) {} },
+      onclose: function (e) {
+        if (e.code === 4003) { logout(); return; }
+        if (!state.token) return;
+        state.retry = Math.min(state.retry + 1, 6);
+        setTimeout(connect, 1000 * state.retry);
+      }
     };
+    if (hostId) { channel = relayEvents(handlers); return; }
+    var ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/rc/events');
+    state.ws = ws; channel = ws;
+    ws.onopen = handlers.onopen; ws.onmessage = handlers.onmessage; ws.onclose = handlers.onclose;
   }
 
   function start() {
     api('GET', '/rc/me').then(function (me) { state.scope = me.scope; connect(); showList(); }).catch(function () {});
   }
 
-  var params = new URLSearchParams(location.search);
+  var params = new URLSearchParams(hostId ? location.hash.slice(1) : location.search);
   var code = params.get('code');
-  if (code) history.replaceState(null, '', location.pathname);
-  if (code || !state.token) showPair(code || ''); else start();
+  if (hostId && params.get('k')) localStorage.setItem(RELAY_KEY, params.get('k'));
+  if (code || location.hash) history.replaceState(null, '', location.pathname);
+  function boot() { if (code || !state.token) showPair(code || ''); else start(); }
+  if (!hostId) boot();
+  else if (!localStorage.getItem(RELAY_KEY)) app.appendChild(el('p', { class: 'center error', text: T.invalid }));
+  else crypto.subtle.importKey('raw', unb64url(localStorage.getItem(RELAY_KEY)), 'AES-GCM', false,
+    ['encrypt', 'decrypt']).then(function (key) { relay.key = key; boot(); });
 })();
 </script>
 </body>

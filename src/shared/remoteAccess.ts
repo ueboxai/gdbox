@@ -16,7 +16,32 @@ export interface RemotePairing {
   expiresAt: number
 }
 
+/**
+ * 中转连接的状态。`noPlan`：用的是官方中转，但没连 Box Plan；`noSecret`：自建中转没填密钥；
+ * `unauthorized`：中转不认这把 Key（套餐过期）；`conflict`：主机 id 被别的 Key 占着。
+ */
+export type RemoteRelayStatus =
+  | 'off'
+  | 'noPlan'
+  | 'noSecret'
+  | 'connecting'
+  | 'online'
+  | 'offline'
+  | 'unauthorized'
+  | 'conflict'
+
+export interface RemoteRelayState {
+  enabled: boolean
+  status: RemoteRelayStatus
+  /** 自建中转的地址（`https://…`）；空 = 官方中转 */
+  customUrl: string
+  hasSecret: boolean
+  /** 在线时给：手机打开的链接前半段，后面接 `&code=<配对码>` */
+  linkBase?: string
+}
+
 export interface RemoteAccessState {
+  /** 局域网直连 */
   enabled: boolean
   running: boolean
   port: number
@@ -26,6 +51,7 @@ export interface RemoteAccessState {
   error?: string
   devices: RemoteDevice[]
   pairings: RemotePairing[]
+  relay: RemoteRelayState
 }
 
 /** 手机端要渲染层代办的操作。`chatId` 是对话 id（ChatSession.id），不是内核 session id */

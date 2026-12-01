@@ -3654,7 +3654,22 @@ export default {
       devices: '已配对设备',
       noDevices: '没有已配对设备',
       lastSeen: '最近使用：{time}',
-      revoke: '移除'
+      revoke: '移除',
+      relay: '中转',
+      relayEnable: '通过中转连接',
+      relayUrl: '自建中转地址',
+      relaySecret: '自建中转密钥',
+      save: '保存',
+      relayStatus: {
+        off: '未开启',
+        noPlan: '需要先连接 Box Plan（任一档）',
+        noSecret: '填写自建中转的密钥',
+        connecting: '正在连接中转',
+        online: '已连接中转',
+        offline: '中转连接断开，正在重连',
+        unauthorized: '中转不接受当前 Key，检查 Box Plan 是否有效',
+        conflict: '这台主机的 ID 已被其他账号使用'
+      }
     },
     cli: {
       title: '命令行',

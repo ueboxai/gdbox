@@ -3855,7 +3855,22 @@ First work out why the install failed from the output above. If you can run comm
       devices: 'Paired devices',
       noDevices: 'No paired devices',
       lastSeen: 'Last used: {time}',
-      revoke: 'Remove'
+      revoke: 'Remove',
+      relay: 'Relay',
+      relayEnable: 'Connect through relay',
+      relayUrl: 'Self-hosted relay address',
+      relaySecret: 'Self-hosted relay secret',
+      save: 'Save',
+      relayStatus: {
+        off: 'Off',
+        noPlan: 'Connect Box Plan first (any tier)',
+        noSecret: 'Enter the self-hosted relay secret',
+        connecting: 'Connecting to relay',
+        online: 'Connected to relay',
+        offline: 'Relay disconnected. Reconnecting',
+        unauthorized: 'The relay rejected the key. Check that Box Plan is active',
+        conflict: 'This host ID is used by another account'
+      }
     },
     cli: {
       title: 'Command line',

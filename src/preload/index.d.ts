@@ -1811,6 +1811,11 @@ declare global {
         enabled: boolean,
         port?: number
       ) => Promise<import('../shared/remoteAccess').RemoteAccessState>
+      setRelay: (options: {
+        enabled: boolean
+        url?: string
+        secret?: string
+      }) => Promise<import('../shared/remoteAccess').RemoteAccessState>
       createPairing: (
         scope: import('../shared/remoteAccess').RemoteScope
       ) => Promise<import('../shared/remoteAccess').RemoteAccessState>

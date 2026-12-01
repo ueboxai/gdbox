@@ -2103,6 +2103,8 @@ const api = {
     state: () => ipcRenderer.invoke('remote:state'),
     setEnabled: (enabled: boolean, port?: number) =>
       ipcRenderer.invoke('remote:set-enabled', enabled, port),
+    setRelay: (options: { enabled: boolean; url?: string; secret?: string }) =>
+      ipcRenderer.invoke('remote:set-relay', options),
     createPairing: (scope: 'read' | 'operate') =>
       ipcRenderer.invoke('remote:create-pairing', scope),
     revokeDevice: (id: string) => ipcRenderer.invoke('remote:revoke-device', id),

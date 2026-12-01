@@ -16,7 +16,8 @@
   // 和主进程那份的区别：CLI 是纯 Node 程序，不碰 Electron，也不用渲染层的路径
   // 别名。types 里没有 electron-vite/node，就是为了让「不小心 import 了主进程」
   // 这件事在类型层面就过不去。
-  "include": ["packages/cli/src/**/*"],
+  // 远程控制中转（packages/relay）同样是纯 Node 程序，一起查
+  "include": ["packages/cli/src/**/*", "packages/relay/src/**/*"],
   "compilerOptions": {
     "target": "ES2023",
     "lib": ["ES2023"],
