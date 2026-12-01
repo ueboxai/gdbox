@@ -106,10 +106,13 @@ const canLink = computed(() => {
   return Boolean(current.relay.linkBase) || (current.running && current.addresses.length > 0)
 })
 
-/** 二维码的黑块拼成一条 path；底色和块色都走主题里不随深浅色变的那两个 */
+/**
+ * 二维码的黑块拼成一条 path；底色和块色都走主题里不随深浅色变的那两个。
+ * 纠错用 L：屏幕上的码不会脏、不会缺角，纠错越高码越密，手机越难对上焦。
+ */
 const qr = computed(() => {
   if (!link.value) return null
-  const { data, size } = encode(link.value, { ecc: 'M', border: 2 })
+  const { data, size } = encode(link.value, { ecc: 'L', border: 2 })
   let d = ''
   data.forEach((row, y) =>
     row.forEach((dark, x) => {

@@ -30,7 +30,7 @@ import type {
   RemoteRelayStatus,
   RemoteScope
 } from '../../shared/remoteAccess'
-import { rankLanAddresses } from '../../shared/remoteAccess'
+import { isVirtualAdapter, rankLanAddresses } from '../../shared/remoteAccess'
 import { RemoteAuth } from './remoteAuth'
 import { REMOTE_PAGE_HTML } from './remotePage'
 import type { RelayHost } from './relayHost'
@@ -112,7 +112,8 @@ async function saveSettings(): Promise<void> {
 
 function lanAddresses(): string[] {
   const list: string[] = []
-  for (const items of Object.values(networkInterfaces())) {
+  for (const [name, items] of Object.entries(networkInterfaces())) {
+    if (isVirtualAdapter(name)) continue
     for (const item of items ?? []) {
       if (item.family === 'IPv4' && !item.internal) list.push(item.address)
     }

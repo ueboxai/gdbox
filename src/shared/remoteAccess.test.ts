@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildPairingLink, rankLanAddresses, type RemoteAccessState } from './remoteAccess'
+import {
+  buildPairingLink,
+  isVirtualAdapter,
+  rankLanAddresses,
+  type RemoteAccessState
+} from './remoteAccess'
 
 function state(patch: Partial<RemoteAccessState> = {}): RemoteAccessState {
   return {
@@ -23,7 +28,26 @@ describe('rankLanAddresses', () => {
   })
 })
 
+describe('isVirtualAdapter', () => {
+  it('虚拟机、WSL、Docker 的网卡不要，真网卡和 Tailscale 留着', () => {
+    expect(isVirtualAdapter('VMware Network Adapter VMnet8')).toBe(true)
+    expect(isVirtualAdapter('vEthernet (WSL (Hyper-V firewall))')).toBe(true)
+    expect(isVirtualAdapter('VirtualBox Host-Only Network')).toBe(true)
+    expect(isVirtualAdapter('以太网 2')).toBe(false)
+    expect(isVirtualAdapter('WLAN')).toBe(false)
+    expect(isVirtualAdapter('Tailscale')).toBe(false)
+  })
+})
+
 describe('buildPairingLink', () => {
+  it('局域网地址最多带三个，免得二维码太密扫不出来', () => {
+    const link = buildPairingLink(
+      state({ addresses: ['192.168.31.88', '10.0.0.5', '10.0.0.6', '10.0.0.7'] }),
+      'ABCD2345'
+    )
+    expect(link).toBe('http://192.168.31.88:17880/?code=ABCD2345&lan=10.0.0.5:17880,10.0.0.6:17880')
+  })
+
   it('只有局域网：第一个地址做链接，其余放进 lan', () => {
     expect(buildPairingLink(state(), 'ABCD2345')).toBe(
       'http://192.168.31.88:17880/?code=ABCD2345&lan=10.0.0.5:17880'

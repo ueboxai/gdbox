@@ -166,6 +166,19 @@ function ipv4(address: string): number[] | null {
  * 局域网地址按「手机最可能连得到」排序，去掉肯定连不到的：链路本地 169.254/16、
  * 代理软件的 TUN 网段 198.18/15。家用和办公网常见的 192.168 在前，其次 10、172.16~31。
  */
+/**
+ * 虚拟网卡（VMware、VirtualBox、Hyper-V / WSL、Docker）只通本机里的虚拟机，手机连不上。
+ * 带进配对链接只会把二维码撑密，手机扫不出来。
+ */
+const VIRTUAL_ADAPTER = /vmware|virtualbox|vbox|vethernet|hyper-v|wsl|docker|loopback/i
+
+export function isVirtualAdapter(name: string): boolean {
+  return VIRTUAL_ADAPTER.test(name)
+}
+
+/** 配对链接里最多带几个局域网地址：排在前面的家用网段基本就是那一个 */
+export const MAX_LINK_ADDRESSES = 3
+
 export function rankLanAddresses(addresses: string[]): string[] {
   const score = (parts: number[]): number => {
     const [a, b] = parts
@@ -193,7 +206,10 @@ export function rankLanAddresses(addresses: string[]): string[] {
  * 手机先并行试所有局域网地址，都不通再走中转。两条路都没有时回 null。
  */
 export function buildPairingLink(state: RemoteAccessState, code: string): string | null {
-  const lan = state.running && state.enabled ? state.addresses.map((a) => `${a}:${state.port}`) : []
+  const lan =
+    state.running && state.enabled
+      ? state.addresses.slice(0, MAX_LINK_ADDRESSES).map((a) => `${a}:${state.port}`)
+      : []
   if (state.relay.linkBase) {
     return `${state.relay.linkBase}&code=${code}${lan.length ? `&lan=${lan.join(',')}` : ''}`
   }
