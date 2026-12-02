@@ -1954,6 +1954,12 @@
       "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
       "note": "同一功能已在本仓独立实现（#15 两边同步开发），未重复迁入",
       "verification": "随本仓原提交验证；整批完整门禁通过"
+    },
+    "2dc01cb2cd0556f4d3cb5a5d6b5bb336de94d5f1": {
+      "status": "skip",
+      "snapshot": "2dc01cb2cd0556f4d3cb5a5d6b5bb336de94d5f1",
+      "note": "远程控制本来就是 GDBox 先做（ebc60c94 起 #15 系列），UEBox 这条是从 GDBox 移过去的，GDBox 已有同等实现",
+      "verification": "not-run"
     }
   }
 }
