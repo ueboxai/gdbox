@@ -141,11 +141,19 @@ function textOf(content: unknown): string {
     .join('\n')
 }
 
+/** 工具调用的名字：老格式在 `name` / `toolName`，内核 V3 存的是 OpenAI 那种 `function.name` */
+function toolNameOf(item: { data?: Record<string, unknown> } | null | undefined): string {
+  const data = item?.data as
+    | { name?: unknown; toolName?: unknown; function?: { name?: unknown } }
+    | undefined
+  return str(data?.name) || str(data?.toolName) || str(data?.function?.name)
+}
+
 function toolsOf(process: unknown): string[] {
   if (!Array.isArray(process)) return []
   return process
     .filter((item) => item?.type === 'tool-call')
-    .map((item) => str(item.data?.name) || str(item.data?.toolName))
+    .map(toolNameOf)
     .filter(Boolean)
 }
 
@@ -286,6 +294,12 @@ async function outputsOf(
   return present.length ? { outputs: present } : {}
 }
 
+/** 对话的内核 session id；对话不存在或还没跑过回 null */
+export async function agentSessionIdOf(userData: string, chatId: string): Promise<string | null> {
+  const session = (await readSessions(userData)).find((item) => str(item.id) === chatId)
+  return session ? str(session.agentSessionId) || null : null
+}
+
 /** 编号认回工具产出的音频、视频、模型的本机路径。认不出回 null */
 export async function findChatOutput(
   userData: string,
@@ -368,7 +382,7 @@ function timelineOf(process: unknown): { timeline?: RemoteTimelineItem[] } {
       if (last?.kind === 'text') last.text += text
       else timeline.push({ kind: 'text', text })
     } else if (item?.type === 'tool-call') {
-      const name = str(item.data?.name) || str(item.data?.toolName)
+      const name = toolNameOf(item)
       if (name) timeline.push({ kind: 'tool', name })
     } else if (item?.type === 'user-steer' && item.data?.textSynthetic !== true) {
       const text = str(item.data?.text)

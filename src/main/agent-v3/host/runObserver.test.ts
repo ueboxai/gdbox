@@ -30,6 +30,31 @@ describe('toRunSignal', () => {
     ).toEqual({ type: 'error', sessionId: 's', message: '炸了' })
   })
 
+  it('长工具的进度取出那一行字：团队队员在干什么就靠它；没字的不报', () => {
+    expect(
+      toRunSignal({
+        channel: 'agent-v3:tool-progress',
+        payload: {
+          sessionId: 's',
+          toolCallId: 'c1',
+          toolName: 'team_send',
+          partial: { content: [{ type: 'text', text: '阿星 · 调用 write_local_file a.gd' }] }
+        }
+      })
+    ).toEqual({
+      type: 'progress',
+      sessionId: 's',
+      toolName: 'team_send',
+      text: '阿星 · 调用 write_local_file a.gd'
+    })
+    expect(
+      toRunSignal({
+        channel: 'agent-v3:tool-progress',
+        payload: { sessionId: 's', toolCallId: 'c1', toolName: 'team_send', partial: {} }
+      })
+    ).toBeNull()
+  })
+
   it('渲染层专属的那些通道不进旁路 —— token 用量对观察者毫无意义', () => {
     expect(
       toRunSignal({

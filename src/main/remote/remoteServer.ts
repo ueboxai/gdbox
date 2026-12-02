@@ -29,6 +29,7 @@ import {
   type RemoteProjectRef
 } from '../../shared/remoteAccess'
 import type { AgentRunSignal } from '../agent-v3/host/runObserver'
+import type { TeamStateView } from '../../shared/agentTeam'
 import { AuthThrottle } from '../networkV2/ServerAuth'
 import { RemoteUploads } from './remoteUploads'
 import { listenOnce } from '../services/http/listen'
@@ -38,8 +39,10 @@ import {
   findChatMedia,
   listRemoteChats,
   readRemoteChat,
-  findChatOutput
+  findChatOutput,
+  agentSessionIdOf
 } from './remoteData'
+import { toRemoteTeam } from './remoteTeam'
 import { REMOTE_PAGE_HTML } from './remotePage'
 
 export type { RemoteCommand, RemoteCommandResult }
@@ -76,7 +79,8 @@ const FEATURES = [
   'outputs',
   'skills',
   'compact',
-  'resume'
+  'resume',
+  'team'
 ]
 
 /** 经中转、免费档时不给的功能：费流量的那些 */
@@ -95,6 +99,8 @@ export interface RemoteServerDeps {
   observe(listener: (signal: AgentRunSignal) => void): () => void
   /** 把一张本地图缩到最长边不超过 maxEdge，回 JPEG。读不了回 null */
   renderImage?(path: string, maxEdge: number): Promise<Buffer | null>
+  /** 团队模式的整份状态（按内核 session id）。没开过团队回 null */
+  teamState?(agentSessionId: string): Promise<TeamStateView | null>
   /** 免费档升级的页面 */
   upgradeUrl?: string
 }
@@ -427,6 +433,26 @@ export class RemoteServer {
       if (!image) return res.status(404).json({ error: 'notFound' })
       res.setHeader('Cache-Control', 'private, max-age=86400')
       return res.type('image/jpeg').send(image)
+    })
+
+    // 团队模式：谁在干什么、交了什么、卡在哪（手机收到 team 事件后来重读）
+    const teamOf = async (chatId: string): Promise<TeamStateView | null> => {
+      const read = this.deps.teamState
+      const agentSessionId = await agentSessionIdOf(this.deps.userData, chatId)
+      return read && agentSessionId ? read(agentSessionId).catch(() => null) : null
+    }
+
+    app.get('/rc/chats/:id/team', authed, async (req, res) => {
+      const view = await teamOf(String(req.params.id))
+      if (!view) return res.status(404).json({ error: 'notFound' })
+      return res.json(toRemoteTeam(view))
+    })
+
+    app.get('/rc/chats/:id/team/jobs/:jobId', authed, async (req, res) => {
+      const view = await teamOf(String(req.params.id))
+      const job = view?.jobs?.find((item) => item.id === String(req.params.jobId))
+      if (!job?.report) return res.status(404).json({ error: 'notFound' })
+      return res.json({ report: job.report.slice(0, 200_000) })
     })
 
     // 原图按片下（存到手机、分享用）：工具产出的是本机文件，用户发的是 data URL

@@ -32,6 +32,15 @@ export type AgentRunSignal =
   | { type: 'text'; sessionId: string; text: string }
   /** 开始执行某个工具。用来说「现在在做什么」 */
   | { type: 'tool'; sessionId: string; toolName: string }
+  /**
+   * 长工具边跑边报的一行进度。团队模式下队员在干什么全走这条（`team_send` 的进度，
+   * 文本形如「阿星 · 调用 write_local_file …」），验收员走 `team_deliver`。
+   */
+  | { type: 'progress'; sessionId: string; toolName: string; text: string }
+  /** 团队的名册、任务板、派活或者谁在跑变了：要看的去重读（手机远程靠它跟上） */
+  | { type: 'team'; sessionId: string }
+  /** 团队里某个队员刚做的一步：`调用 <工具> <目标>` 或它说的话 */
+  | { type: 'team-activity'; sessionId: string; member: string; text: string; at: number }
   /** agent 反问用户，正卡在这儿等答案 */
   | { type: 'question'; sessionId: string; toolCallId: string; questions: AgentQuestion[] }
   /** 那一问有结果了（答了、拒了、或整轮取消了） */
@@ -120,6 +129,17 @@ export function toRunSignal(event: AgentV3Event): AgentRunSignal | null {
         sessionId: event.payload.sessionId,
         toolName: event.payload.toolName
       }
+    case 'agent-v3:tool-progress': {
+      const text = progressText(event.payload.partial)
+      return text
+        ? {
+            type: 'progress',
+            sessionId: event.payload.sessionId,
+            toolName: event.payload.toolName,
+            text
+          }
+        : null
+    }
     case 'agent-v3:question-required':
       return {
         type: 'question',
@@ -136,4 +156,18 @@ export function toRunSignal(event: AgentV3Event): AgentRunSignal | null {
     default:
       return null
   }
+}
+
+/** 工具局部结果里能显示的那一行（和渲染层进度条同一个取法） */
+function progressText(partial: unknown): string {
+  const content = (partial as { content?: unknown } | undefined)?.content
+  if (!Array.isArray(content)) return ''
+  return content
+    .filter((block): block is { type: 'text'; text: string } => {
+      const item = block as { type?: string; text?: unknown }
+      return item.type === 'text' && typeof item.text === 'string'
+    })
+    .map((block) => block.text)
+    .join(' ')
+    .trim()
 }

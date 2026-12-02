@@ -44,7 +44,7 @@ beforeEach(async () => {
           content: [{ type: 'text', text: '在' }],
           status: 'done',
           agentProcess: [
-            { type: 'tool-call', data: { name: 'read_file' } },
+            { type: 'tool-call', data: { function: { name: 'read_file' } } },
             {
               type: 'tool-result',
               data: {
@@ -139,6 +139,31 @@ beforeEach(async () => {
       return () => undefined
     },
     renderImage: async (path, edge) => Buffer.from(`jpeg:${path}:${edge}`),
+    teamState: async (agentSessionId) =>
+      agentSessionId === 'agent-1'
+        ? ({
+            objective: '做个小游戏',
+            verdict: null,
+            verdictStale: false,
+            deliveries: 1,
+            members: [
+              { name: 'Mo', persona: '美术', tier: 'standard', readOnly: false, hiredAt: 1 }
+            ],
+            board: [],
+            mail: [],
+            jobs: [
+              {
+                id: 'j1',
+                member: 'Mo',
+                brief: '画主角',
+                startedAt: 1,
+                endedAt: 2,
+                outcome: 'done',
+                report: '# 主角\n好了'
+              }
+            ]
+          } as never)
+        : null,
     upgradeUrl: 'https://plan.example/'
   })
   await server.start(0, '127.0.0.1')
@@ -632,5 +657,22 @@ describe('RemoteServer', () => {
     }
     expect(after.live).toBeUndefined()
     expect(after.messages.map((m) => m.id)).toContain('a9')
+  })
+
+  it('团队：按对话找到内核 session 读出精简的一份，报告按编号单独要；没开过团队 404', async () => {
+    const token = await pair('read')
+    const team = (await (await get('/rc/chats/chat1/team', token)).json()) as {
+      objective: string
+      members: { name: string; status: string }[]
+      jobs: { id: string; title: string; hasReport: boolean }[]
+    }
+    expect(team.objective).toBe('做个小游戏')
+    expect(team.members).toEqual([{ name: 'Mo', role: '美术', status: 'delivered' }])
+    expect(team.jobs[0]).toMatchObject({ id: 'j1', title: '主角', hasReport: true })
+    expect(await (await get('/rc/chats/chat1/team/jobs/j1', token)).json()).toEqual({
+      report: '# 主角\n好了'
+    })
+    expect((await get('/rc/chats/chat1/team/jobs/nope', token)).status).toBe(404)
+    expect((await get('/rc/chats/pinned/team', token)).status).toBe(404)
   })
 })
