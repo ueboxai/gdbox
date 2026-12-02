@@ -15,6 +15,8 @@ describe('SideMenu surface', () => {
   })
 
   it('renders new-chat and search as plain sidebar rows, not filled blocks', () => {
-    expect(source).toMatch(/\.sidebar-action\s*\{[^}]*height:\s*var\(--sidebar-row-height\);[^}]*background:\s*transparent;/s)
+    expect(source).toMatch(
+      /\.sidebar-action\s*\{[^}]*height:\s*var\(--sidebar-row-height\);[^}]*background:\s*transparent;/s
+    )
   })
 })
