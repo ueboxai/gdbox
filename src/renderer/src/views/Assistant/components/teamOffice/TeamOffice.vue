@@ -254,8 +254,7 @@ function onPointerMove(event: PointerEvent): void {
   hoverId.value = actor?.id ?? null
   hoverProp.value = actor
     ? null
-    : (sim.hitProp(point.x, point.y) ??
-      (cat.hit(sim, point.x, point.y) ? 'plant' : null))
+    : (sim.hitProp(point.x, point.y) ?? (cat.hit(sim, point.x, point.y) ? 'plant' : null))
 }
 
 function onPointerLeave(): void {

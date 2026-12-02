@@ -250,7 +250,9 @@ const briefInput = z.object({
   title: z
     .string()
     .min(1)
-    .describe('一句话说做什么，卡片标题。例：「新建 Godot 4 工程 ClickRush」「在 ShooterKit 里做竞技场射击」'),
+    .describe(
+      '一句话说做什么，卡片标题。例：「新建 Godot 4 工程 ClickRush」「在 ShooterKit 里做竞技场射击」'
+    ),
   project: z
     .string()
     .optional()

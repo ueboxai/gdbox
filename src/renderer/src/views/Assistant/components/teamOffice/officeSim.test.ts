@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-  OfficeSim,
-  PRODUCER_ID,
-  seededRandom,
-  type MemberInput,
-  type Mode
-} from './officeSim'
+import { OfficeSim, PRODUCER_ID, seededRandom, type MemberInput, type Mode } from './officeSim'
 import { V2_PROFILE } from './v2/artV2'
 
 const member = (id: string, mode: Mode, crew = 0): MemberInput => ({

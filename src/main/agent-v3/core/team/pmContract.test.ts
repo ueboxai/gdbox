@@ -146,7 +146,12 @@ describe('确认单', () => {
 
   it('改版即使没有要选的事也等用户确认，生效的仍是旧版', async () => {
     await sendBrief({ ...BRIEF_ARGS, decisions: [] })
-    await sendBrief({ ...BRIEF_ARGS, decisions: [], changes: ['砍掉回放'], change_affects_stages: [2] })
+    await sendBrief({
+      ...BRIEF_ARGS,
+      decisions: [],
+      changes: ['砍掉回放'],
+      change_affects_stages: [2]
+    })
     const contract = await readPmContract(dir)
     expect(contract.briefs.map((b) => b.status)).toEqual(['confirmed', 'pending'])
   })

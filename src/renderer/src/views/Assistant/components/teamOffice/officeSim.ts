@@ -234,11 +234,7 @@ export function minSceneWidth(desks: number, profile: OfficeProfile): number {
   return P.deskStart + P.boardW + P.producerInset + P.boardGap + 4 + Math.max(1, desks) * P.slotMin
 }
 
-export function computeLayout(
-  width: number,
-  deskIds: string[],
-  profile: OfficeProfile
-): Layout {
+export function computeLayout(width: number, deskIds: string[], profile: OfficeProfile): Layout {
   const P = profile
   const producerX = width - P.producerInset
   // 白板右边正好挨着制作人伸出去的手
