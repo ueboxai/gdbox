@@ -348,6 +348,40 @@ describe('RemoteServer', () => {
     ws.close()
   })
 
+  it('中转走专用的本机端口：局域网端口的回环地址被别的程序占了也照常', async () => {
+    await server.stop()
+    await server.start(0, '0.0.0.0')
+    const lanPort = server.port!
+    const relayPort = server.relayPort!
+    expect(relayPort).not.toBe(lanPort)
+
+    // 别的程序单独绑 127.0.0.1:<局域网端口>。Windows 上绑得上，而且回环流量归它；
+    // 别的系统直接报占用，这一段就不用演了
+    const { createServer } = await import('node:http')
+    const squatter = createServer((_req, res) => res.writeHead(426).end('Upgrade Required'))
+    const squatting = await new Promise<boolean>((resolve) => {
+      squatter.once('error', () => resolve(false))
+      squatter.listen(lanPort, '127.0.0.1', () => resolve(true))
+    })
+    try {
+      if (squatting) {
+        expect((await fetch(`http://127.0.0.1:${lanPort}/rc/info`)).status).toBe(426)
+      }
+      // 中转转发用的那个端口不受影响
+      expect((await fetch(`http://127.0.0.1:${relayPort}/rc/info`)).status).toBe(200)
+    } finally {
+      if (squatting) await new Promise<void>((resolve) => squatter.close(() => resolve()))
+    }
+  })
+
+  it('停掉服务后两个端口都不再听', async () => {
+    const relayPort = server.relayPort!
+    await server.stop()
+    expect(server.port).toBeNull()
+    expect(server.relayPort).toBeNull()
+    await expect(fetch(`http://127.0.0.1:${relayPort}/rc/info`)).rejects.toThrow()
+  })
+
   it('推送认证失败就断开', async () => {
     const ws = new WebSocket(`ws://127.0.0.1:${server.port}/rc/events`)
     await new Promise<void>((resolve) => ws.on('open', () => resolve()))

@@ -264,7 +264,7 @@ async function syncRelay(): Promise<void> {
       authKey,
       hostId: settings.hostId,
       relayKey: key,
-      localPort: () => server?.port ?? null,
+      localPort: () => server?.relayPort ?? null,
       page: REMOTE_PAGE_HTML,
       onPlan: (plan) => {
         entry.plan = plan

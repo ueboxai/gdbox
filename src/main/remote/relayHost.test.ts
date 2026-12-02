@@ -135,7 +135,7 @@ function startHost(authKey = 'plan-key'): void {
     authKey,
     hostId: HOST_ID,
     relayKey: key,
-    localPort: () => local.port,
+    localPort: () => local.relayPort,
     page: '<html>page</html>',
     onStatus: (status) => statuses.push(status)
   })
@@ -282,7 +282,7 @@ describe('经中转远程控制', () => {
       authKey: 'plan-key',
       hostId: HOST_ID,
       relayKey: key,
-      localPort: () => local.port,
+      localPort: () => local.relayPort,
       page: '<html>page</html>',
       onStatus: (status) => statuses.push(status),
       onPlan: (plan) => plans.push(plan)

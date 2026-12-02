@@ -196,6 +196,8 @@ function bearer(req: Request): string {
 
 export class RemoteServer {
   private server: Server | null = null
+  /** 只给中转转发用的本机端口，见 [relayPort] */
+  private loopback: Server | null = null
   private wss: WebSocketServer | null = null
   private unobserve: (() => void) | null = null
   private readonly clients = new Set<WebSocket>()
@@ -221,14 +223,33 @@ export class RemoteServer {
     return address && typeof address === 'object' ? address.port : null
   }
 
+  /**
+   * 给中转转发用的本机端口：只听 127.0.0.1，端口由系统分配。没开成时退回 [port]。
+   *
+   * 不能让中转直接打 `127.0.0.1:<局域网那个端口>`：服务听的是 0.0.0.0，Windows 上别的程序
+   * 照样能单独绑 `127.0.0.1:<同一个端口>`，而且回环流量优先归它。那样局域网直连一切正常，
+   * 经中转来的请求却全进了别人的程序。专用端口是这边自己绑在 127.0.0.1 上的，别人再绑会报占用。
+   */
+  get relayPort(): number | null {
+    const address = this.loopback?.address()
+    return address && typeof address === 'object' ? address.port : this.port
+  }
+
   async start(port: number, host = '0.0.0.0'): Promise<void> {
     if (this.server) return
     const app = this.createApp()
-    this.server = await listenOnce(app, port, host, (error) =>
+    const onLateError = (error: Error): void =>
       console.warn('[Remote] 服务运行中出错:', error.message)
-    )
+    this.server = await listenOnce(app, port, host, onLateError)
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
     this.server.on('upgrade', (req, socket, head) => this.handleUpgrade(req, socket, head))
+    try {
+      this.loopback = await listenOnce(app, 0, '127.0.0.1', onLateError)
+      this.loopback.on('upgrade', (req, socket, head) => this.handleUpgrade(req, socket, head))
+    } catch (error) {
+      // 开不成就让中转照旧走上面那个端口，功能不受影响
+      console.warn('[Remote] 中转专用端口没开成:', (error as Error).message)
+    }
     this.unobserve = this.deps.observe((signal) => {
       this.signalQueue = this.signalQueue.then(() => this.onSignal(signal)).catch(() => undefined)
     })
@@ -241,10 +262,13 @@ export class RemoteServer {
     this.clients.clear()
     this.wss?.close()
     this.wss = null
-    const server = this.server
+    const servers = [this.server, this.loopback].filter((item): item is Server => item !== null)
     this.server = null
+    this.loopback = null
     this.pending.clear()
-    if (server) await new Promise<void>((resolve) => server.close(() => resolve()))
+    await Promise.all(
+      servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve())))
+    )
   }
 
   /** 吊销设备后把它已经连着的推送断掉 */
