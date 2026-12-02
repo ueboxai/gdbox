@@ -492,16 +492,10 @@ function openSearchResult(sid: string, messageId: string | null): void {
         <PhNotePencil />
         <span>{{ t('menu.newChat') }}</span>
       </button>
-      <AppTooltip :title="t('chatSidebar.search.title')" placement="bottom">
-        <button
-          type="button"
-          class="sidebar-action chat-search-btn"
-          :aria-label="t('chatSidebar.search.title')"
-          @click="chatSearchOpen = true"
-        >
-          <PhMagnifyingGlass />
-        </button>
-      </AppTooltip>
+      <button type="button" class="sidebar-action" @click="chatSearchOpen = true">
+        <PhMagnifyingGlass />
+        <span>{{ t('chatSidebar.search.title') }}</span>
+      </button>
     </div>
 
     <ChatSearchModal v-model:open="chatSearchOpen" @pick="openSearchResult" />
@@ -1064,11 +1058,10 @@ function openSearchResult(sid: string, messageId: string | null): void {
   }
 }
 
-// 新对话：和下面的导航行同一套度量，是列表顶上的一行，不是一块按钮
+// 新对话 / 搜索对话：和下面的导航行同一套度量，是列表顶上的两行，不是两块按钮
 .new-chat {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  flex-direction: column;
   padding: var(--space-2) var(--space-2) 0;
 
   // 浮出时上面没有 logo 那一条了，自己补一点上边距，别贴着面板顶
@@ -1123,17 +1116,7 @@ function openSearchResult(sid: string, messageId: string | null): void {
 
 // 新对话是最常用的入口，文字用主色压一档，不靠底色块
 .new-chat-btn {
-  flex: 1;
-  min-width: 0;
   color: var(--sidebar-text-strong);
-}
-
-// 搜索聊天记录：同一行右端的图标按钮，和行等高
-.chat-search-btn {
-  flex: none;
-  justify-content: center;
-  width: var(--sidebar-row-height);
-  padding: 0;
 }
 
 .toggle-btn {
