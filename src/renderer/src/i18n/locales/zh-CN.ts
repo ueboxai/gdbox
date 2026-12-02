@@ -2515,8 +2515,6 @@ export default {
       onlyEditUserMessage: '只能编辑用户消息',
       stopBeforeResendFailed: '上一轮仍在停止，请稍后重试',
       userMessageNotFound: '找不到对应的用户消息',
-      clearConfirmTitle: '确认清空对话',
-      clearConfirmContent: '此操作不可撤销，确定要清空当前对话的所有消息吗？',
       replyCompletedAt: '回复结束于 {time}',
       replyInterrupted: '回复已中断',
       newMessage: '有新消息',
@@ -2576,14 +2574,6 @@ export default {
     location: {
       jumpFailed: '跳转到文件夹失败',
       manualJump: '跳转失败，请手动打开资产管理'
-    },
-    export: {
-      user: '用户',
-      assistant: '助手',
-      tools: '工具',
-      changes: '改动',
-      failed: '未生效',
-      turn: '第 {n} 轮'
     },
     pmDesk: {
       title: '待你确认',
@@ -2925,15 +2915,10 @@ export default {
     },
     topNav: {
       more: '更多',
-      agentMode: '智能对话',
-      clearChat: '清空对话',
-      exportImage: '导出图片',
-      exportImageEmpty: '暂无可导出内容',
-      exportImagePreparing: '正在生成对话长图…',
-      exportImageSuccess: '对话长图已导出',
-      exportImageFailed: '对话长图导出失败，请重试',
-      exportJSON: '导出 JSON',
-      exportMarkdown: '导出 Markdown'
+      context: '上下文',
+      compact: '压缩上下文',
+      compacting: '正在压缩…',
+      agentMode: '智能对话'
     },
     quickLogin: {
       login: '快捷登录',
@@ -5507,8 +5492,6 @@ export default {
       confirmOk: '确认',
       confirmCancel: '取消'
     },
-    contextUsage: '上下文 {used} / {total}（{percent}），超出后会自动压缩',
-    contextTitle: '上下文窗口',
     compactDone: '已压缩：{before} → {after}',
     compactReason: {
       busy: '当前对话正在处理中，请稍后再压缩',

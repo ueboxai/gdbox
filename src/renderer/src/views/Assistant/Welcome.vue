@@ -17,11 +17,8 @@
           :pending-project-name="pendingProjectName"
           :hide-project-chip="!conversationMode"
           :empty="messages.length === 0"
+          :running="isGenerating"
           @side-question="handleSideQuestion"
-          @clear="handleClearSession"
-          @export-image="exportAsImage"
-          @export-json="exportAsJSON"
-          @export-md="exportAsMarkdown"
         />
       </div>
 
@@ -377,7 +374,6 @@ import SuggestionCards, { type SuggestionItem } from './components/SuggestionCar
 import ChatLog, { type ChatMessage } from './components/ChatLog.vue'
 import AgentBrowserPane from './components/AgentBrowserPane.vue'
 import FileReviewPane from './components/FileReviewPane.vue'
-import { conversationToMarkdown } from './composables/devlogMarkdown'
 import { provideFileReview } from './composables/useFileReview'
 import { useSessionBrowser } from './composables/useSessionBrowser'
 import { provideOpenInBrowser } from './composables/useOpenInBrowser'
@@ -397,7 +393,6 @@ import {
 } from '../../store/modules/chatMessages'
 import { useVaultStore } from '../../store/modules/vaultStore'
 import { message } from '@renderer/utils/messageManager'
-import { confirmDialog } from '@renderer/utils/dialog'
 import { PhCaretCircleDown, PhTarget, PhX } from '@phosphor-icons/vue'
 import { useGreeting } from './composables/useGreeting'
 import { useContextChips } from './composables/useContextChips'
@@ -438,7 +433,6 @@ import {
   type SelfCheckInput
 } from './composables/selfCheck'
 import { SESSION_PROJECT_KEY } from './composables/reviewOpenProject'
-import { captureChatAsPng } from './components/chatImageExport'
 import { pendingMessageJump } from '@renderer/utils/chatMessageJump'
 
 const chatStore = useChatSessionsStore()
@@ -523,7 +517,7 @@ const boundNotebook = computed<BoundNotebook | null>(() => {
 })
 
 // ==================== 智能推荐芯片（使用 composable）====================
-const { contextChips, updateContextChips } = useContextChips()
+const { updateContextChips } = useContextChips()
 
 const props = defineProps({
   forceChatView: {
@@ -857,7 +851,6 @@ const {
   stopAgent,
   steerAgent,
   resumeAgent,
-  clearConversationHistory,
   // keep-alive 生命周期支持
   setupAgentListeners,
   cleanupAgentListeners
@@ -2340,107 +2333,6 @@ async function handleOpenLocation(folderKey: string, assetKey?: string): Promise
  */
 function handleFollowupsReady(): void {
   stickToBottomFor(800)
-}
-
-/**
- * 清空当前对话消息并重置为欢迎态。
- */
-function handleClearSession(): void {
-  confirmDialog({
-    title: t('assistant.chat.clearConfirmTitle'),
-    content: t('assistant.chat.clearConfirmContent'),
-    okText: t('common.clear'),
-    cancelText: t('common.cancel'),
-    danger: true,
-    onOk: async () => {
-      // 先停掉还在跑的那一轮：不停的话它的输出会接着写进刚清空的对话
-      await stopAgentAndDropQueue()
-      // 语音是应用级的一路，只有清的是**这次通话绑的那条**对话才挂断
-      if (sid.value === voiceChatSid()) await voice.stop()
-      // 清除前端消息
-      chatMsgStore.clearSessionMessages(sid.value)
-      chatStore.clearPreview(sid.value)
-      contextChips.value = []
-
-      // 🔴 关键修复：同步清除前端 Agent 对话历史
-      // 避免清空后第一坡消息因残留的旧历史而被误处理
-      clearConversationHistory(sid.value)
-    }
-  })
-}
-
-let exportingImage = false
-
-/**
- * 把当前对话从第一条到最后一条导出为一张 PNG 长图。
- */
-async function exportAsImage(): Promise<void> {
-  const scrollElement = chatLogRef.value?.getScrollElement()
-  if (!scrollElement || messages.value.length === 0) {
-    message.warning(t('assistant.topNav.exportImageEmpty'))
-    return
-  }
-  if (exportingImage) return
-
-  exportingImage = true
-  const hideLoading = message.loading(t('assistant.topNav.exportImagePreparing'), 0)
-  try {
-    await nextTick()
-    const blob = await captureChatAsPng(scrollElement)
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `assistant_${sid.value}.png`
-    a.click()
-    URL.revokeObjectURL(url)
-    message.success(t('assistant.topNav.exportImageSuccess'))
-  } catch (error) {
-    console.error('[Assistant] Export conversation image failed:', error)
-    message.error(t('assistant.topNav.exportImageFailed'))
-  } finally {
-    hideLoading()
-    exportingImage = false
-  }
-}
-
-/**
- * 导出当前对话为JSON文件。
- */
-function exportAsJSON(): void {
-  const data = messages.value.map((m) => ({
-    id: m.id,
-    role: m.role,
-    content: m.content,
-    status: m.status || 'done'
-  }))
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `assistant_${sid.value}.json`
-  a.click()
-  URL.revokeObjectURL(url)
-}
-
-/**
- * 导出当前对话为Markdown文件。
- */
-function exportAsMarkdown(): void {
-  const markdown = conversationToMarkdown(messages.value, {
-    user: t('assistant.export.user'),
-    assistant: t('assistant.export.assistant'),
-    tools: t('assistant.export.tools'),
-    changes: t('assistant.export.changes'),
-    failed: t('assistant.export.failed'),
-    turn: (index) => t('assistant.export.turn', { n: index })
-  })
-  const blob = new Blob([markdown], { type: 'text/markdown' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `assistant_${sid.value}.md`
-  a.click()
-  URL.revokeObjectURL(url)
 }
 
 /**

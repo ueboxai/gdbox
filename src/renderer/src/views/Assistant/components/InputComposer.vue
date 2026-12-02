@@ -623,60 +623,6 @@
             </span>
           </AppTooltip>
           <!--
-          上下文用量。外面只有一个圆环，不带文字 —— 输入框那一排已经够挤了。
-          悬停看详情，**点一下直接压缩**（不用再点第二个按钮）。
-        -->
-          <AppTooltip
-            v-if="contextUsage"
-            placement="top"
-            overlay-class-name="context-usage-tip"
-            :mouse-enter-delay="0.15"
-          >
-            <template #title>
-              <div class="context-tip">
-                <div class="context-tip-head">
-                  <span>{{ t('assistantInputComposer.contextTitle') }}</span>
-                  <span class="context-tip-value">
-                    {{ formatTokens(contextUsage.tokens) }} /
-                    {{ formatTokens(contextUsage.contextWindow) }}（{{ contextUsageLabel }}）
-                  </span>
-                </div>
-                <div class="context-tip-track">
-                  <div
-                    class="context-tip-fill"
-                    :class="{ high: contextUsagePercent >= 80 }"
-                    :style="{ width: `${Math.max(contextUsagePercent, 1.5)}%` }"
-                  />
-                </div>
-              </div>
-            </template>
-            <button
-              type="button"
-              class="context-ring"
-              :class="{ high: contextUsagePercent >= 80, busy: compacting }"
-              :disabled="compacting || props.isGenerating"
-              :aria-label="contextUsageText"
-              @click="handleCompact"
-            >
-              <svg viewBox="0 0 20 20" width="18" height="18">
-                <circle class="context-ring-track" cx="10" cy="10" r="8" />
-                <!--
-                从 12 点开始顺时针：默认起点在 3 点，转 -90° 才符合"进度条"的直觉。
-                dasharray 用整圈周长，dashoffset 按百分比留白。
-              -->
-                <circle
-                  class="context-ring-fill"
-                  cx="10"
-                  cy="10"
-                  r="8"
-                  :stroke-dasharray="RING_CIRCUMFERENCE"
-                  :stroke-dashoffset="ringOffset"
-                  transform="rotate(-90 10 10)"
-                />
-              </svg>
-            </button>
-          </AppTooltip>
-          <!--
           实时语音。点开就一直听着，说完模型直接答；要动引擎时它会把指令
           交给现有的 Agent 链路跑（确认框、撤销栈都还在）。
         -->
@@ -835,7 +781,6 @@ import type { ExcelFileInfo } from '@renderer/store/modules/chatMessages'
 import { objectStorageAPI } from '@renderer/api/objectStorage'
 import { resolveFollowUpAction } from '../composables/followUpQueue'
 import { resolveComposerKeyAction } from '../composables/sendShortcut'
-import { formatTokenCount } from '../composables/tokenUsageFormat'
 import { useI18n } from 'vue-i18n'
 import { message } from '@/utils/messageManager'
 import { useAIConfigStore } from '@/store/modules/aiConfig'
@@ -1545,134 +1490,6 @@ const vClickOutside = {
     document.removeEventListener('click', (el as ClickOutsideEl)._clickOutside)
   }
 }
-
-// ==================== Token 估算 ====================
-/**
- * 真实上下文用量。
- *
- * 取代原来那个渲染层估算：它只数屏幕上的消息，算不到系统提示词、77 个工具的
- * 定义、工具返回值和压缩后的摘要 —— 和模型真正看到的差着数量级。
- * 这里的数由内核在每轮组装上下文时算出来推给界面。
- *
- * 第一轮跑起来之前没有数据，那时**不显示**而不是显示一个估的数：
- * 宁可空着，也不要给一个会误导判断的数字。
- */
-const contextUsage = computed(() =>
-  props.chatSid ? chatSessionsStore.getContextUsage(props.chatSid) : undefined
-)
-
-const contextUsagePercent = computed(() => {
-  const usage = contextUsage.value
-  if (!usage || usage.contextWindow <= 0) return 0
-  return Math.min(100, Math.round((usage.tokens / usage.contextWindow) * 100))
-})
-
-/**
- * 12345 → 12.3k，1000000 → 1M。
- *
- * 上下文动辄几万 token，原样铺开一排数字读不出量级；而百万窗口写成
- * 「1000k」既啰嗦又容易看错位数，厂商自己也都写 1M。
- *
- * 实现搬去了 `composables/tokenUsageFormat.ts` —— 回复下面的本轮用量要用同一套
- * 口径，两处各写一份的话早晚会一个显示 12.3k、另一个显示 12345。
- */
-const formatTokens = formatTokenCount
-
-/**
- * 芯片上那一小段文字。
- *
- * 百分比不足 1 时显示 `<1%` 而不是 `0%` —— 大窗口模型（Gemini 1M）聊上
- * 十几轮也才百分之几，一直显示 0% 会让人以为这个指示器坏了。
- */
-const contextUsageLabel = computed(() => {
-  const usage = contextUsage.value
-  if (!usage) return ''
-  if (contextUsagePercent.value < 1) return '<1%'
-  return `${contextUsagePercent.value}%`
-})
-
-/** 记在 store 里按对话分开，切走标签页再回来还能看到「正在压」，见 `setCompacting` */
-const compacting = computed(() =>
-  props.chatSid ? chatSessionsStore.isCompacting(props.chatSid) : false
-)
-
-/** 圆环半径 8 的周长（2πr）。dasharray/dashoffset 都按它算 */
-const RING_CIRCUMFERENCE = Number((2 * Math.PI * 8).toFixed(2))
-
-/**
- * 圆环留白长度。
- *
- * 百分比很小时也留一小段可见的弧（下限 4%），否则 1% 的时候环上什么都看不到，
- * 用户分不清「刚开始」和「指示器坏了」。
- */
-const ringOffset = computed(() => {
-  const shown = Math.max(contextUsagePercent.value, 4)
-  return ((100 - shown) / 100) * RING_CIRCUMFERENCE
-})
-
-/**
- * 手动压缩。
- *
- * 自动压缩只在快撑满时才动手，但用户常常**提前**就想压：一段探索跑完了、
- * 接下来换个方向，早期那堆试错留着只是占地方还让模型分心。
- */
-async function handleCompact(): Promise<void> {
-  // 先把对话定下来：压缩期间用户可能切到别的对话，await 回来再读 props.chatSid
-  // 就会把新用量写到别人头上
-  const chatSid = props.chatSid
-  if (!chatSid || compacting.value) return
-  const sessionId = chatSessionsStore.getAgentSessionId(chatSid)
-  if (!sessionId) {
-    message.warning(t('assistantInputComposer.compactNoSession'))
-    return
-  }
-
-  chatSessionsStore.setCompacting(chatSid, true)
-  try {
-    const result = await window.api.agentV3.compact({ sessionId })
-    if (!result.success) {
-      // 主进程只回「哪一种情况」，措辞在这里。它写的是实现语言
-      //（「最近这几轮本来就要完整保留」是在解释保留额度，不是在告诉用户
-      // 该怎么办），而且绕过 i18n，英文界面会蹦出中文。
-      const key = result.reason && result.reason !== 'error' ? result.reason : ''
-      message.warning(
-        key
-          ? t(`assistantInputComposer.compactReason.${key}`)
-          : result.error || t('assistantInputComposer.compactFailed')
-      )
-      return
-    }
-
-    // 压完立刻把指示器刷新到新值 —— 否则用户点了「压缩」，数字纹丝不动，
-    // 只能怀疑是不是没生效（下一轮对话才会重新上报）
-    if (result.tokensAfter !== undefined && result.contextWindow) {
-      chatSessionsStore.setContextUsage(chatSid, {
-        tokens: result.tokensAfter,
-        contextWindow: result.contextWindow
-      })
-    }
-    message.success(
-      t('assistantInputComposer.compactDone', {
-        before: formatTokens(result.tokensBefore ?? 0),
-        after: formatTokens(result.tokensAfter ?? 0)
-      })
-    )
-  } catch (error) {
-    message.error(error instanceof Error ? error.message : String(error))
-  } finally {
-    chatSessionsStore.setCompacting(chatSid, false)
-  }
-}
-
-const contextUsageText = computed(() => {
-  const usage = contextUsage.value
-  if (!usage) return ''
-  return t('assistantInputComposer.contextUsage', {
-    used: formatTokens(usage.tokens),
-    total: formatTokens(usage.contextWindow),
-    percent: contextUsageLabel.value
-  })
-})
 
 // ==================== 右键菜单 ====================
 function handleContextMenu(): void {
@@ -4327,67 +4144,6 @@ onMounted(() => {
   }
 }
 
-/* 上下文用量指示器。纯展示 —— V3 会自动压缩，没有需要用户点的动作 */
-/* 用量指示器：外面只有一个圆环，悬停看详情，点一下直接压缩 */
-.context-ring {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  border-radius: 50%;
-  color: var(--color-text-primary);
-  cursor: pointer;
-  transition: all 0.2s ease;
-  margin-right: 4px;
-
-  &:hover:not(:disabled) {
-    color: var(--color-text-primary);
-    background: var(--color-bg-surface-hover);
-  }
-
-  &:active:not(:disabled) {
-    transform: scale(0.92);
-  }
-
-  &:disabled {
-    cursor: not-allowed;
-  }
-}
-
-.context-ring-track {
-  fill: none;
-  stroke: var(--color-border);
-  stroke-width: 2.5;
-}
-
-.context-ring-fill {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  transition: stroke-dashoffset 0.35s ease;
-}
-
-/* 快满了要看得见 —— 再往后就会触发压缩，早期结论可能被摘要掉 */
-.context-ring.high {
-  color: var(--color-warning-text);
-}
-
-/* 压缩中：整个环转起来，比换个图标更能说明"正在处理这件事" */
-.context-ring.busy svg {
-  animation: context-ring-spin 1s linear infinite;
-}
-
-@keyframes context-ring-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .byok-indicator {
   display: inline-flex;
   align-items: center;
@@ -4861,47 +4617,5 @@ onMounted(() => {
 .popover-fade-leave-to {
   opacity: 0;
   transform: translateY(8px);
-}
-</style>
-
-<style lang="less">
-/* 悬停卡片 teleport 到 body，scoped 样式够不着，这一段必须是全局的。
-   只放宽最小宽度 —— 里面是个两栏的用量表，太窄会折行。
-   颜色、留白、圆角、投影一律走全局的提示气泡外观（antd-override.css）。 */
-.context-usage-tip .app-tooltip {
-  min-width: 220px;
-}
-
-.context-tip-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
-  font-size: 12px;
-  color: var(--color-text-primary);
-}
-
-.context-tip-value {
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-primary);
-}
-
-.context-tip-track {
-  height: 5px;
-  border-radius: 999px;
-  background: var(--color-bg-surface-hover);
-  overflow: hidden;
-}
-
-.context-tip-fill {
-  height: 100%;
-  border-radius: inherit;
-  background: var(--color-accent-solid);
-  transition: width 0.3s ease;
-}
-
-.context-tip-fill.high {
-  background: var(--color-warning-solid);
 }
 </style>

@@ -1,6 +1,8 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import zhCN from '@renderer/i18n/locales/zh-CN'
+import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
 import TopNav from './TopNav.vue'
 
 const passthrough = { template: '<div><slot /><slot name="overlay" /></div>' }
@@ -26,7 +28,19 @@ function mountTopNav(props: Record<string, unknown> = {}): ReturnType<typeof mou
   })
 }
 
-describe('TopNav exports', () => {
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
+
+function seedContext(tokens: number, contextWindow = 100_000): void {
+  const store = useChatSessionsStore()
+  store.sessions = [
+    { id: 'chat-1', title: '', createdAt: 0, updatedAt: 0 }
+  ] as unknown as typeof store.sessions
+  store.setContextUsage('chat-1', { tokens, contextWindow })
+}
+
+describe('TopNav', () => {
   it('「更多」是带名字的按钮', () => {
     const more = mountTopNav().get('.more-btn')
     expect(more.element.tagName).toBe('BUTTON')
@@ -34,19 +48,38 @@ describe('TopNav exports', () => {
     expect(more.attributes('title')).toBe('更多')
   })
 
-  it('还没有消息时，侧边提问、清空和导出都置灰', () => {
-    const items = mountTopNav({ empty: true }).findAll('.menu-item')
-    expect(items.length).toBeGreaterThan(0)
-    expect(items.every((item) => item.attributes('disabled') !== undefined)).toBe(true)
+  it('空对话、也没有上下文用量时不显示「更多」', () => {
+    expect(mountTopNav({ empty: true }).find('.more-btn').exists()).toBe(false)
   })
 
-  it('点击“导出图片”会触发图片导出', async () => {
-    const wrapper = mountTopNav()
-    const exportImage = wrapper.findAll('.menu-item').find((item) => item.text() === '导出图片')
+  it('菜单里没有清空和导出', () => {
+    const texts = mountTopNav()
+      .findAll('.menu-item')
+      .map((item) => item.text())
+    expect(texts).toEqual([zhCN.assistant.sideQuestion.open])
+  })
 
-    expect(exportImage).toBeDefined()
-    await exportImage!.trigger('click')
-    expect(wrapper.emitted('export-image')).toHaveLength(1)
+  it('有上下文用量时显示用量和压缩', () => {
+    seedContext(8_300)
+    const wrapper = mountTopNav({ chatSid: 'chat-1' })
+    expect(wrapper.get('.context-head').text()).toContain('8.3k / 100k')
+    expect(wrapper.get('.context-head').text()).toContain('8%')
+    const texts = wrapper.findAll('.menu-item').map((item) => item.text())
+    expect(texts).toContain(zhCN.assistant.topNav.compact)
+    expect(wrapper.find('.more-dot').exists()).toBe(false)
+  })
+
+  it('上下文用到 80% 在「更多」上亮点', () => {
+    seedContext(85_000)
+    expect(mountTopNav({ chatSid: 'chat-1' }).find('.more-dot').exists()).toBe(true)
+  })
+
+  it('正在生成时压缩置灰', () => {
+    seedContext(8_300)
+    const compact = mountTopNav({ chatSid: 'chat-1', running: true })
+      .findAll('.menu-item')
+      .find((item) => item.text() === zhCN.assistant.topNav.compact)
+    expect(compact?.attributes('disabled')).toBeDefined()
   })
 
   it('点击「侧边问一句」会发出 side-question', async () => {

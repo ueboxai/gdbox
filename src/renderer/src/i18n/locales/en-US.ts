@@ -2577,8 +2577,6 @@ First work out why the install failed from the output above. If you can run comm
       onlyEditUserMessage: 'Can only edit user message',
       stopBeforeResendFailed: 'The previous run has not stopped yet — try resending in a moment',
       userMessageNotFound: 'Cannot find corresponding user message',
-      clearConfirmTitle: 'Clear this chat?',
-      clearConfirmContent: 'This cannot be undone. Clear all messages in this chat?',
       replyCompletedAt: 'Reply ended at {time}',
       replyInterrupted: 'Reply interrupted',
       newMessage: 'New Message',
@@ -2639,14 +2637,6 @@ First work out why the install failed from the output above. If you can run comm
     location: {
       jumpFailed: 'Failed to jump to folder',
       manualJump: 'Jump failed, please manually navigate to Asset Management page'
-    },
-    export: {
-      user: 'User',
-      assistant: 'Assistant',
-      tools: 'Tools',
-      changes: 'Changes',
-      failed: 'failed',
-      turn: 'Turn {n}'
     },
     pmDesk: {
       title: 'Awaiting your confirmation',
@@ -2995,15 +2985,10 @@ First work out why the install failed from the output above. If you can run comm
     },
     topNav: {
       more: 'More',
-      agentMode: 'Agent Mode',
-      clearChat: 'Clear chat',
-      exportImage: 'Export Image',
-      exportImageEmpty: 'This chat has no content to export',
-      exportImagePreparing: 'Exporting chat as image…',
-      exportImageSuccess: 'Chat image exported',
-      exportImageFailed: 'Failed to export chat image. Please try again.',
-      exportJSON: 'Export JSON',
-      exportMarkdown: 'Export Markdown'
+      context: 'Context',
+      compact: 'Compact context',
+      compacting: 'Compacting…',
+      agentMode: 'Agent Mode'
     },
     quickLogin: {
       login: 'Quick Login',
@@ -5667,10 +5652,6 @@ First work out why the install failed from the output above. If you can run comm
       confirmOk: 'Confirm',
       confirmCancel: 'Cancel'
     },
-    contextUsage: 'Context {used} / {total} ({percent}), auto-compacted when full',
-    contextTitle: 'Context window',
-    contextHint:
-      'Auto-compacts when full. You can also compact now: earlier turns become a summary, recent ones stay intact.',
     compactDone: 'Compacted: {before} → {after}',
     compactReason: {
       busy: 'This chat is busy. Please try compacting again shortly',

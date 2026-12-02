@@ -227,7 +227,7 @@ const source = readFileSync(
   'utf8'
 )
 
-describe('Welcome 停止与清空', () => {
+describe('Welcome 停止', () => {
   it('停止时排着的消息退回输入框，而不是直接丢掉', () => {
     const body = source.slice(source.indexOf('function stopAgentAndDropQueue'))
     const end = body.indexOf('\n}\n')
@@ -235,13 +235,5 @@ describe('Welcome 停止与清空', () => {
     expect(fn).toContain('listFollowUps(')
     expect(fn).toContain('restoreText(')
     expect(fn.indexOf('clearFollowUps(')).toBeLessThan(fn.indexOf('return stopAgent()'))
-  })
-
-  it('清空对话先停掉在跑的任务，再清消息', () => {
-    const body = source.slice(source.indexOf('function handleClearSession'))
-    const stopAt = body.indexOf('await stopAgentAndDropQueue()')
-    const clearAt = body.indexOf('clearSessionMessages(')
-    expect(stopAt).toBeGreaterThan(-1)
-    expect(stopAt).toBeLessThan(clearAt)
   })
 })
