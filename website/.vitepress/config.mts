@@ -102,7 +102,9 @@ export default defineConfig({
     nav: [
       { text: '使用手册', link: '/guide/', activeMatch: '/guide/' },
       { text: '给开发者', link: '/develop/', activeMatch: '/develop/' },
-      { text: '下载', link: 'https://github.com/ueboxai/gdbox/releases' }
+      // 下载区在官网首页（同域）。写绝对地址：写 /#download 会被当成本站的 index.md，死链检查报错。
+      // target 写 _self：外链默认开新标签页
+      { text: '下载', link: 'https://godot.uebox.ai/#download', target: '_self' }
       // 「源码」不进 nav：右边本来就有 GitHub 图标，同一个地址摆两遍是噪声
     ],
 

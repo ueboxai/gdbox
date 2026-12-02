@@ -4,11 +4,11 @@
 
 ## 下载
 
-安装包、历史版本和校验和在 [GitHub Releases](https://github.com/ueboxai/gdbox/releases)。
+在[官网下载区](https://godot.uebox.ai/#download){target="_self"}直接下载安装包；历史版本和校验和在 [GitHub Releases](https://github.com/ueboxai/gdbox/releases)。
 
 | 系统    | 获取方式                                                      |
 | ------- | ------------------------------------------------------------- |
-| Windows | Releases 里的 `.exe` 安装包。这是主要支持平台                 |
+| Windows | `.exe` 安装包。这是主要支持平台                               |
 | macOS   | 从源码构建，见[从源码构建](#从源码构建)                       |
 | Linux   | 从源码构建。构建出的包不含 `gdbox` 命令行工具                 |
 
@@ -47,9 +47,9 @@ GDBox 不含 Godot，需要你自己装好 Godot 4。
 
 ### 更新源
 
-只有一条线：上述 GitHub 仓库的 Releases。由 `package.json` 的 `updateGithubRepo` 字段指定，也可以用 `updateFeedUrl` 指向自架的静态源。
+主源是上述 GitHub 仓库的 Releases，由 `package.json` 的 `updateGithubRepo` 字段指定，也可以用 `updateFeedUrl` 指向自架的静态源。
 
-主源之外可以用 `updateMirrors` 再挂几个内容相同的镜像。每次检查更新时会同时询问所有源，用最先响应的那个；镜像上的安装包同样要过 `latest.yml` 里的 sha512 校验。
+主源之外，`updateMirrors` 里挂了内容相同的镜像（官方安装包带一个国内镜像）。每次检查更新时会同时询问所有源，用最先响应的那个；镜像上的安装包同样要过 `latest.yml` 里的 sha512 校验。
 
 ::: warning 没配置更新源 = 一次网络请求都不发
 这是社区版的硬规则。改过那个字段（例如打包自己的 fork）而没有填新的源时，构建出的版本**不带更新源**，不会加载 electron-updater。

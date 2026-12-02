@@ -13,11 +13,11 @@
  *
  * ## 上传两份的原因
  *
- *   dl/<版本>/uebox-1.0.0-setup.exe   版本化，内容永不变 → 可以往死里缓存，旧版永远可下
- *   dl/latest/uebox-setup.exe         固定别名，每次发版覆盖 → 官网按钮指的就是它
+ *   gdbox/dl/<版本>/gdbox-0.1.0-setup.exe   版本化，内容永不变 → 可以往死里缓存，旧版永远可下
+ *   gdbox/dl/latest/gdbox-setup.exe         固定别名，每次发版覆盖 → 官网按钮指的就是它
  *
  * 官网因此不需要知道版本号，发版之后一行代码都不用改、也不用重新部署。
- * 另外写一份 dl/manifest.json，官网运行时读它来显示版本号和体积（读不到也不影响下载）。
+ * 另外写一份 gdbox/dl/manifest.json，官网运行时读它来显示版本号和体积（读不到也不影响下载）。
  *
  * ## 顺带做一份更新镜像
  *
@@ -25,10 +25,10 @@
  * （src/main/services/updater/updateFeed.ts 的 pickFastestFeed）。所以这里把
  * electron-updater 要的东西也放一份：
  *
- *   dl/<版本>/uebox-1.0.0-setup.exe.blockmap   增量更新用
- *   dl/latest.yml                              清单，`path` 改写成 `<版本>/<文件名>`
+ *   gdbox/dl/<版本>/gdbox-0.1.0-setup.exe.blockmap   增量更新用
+ *   gdbox/dl/latest.yml                              清单，`path` 改写成 `<版本>/<文件名>`
  *
- * 镜像地址填 `<公开域名>/dl`。electron-updater 按清单所在目录解析相对路径，
+ * 镜像地址填 `<公开域名>/gdbox/dl`。electron-updater 按清单所在目录解析相对路径，
  * 找旧版 blockmap 时把路径里的新版本号换成旧版本号 —— 正好落在 dl/<旧版本>/，
  * 版本化目录不用为更新再复制一份安装包。
  *
@@ -66,16 +66,23 @@ const VERSION = pkg.version
 const PUBLISH = process.argv.includes('--publish')
 
 /**
+ * GDBox 和虚幻盒子共用同一组桶（R2 + 国内镜像），所有对象都放在 gdbox/ 下。
+ * 不加前缀的话两边的 dl/manifest.json、dl/latest.yml 会互相覆盖 ——
+ * 官网显示错产品的版本号，盒子内检查更新拿到另一个产品的安装包。
+ */
+const DL = 'gdbox/dl'
+
+/**
  * 平台 → 产物文件名 / 别名。
  *
  * 文件名跟 electron-builder.yml 里的 artifactName 对齐，改那边要改这里。
  * 别名不带版本号 —— 官网按钮指的就是它，所以必须固定。
  */
 const TARGETS = [
-  { key: 'win', file: `uebox-${VERSION}-setup.exe`, alias: 'uebox-setup.exe' },
-  { key: 'mac-arm64', file: `uebox-${VERSION}-arm64-mac.dmg`, alias: 'uebox-arm64.dmg' },
-  { key: 'mac-x64', file: `uebox-${VERSION}-x64-mac.dmg`, alias: 'uebox-x64.dmg' },
-  { key: 'linux', file: `uebox-${VERSION}.AppImage`, alias: 'uebox.AppImage' }
+  { key: 'win', file: `gdbox-${VERSION}-setup.exe`, alias: 'gdbox-setup.exe' },
+  { key: 'mac-arm64', file: `gdbox-${VERSION}-arm64-mac.dmg`, alias: 'gdbox-arm64.dmg' },
+  { key: 'mac-x64', file: `gdbox-${VERSION}-x64-mac.dmg`, alias: 'gdbox-x64.dmg' },
+  { key: 'linux', file: `gdbox-${VERSION}.AppImage`, alias: 'gdbox.AppImage' }
 ]
 
 /*
@@ -300,8 +307,8 @@ function manifestFor(publicBase, found) {
     files[t.key] = {
       name: t.file,
       size: t.size,
-      url: `${publicBase}/dl/latest/${t.alias}`,
-      versioned: `${publicBase}/dl/${VERSION}/${t.file}`
+      url: `${publicBase}/${DL}/latest/${t.alias}`,
+      versioned: `${publicBase}/${DL}/${VERSION}/${t.file}`
     }
   }
   return { version: VERSION, date: new Date().toISOString().slice(0, 10), files }
@@ -344,7 +351,7 @@ async function publishTo(cfg, found, updateFiles) {
 
   for (const t of found) {
     // 版本化那份先传：它传成功了，别名才有东西可指
-    const key = `dl/${VERSION}/${t.file}`
+    const key = `${DL}/${VERSION}/${t.file}`
     if (await exists(cfg, key, t.size)) {
       console.log(`跳过 ${key}（已存在，大小一致）`)
     } else {
@@ -357,12 +364,12 @@ async function publishTo(cfg, found, updateFiles) {
         'public, max-age=31536000, immutable'
       )
     }
-    console.log(`复制 → dl/latest/${t.alias}`)
-    await copyOrPut(cfg, `dl/latest/${t.alias}`, key, () => readFileSync(t.path))
+    console.log(`复制 → ${DL}/latest/${t.alias}`)
+    await copyOrPut(cfg, `${DL}/latest/${t.alias}`, key, () => readFileSync(t.path))
   }
 
   if (updateFiles) {
-    const key = `dl/${VERSION}/${updateFiles.blockmapName}`
+    const key = `${DL}/${VERSION}/${updateFiles.blockmapName}`
     console.log(`上传 ${key} …`)
     await put(
       cfg,
@@ -374,10 +381,10 @@ async function publishTo(cfg, found, updateFiles) {
   }
 
   // 清单最后传：前面任何一步失败，官网读到的还是上一版，不会指向半传上去的包
-  console.log('上传 dl/manifest.json …')
+  console.log(`上传 ${DL}/manifest.json …`)
   await put(
     cfg,
-    'dl/manifest.json',
+    `${DL}/manifest.json`,
     Buffer.from(JSON.stringify(manifestFor(cfg.publicBase, found), null, 2)),
     'application/json',
     'public, max-age=60'
@@ -385,10 +392,10 @@ async function publishTo(cfg, found, updateFiles) {
 
   // latest.yml 是「有新版本」这个事实本身，必须等它指向的安装包和 blockmap 都在了再传
   if (updateFiles) {
-    console.log('上传 dl/latest.yml …')
+    console.log(`上传 ${DL}/latest.yml …`)
     await put(
       cfg,
-      'dl/latest.yml',
+      `${DL}/latest.yml`,
       Buffer.from(updateFiles.latestYml),
       'text/yaml; charset=utf-8',
       'public, max-age=60'
@@ -434,19 +441,19 @@ async function main() {
 
   const { buckets, problems } = bucketsFromEnv()
 
-  console.log(`\n虚幻盒子 ${VERSION} → 对象存储\n`)
+  console.log(`\nGDBox ${VERSION} → 对象存储\n`)
   for (const t of found) {
     console.log(`  ${t.key.padEnd(10)} ${t.file}  (${MB(t.size)})`)
-    console.log(`  ${''.padEnd(10)} → dl/${VERSION}/${t.file}`)
-    console.log(`  ${''.padEnd(10)} → dl/latest/${t.alias}`)
+    console.log(`  ${''.padEnd(10)} → ${DL}/${VERSION}/${t.file}`)
+    console.log(`  ${''.padEnd(10)} → ${DL}/latest/${t.alias}`)
   }
   if (updateFiles) {
-    console.log(`  ${'update'.padEnd(10)} → dl/${VERSION}/${updateFiles.blockmapName}`)
-    console.log(`  ${''.padEnd(10)} → dl/latest.yml（盒子内检查更新的镜像源）`)
+    console.log(`  ${'update'.padEnd(10)} → ${DL}/${VERSION}/${updateFiles.blockmapName}`)
+    console.log(`  ${''.padEnd(10)} → ${DL}/latest.yml（盒子内检查更新的镜像源）`)
   } else {
     console.log(`  ${'update'.padEnd(10)} dist 里没有 latest.yml + blockmap，不做更新镜像`)
   }
-  console.log(`\n  manifest   dl/manifest.json`)
+  console.log(`\n  manifest   ${DL}/manifest.json`)
   console.log(
     `${JSON.stringify(manifestFor(buckets[0]?.publicBase ?? '<公开域名>', found), null, 2)
       .split('\n')
