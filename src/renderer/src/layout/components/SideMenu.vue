@@ -488,22 +488,19 @@ function openSearchResult(sid: string, messageId: string | null): void {
     </div>
 
     <div class="new-chat">
-      <AppButton block class="new-chat-btn" @click="createNewChat()">
-        <template #icon>
-          <PhNotePencil class="new-chat-icon" />
-        </template>
+      <button type="button" class="sidebar-action new-chat-btn" @click="createNewChat()">
+        <PhNotePencil />
         <span>{{ t('menu.newChat') }}</span>
-      </AppButton>
+      </button>
       <AppTooltip :title="t('chatSidebar.search.title')" placement="bottom">
-        <AppButton
-          class="new-chat-btn chat-search-btn"
+        <button
+          type="button"
+          class="sidebar-action chat-search-btn"
           :aria-label="t('chatSidebar.search.title')"
           @click="chatSearchOpen = true"
         >
-          <template #icon>
-            <PhMagnifyingGlass />
-          </template>
-        </AppButton>
+          <PhMagnifyingGlass />
+        </button>
       </AppTooltip>
     </div>
 
@@ -658,7 +655,9 @@ function openSearchResult(sid: string, messageId: string | null): void {
    */
   --sidebar-row-height: 32px;
   --sidebar-row-radius: var(--radius-sm);
-  --sidebar-row-gap: var(--space-2);
+  // 与 antd-override.css 里 .ant-menu-title-content 的 gap 相同：工具菜单的图标文字间距
+  // 由 antd 那层给，自绘的行（新对话、更多、对话列表）用这个变量，两边不一致文字就会错开
+  --sidebar-row-gap: 10px;
   --sidebar-row-padding: var(--space-2);
   --sidebar-row-inset: var(--space-4);
   --sidebar-section-header-height: 32px;
@@ -1065,12 +1064,12 @@ function openSearchResult(sid: string, messageId: string | null): void {
   }
 }
 
+// 新对话：和下面的导航行同一套度量，是列表顶上的一行，不是一块按钮
 .new-chat {
   display: flex;
+  align-items: center;
   gap: var(--space-2);
-  // 与下面两个列表用同一个左右缩进，按钮和菜单行左边缘对齐
-  padding: 10px var(--space-2) 0;
-  margin-bottom: var(--space-2);
+  padding: var(--space-2) var(--space-2) 0;
 
   // 浮出时上面没有 logo 那一条了，自己补一点上边距，别贴着面板顶
   .side-menu.is-floating & {
@@ -1078,34 +1077,63 @@ function openSearchResult(sid: string, messageId: string | null): void {
   }
 }
 
-.new-chat-btn {
+.sidebar-action {
   display: flex;
   align-items: center;
-  justify-content: center;
-  background: var(--color-bg-surface-hover) !important;
-  border: none !important;
-  color: var(--color-text-primary) !important;
-  height: 36px;
-  border-radius: var(--sidebar-row-radius) !important;
+  gap: var(--sidebar-row-gap);
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--sidebar-row-height);
+  margin: 2px 0;
+  padding: 0 var(--sidebar-row-padding);
+  border: none;
+  border-radius: var(--sidebar-row-radius);
+  background: transparent;
+  color: var(--sidebar-text);
+  font: inherit;
+  font-size: var(--sidebar-label-size);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+
+  svg {
+    flex: none;
+    font-size: var(--sidebar-icon-size);
+  }
+
+  > span {
+    flex: 1;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
 
   &:hover {
-    background: var(--color-bg-surface-hover) !important;
-    border: none !important;
+    background: var(--sidebar-hover-bg);
+    color: var(--sidebar-text-strong);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--sidebar-focus-ring);
+    outline-offset: -2px;
   }
 }
 
-.chat-search-btn {
-  flex: none;
-  width: 36px;
-  padding: 0 !important;
+// 新对话是最常用的入口，文字用主色压一档，不靠底色块
+.new-chat-btn {
+  flex: 1;
+  min-width: 0;
+  color: var(--sidebar-text-strong);
 }
 
-.new-chat-icon {
-  width: 20px;
-  height: 16px;
-  vertical-align: middle;
-  object-fit: contain;
-  margin-right: 1px;
+// 搜索聊天记录：同一行右端的图标按钮，和行等高
+.chat-search-btn {
+  flex: none;
+  justify-content: center;
+  width: var(--sidebar-row-height);
+  padding: 0;
 }
 
 .toggle-btn {
