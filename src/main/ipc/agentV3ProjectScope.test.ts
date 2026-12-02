@@ -137,7 +137,7 @@ import {
   persistSessionProject,
   savedBindingSeed,
   sessionProjectCandidates
-} from './agentV3'
+} from './agentV3ProjectScope'
 import { resolveSessionScope, type SessionProjectScope } from '../agent-v3/core/sessionScope'
 // 归属现在只有一个来源：那张表。`createEngineRefresher` 不再收快照参数，
 // 所以这些用例得把归属真的写进表里，而不是靠传参
