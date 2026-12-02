@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import type { RemoteAccessState, RemotePairing, RemoteScope } from '@core/shared/remoteAccess'
 
+import RemoteAccess from './RemoteAccess.vue'
+
 /**
  * 配对码快过期时要自动换新。旧实现只靠 watch 补码：过期是在轮询那一拍发现的，
  * 同一拍的状态请求先占了 busy，补码被挡掉，此后没有东西再触发，二维码一直空白。
@@ -46,14 +48,15 @@ afterEach(() => {
 })
 
 it('配对码快过期时换一张新的二维码', async () => {
-  const { default: RemoteAccess } = await import('./RemoteAccess.vue')
   const wrapper = mount(RemoteAccess)
   await flushPromises()
   expect(createPairing).toHaveBeenCalledTimes(1)
   const first = wrapper.find('svg.qr path').attributes('d')
   expect(first).toBeTruthy()
 
-  await vi.advanceTimersByTimeAsync(TTL_MS)
+  // 直接跳到码只剩半分钟的时刻再走几拍轮询；一拍拍走满十分钟要好几秒，全量跑时会超时
+  vi.setSystemTime(Date.now() + TTL_MS - 30_000)
+  await vi.advanceTimersByTimeAsync(9000)
   await flushPromises()
 
   expect(createPairing).toHaveBeenCalledTimes(2)
