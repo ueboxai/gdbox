@@ -149,6 +149,7 @@ import {
 import {
   acceptsSteer,
   activeAgents,
+  requestStop,
   callRiskOf,
   countRunsUsingProvider,
   deletingSessions,
@@ -2239,11 +2240,7 @@ export function registerAgentV3IPC(): void {
    * 而他刚敲的那段话已经没了。
    */
   ipcMain.handle('agent-v3:stop', async (_event, args: { sessionId: string }) => {
-    const entry = activeAgents.get(args.sessionId)
-    if (!entry) return { success: true, drained: true }
-    entry.ending = true
-    entry.controller.abort()
-    entry.agent?.abort()
+    if (!requestStop(args.sessionId)) return { success: true, drained: true }
     return {
       success: true,
       drained: await activeAgents.drain(args.sessionId, STOP_DRAIN_TIMEOUT_MS)

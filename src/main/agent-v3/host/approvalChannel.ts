@@ -39,6 +39,8 @@ interface ApprovalPayload {
   allowAlways: boolean
   /** false 时界面不给「以后都允许」，见 `core/approval.ts` */
   allowForever: boolean
+  /** 按对象审批时的对象，见 `core/approval.ts` 的 `ApprovalScope` */
+  scope?: { key: string; label: string; recipient?: string }
 }
 
 /**
@@ -184,7 +186,8 @@ export function createApprovalRequester(
         risk: req.risk,
         args: req.args,
         allowAlways: req.allowAlways,
-        allowForever: req.allowForever
+        allowForever: req.allowForever,
+        ...(req.scope ? { scope: req.scope } : {})
       }
       pendingApprovals.set(req.toolCallId, { senderId: sender.id, payload })
       sender.send('agent-v3:approval-required', payload)

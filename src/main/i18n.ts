@@ -40,6 +40,8 @@ type Lang = 'zh-CN' | 'en-US'
 const STRINGS: Record<Lang, Record<string, string>> = {
   'zh-CN': {
     'tray.tooltip': 'GODOT BOX',
+    // 操作电脑时屏幕顶部那条提示（透明置顶窗口，渲染层不在场）
+    'computerUse.banner': 'GDBox 正在操作电脑 · 按 Esc 停止',
     'tray.open': '打开 GODOT BOX',
     // 和侧边栏按钮同一个叫法（渲染层 `menu.newChat`）
     'tray.newChat': '新对话',
@@ -117,6 +119,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
   },
   'en-US': {
     'tray.tooltip': 'GODOT BOX',
+    'computerUse.banner': 'GDBox is controlling the computer · Press Esc to stop',
     'tray.open': 'Open GODOT BOX',
     'tray.newChat': 'New chat',
     'tray.recentChats': 'Recent chats',

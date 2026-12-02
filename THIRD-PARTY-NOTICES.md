@@ -68,6 +68,19 @@ commit `3c8f346435aab021dd5da3a048ada7c8fb647385`），安装后位于 `resource
 [`licenses/Lore-MIT.txt`](licenses/Lore-MIT.txt)（Copyright (c) 2026 Epic Games, Inc.）。
 本体的 Apache-2.0 不替代它。
 
+## Cua Driver (cua-driver.exe) — MIT
+
+「操作电脑」（看见并操作桌面程序的窗口）由 Cua AI 的官方 Cua Driver 完成。随包提供未修改的官方
+Windows 二进制 `cua-driver 0.71.1`（release
+[cua-driver-rs-v0.71.1](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.71.1)，
+commit `253215ed09f46baa91eb81ac35eeee7c9fe0ade9`），安装后位于
+`resources/cua-driver/win32-x64/cua-driver.exe`，旁边附上游的 `LICENSE` 和 `THIRD_PARTY_NOTICES.md`。
+版本与 SHA-256 记录在 [`resources/cua-driver/cua-driver.json`](resources/cua-driver/cua-driver.json)，
+二进制不进本仓库，由 `scripts/fetch-cua-driver.mjs` 核对哈希后放入。工具说明随版本导出在
+`src/main/agent-v3/capabilities/computerUse/driverTools.json`，原文取自上游。完整许可证见
+[`licenses/Cua-Driver-MIT.txt`](licenses/Cua-Driver-MIT.txt)（Copyright (c) 2025 Cua AI, Inc.）。
+本体的 Apache-2.0 不替代它。
+
 ## Blender Lab MCP — GPL-3.0-or-later / CC-BY-SA-4.0
 
 「一键接入 Blender」用的官方 MCP 服务与 Blender 插件来自 Blender Foundation 的

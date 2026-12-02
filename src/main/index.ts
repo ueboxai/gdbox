@@ -762,6 +762,10 @@ app.on('will-quit', async () => {
     await shutdownMcp()
     await stopMcpServer()
     logger.info('MCP 连接与对外服务已停止')
+    // 操作电脑的驱动同样是子进程
+    await import('./agent-v3/capabilities/computerUse')
+      .then((module) => module.shutdownComputerUse())
+      .catch(() => undefined)
 
     await import('./remote').then((module) => module.shutdownRemoteAccess()).catch(() => undefined)
 

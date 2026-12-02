@@ -90,6 +90,8 @@ export interface ToolSpec<TIn extends z.ZodTypeAny, TDetails = unknown> {
   requiresExplicitApproval?: boolean
   /** 见 `ToolMeta.riskFor` */
   riskFor?: (args: z.infer<TIn>) => ToolRisk
+  /** 见 `ToolMeta.approvalScope` */
+  approvalScope?: ToolMeta['approvalScope']
   /** 能否与同批其他工具并发执行。改同一份资源的工具要声明 sequential */
   concurrency?: 'sequential' | 'parallel'
   /** 见 `ArchiveSpec` */
@@ -179,6 +181,19 @@ export interface ToolMeta {
    * 在预演上点的允许放不过真正的那次。
    */
   riskFor?: (args: unknown) => ToolRisk
+  /**
+   * 按对象审批（见 `core/approval.ts` 的 `ApprovalScope`）。返回对象时审批门不再按
+   * 工具名和风险问，改成「这个对象在这条对话里问一次」；返回 undefined 照常按工具问。
+   */
+  approvalScope?: (
+    args: unknown
+  ) => Promise<{ key: string; label: string; recipient?: string } | undefined>
+  /**
+   * 工具检索用它代替说明全文和参数表来打分。只给说明不是我们写的、又长又杂的工具：
+   * 操作电脑的说明原样取自驱动，满篇 click / type / screenshot / browser，不换的话
+   * 「打开内置浏览器点一下」这类查询会被它们抢走。模型拿到的定义仍是说明全文
+   */
+  searchText?: string
   /** 见 `ArchiveSpec`。没声明的工具结果原样给模型 */
   archive?: ArchiveSpec
 }
@@ -321,6 +336,7 @@ export function defineTool<TIn extends z.ZodTypeAny, TDetails = unknown>(
       risk,
       ...(spec.requiresExplicitApproval ? { requiresExplicitApproval: true } : {}),
       ...(spec.riskFor ? { riskFor: spec.riskFor as (args: unknown) => ToolRisk } : {}),
+      ...(spec.approvalScope ? { approvalScope: spec.approvalScope } : {}),
       ...(spec.archive ? { archive: spec.archive } : {})
     }
   }

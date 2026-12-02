@@ -29,6 +29,7 @@ import { createToolSearch } from './builtin/toolSearch'
 import { createUpdatePlanTool, createWrapUpTool } from './builtin/turnReport'
 import { createVoiceReportTool } from './builtin/voiceReport'
 import { allToolNames, buildAllTools } from './registry'
+import { isComputerToolName } from './toolNames'
 import type { UnrealAgentTool } from './defineTool'
 
 /**
@@ -61,7 +62,8 @@ import type { UnrealAgentTool } from './defineTool'
  *
  * ## 不扫什么
  *
- * 第三方 MCP 工具的说明（不是我们写的）、系统提示词（含 toolSearch.ts 的
+ * 第三方 MCP 工具的说明（不是我们写的）、操作电脑的工具（说明原样取自 Cua Driver，
+ * 见 `builtin/computer.ts`）、系统提示词（含 toolSearch.ts 的
  * `TOOL_SEARCH_RULES`）、工具返回值与报错（动态拼接的文字）、语音前台指令、
  * 应用内与 CLI 的技能文本、注释与日志。
  *
@@ -253,6 +255,8 @@ describe('工具说明守卫', () => {
 
     const collected = new Set(TOOLS.map((tool) => tool.name))
     for (const name of allToolNames()) {
+      // 操作电脑的工具说明原样取自 Cua Driver，和第三方 MCP 一样不扫（见文件头）
+      if (isComputerToolName(name)) continue
       expect(collected.has(name), `${name} 在 allToolNames() 里但没被收到`).toBe(true)
     }
     // 手工列出的工具不在 allToolNames() 里，逐个点名：工厂按依赖裁剪时这里会红

@@ -3274,7 +3274,8 @@ First work out why the install failed from the output above. If you can run comm
       types: {
         browserAction: 'Browse Web',
         destructive: 'Cannot be undone',
-        mutating: 'Modifies the project'
+        mutating: 'Modifies the project',
+        computer: 'Control computer'
       },
       // Falls back to the raw tool name when no copy exists for it
       destructive: 'About to run an irreversible operation: {action}',
@@ -3286,6 +3287,10 @@ First work out why the install failed from the output above. If you can run comm
         input: 'About to type the content below into "{label}"',
         interactUnknown: 'About to interact with the current page',
         generic: 'About to run a web action: {tool}'
+      },
+      computer: {
+        app: 'Allow control of "{label}"?',
+        sendTo: 'Control text and screenshots are sent to'
       },
       rejected: 'User rejected this operation',
       timeout: 'Confirmation timeout, operation cancelled'

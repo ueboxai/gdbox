@@ -61,6 +61,8 @@ const NOT_TOOL_NAMES: Record<string, string> = {
   project_path: 'godot_* / gen_* 的参数（工程目录）',
   // `rig_3d_model` 让 `rig` 成了已知前缀，于是它自己的参数被当成了工具名
   rig_type: 'rig_3d_model 的参数（骨骼类型）',
+  // `mouse_move_relative`（操作电脑）让 `mouse` 成了已知前缀，Godot 控件属性被当成了工具名
+  mouse_filter: 'Godot Control 节点的属性',
 
   // —— action 取值 ——
   list_projects: 'project_list 的旧 action 取值',

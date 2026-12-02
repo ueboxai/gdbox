@@ -50,6 +50,7 @@ import { adaptV2Tool, type V2Tool } from './adaptV2Tool'
 import {
   ASK_USER_TOOL_NAME,
   BROWSER_TOOL_NAMES,
+  COMPUTER_TOOL_NAMES,
   SET_SESSION_PROJECT_RISK,
   SET_SESSION_PROJECT_TOOL_NAME,
   rewriteCrossReferences
@@ -130,6 +131,8 @@ export function allToolNames(): Set<string> {
   // 但名字必须在这里 —— 否则写了浏览器步骤的 skill 会被体检误报成
   // 「引用了不存在的工具」
   for (const name of BROWSER_TOOL_NAMES) names.add(name)
+  // 操作电脑同理（见 `builtin/computer.ts`）
+  for (const name of COMPUTER_TOOL_NAMES) names.add(name)
   // 反问用户同理：在 `resolveTools` 里现造，不进 `buildAllTools()`
   names.add(ASK_USER_TOOL_NAME)
   // 换对话归属同理。系统提示词和 `open_project` 的返回里都写着让模型调它，

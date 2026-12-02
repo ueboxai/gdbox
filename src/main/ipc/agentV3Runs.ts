@@ -60,6 +60,19 @@ export function acceptsSteer(entry: ActiveAgentRun): boolean {
   return !entry.ending && !entry.controller.signal.aborted
 }
 export const activeAgents = new ActiveRuns<ActiveAgentRun>()
+
+/**
+ * 叫停一条对话正在跑的这一轮：不再收插话、递中止意图。界面的停止按钮和操作电脑的 Esc 共用。
+ * 返回 false 表示它本来就没在跑。
+ */
+export function requestStop(sessionId: string): boolean {
+  const entry = activeAgents.get(sessionId)
+  if (!entry) return false
+  entry.ending = true
+  entry.controller.abort()
+  entry.agent?.abort()
+  return true
+}
 export const deletingSessions = new Set<string>()
 
 /**

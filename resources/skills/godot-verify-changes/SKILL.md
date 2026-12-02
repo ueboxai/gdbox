@@ -100,6 +100,15 @@ godot_run(
 「按住 D 跑到第二个平台，连按两次空格，看二段跳的高度是否合适」，
 而不是「你试试看」。没有用户的确认，不要把这几项写成「已完成」。
 
+### 5. 导出版 —— 用户要你试导出后的游戏时
+
+`godot_run` 跑的是工程，不是导出的 exe。用户要你在导出版里点一遍主菜单、设置页、
+结束界面时：`launch_app` 打开 exe，`get_window_state` 拿截图，按截图坐标用 `click`
+或 `run_steps` 去点。Godot 画的界面读不到控件，只能按坐标；后台点没反应时加
+`delivery_mode: "foreground"`，窗口会切到前台，先告诉用户。进了关卡，走路用
+`hold_inputs` 按住移动键（如 `keys: ["d"]`、`duration_ms: 1500`），转视角用
+`mouse_move_relative`；每做一步拿一次截图看角色到了哪。截图超时就先 `bring_to_front`。
+
 ## Constraints
 
 - 不从 shell 里自己启动 Godot 来测：三个工具已经知道 Godot 在哪、会串行跑，避免两个进程

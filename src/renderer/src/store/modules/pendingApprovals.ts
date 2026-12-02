@@ -21,6 +21,8 @@ export interface PendingApproval {
   allowAlways: boolean
   /** true 时界面给「以后都允许」，见 `core/approval.ts`。没给按 false */
   allowForever?: boolean
+  /** 按对象审批（操作电脑：某个程序）。见 `core/approval.ts` 的 `ApprovalScope` */
+  scope?: { key: string; label: string; recipient?: string }
 }
 
 /**

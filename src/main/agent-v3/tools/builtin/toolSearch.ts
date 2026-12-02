@@ -166,6 +166,9 @@ const DOMAIN_TERMS: Record<string, string> = {
   note: '笔记 记事 待办 摘录 note todo memo',
   notebook: '知识库 笔记本 wiki 文档库 notebook knowledge wiki',
   browser: '浏览器 网页 点击 输入 browser webpage click',
+  computer:
+    '操作电脑 桌面程序 其他软件 导出版 打包版 试玩 启动器 安装器 窗口 computer desktop app launcher installer',
+  'computer.input': '双击 右键 按键 快捷键 拖拽 单步 hotkey drag',
   local: '本机 文件 目录 搜索 读写 local file directory search read write',
   'local.shell': '命令行 终端 脚本 执行 shell terminal command run',
   mcp: 'mcp 接入 连接 服务 第三方 集成 插件 server connect integration',
@@ -244,7 +247,8 @@ function indexTool(tool: UnrealAgentTool<never>): Entry {
   const head = terms(
     [tool.name, group, groupDomainTerms(group), tool.description.split(/\n|。/)[0]].join(' ')
   )
-  const body = terms([tool.description, JSON.stringify(tool.parameters)].join(' '))
+  const own = tool.unrealBox?.searchText
+  const body = terms(own ?? [tool.description, JSON.stringify(tool.parameters)].join(' '))
   return {
     tool,
     group,

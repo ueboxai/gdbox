@@ -1,0 +1,17 @@
+{
+  "$comment": "Pinned official Cua Driver (trycua/cua, MIT) for computer use (src/main/agent-v3/capabilities/computerUse). The binary is not in git: `node scripts/fetch-cua-driver.mjs --download` places it next to this file after checking both SHA-256 values below. The archive is signed by the release workflow (sigstore, Rekor log index 4204775164) and the exe carries a valid Authenticode signature from Cua AI, Inc. When upgrading, also re-run `node scripts/snapshot-cua-driver-tools.mjs` against the new exe.",
+  "name": "cua-driver",
+  "version": "0.71.1",
+  "release": "cua-driver-rs-v0.71.1",
+  "license": "MIT",
+  "source": "https://github.com/trycua/cua/tree/253215ed09f46baa91eb81ac35eeee7c9fe0ade9/libs/cua-driver",
+  "platforms": {
+    "win32-x64": {
+      "file": "cua-driver.exe",
+      "sha256": "d8bf1d6f6fd45e9f4c2277fd8d38cb3088a3bea056d8169745761da97ffd770d",
+      "archive": "cua-driver-rs-0.71.1-windows-x86_64.zip",
+      "archiveSha256": "5af7f30300ad273dfb828c342a5d989bbfad42a2d4c701750899c8aa5eeac446",
+      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.71.1/cua-driver-rs-0.71.1-windows-x86_64.zip"
+    }
+  }
+}

@@ -124,6 +124,27 @@ export function useApprovalDisplay(): ApprovalDisplay {
     const request = approvals.current
     if (!request) return null
 
+    // 按对象审批（操作电脑）：用户要回答的是「让它动这个程序吗」，这一次的参数
+    // （窗口号、坐标）不说明问题；批准管的是这个程序在这条对话里的所有动作
+    if (request.scope) {
+      return {
+        toolCallId: request.toolCallId,
+        actionType: 'other',
+        typeLabel: t('assistant.sensitiveAction.types.computer'),
+        destructive: false,
+        description: t('assistant.sensitiveAction.computer.app', { label: request.scope.label }),
+        ...(request.scope.recipient
+          ? {
+              details: {
+                [t('assistant.sensitiveAction.computer.sendTo')]: request.scope.recipient
+              }
+            }
+          : {}),
+        allowAlways: request.allowAlways,
+        allowForever: request.allowAlways && request.allowForever === true
+      }
+    }
+
     const browser = request.namespace === 'browser'
     const action = browser ? '' : describeTool(request.toolName)
     return {

@@ -129,3 +129,7 @@ resources/plugins/*.zip
 tmp_*
 *.tmp.ts
 .tmp_*.patch
+
+# 官方 cua-driver.exe（34 MB，操作电脑用）不进 git：只提交 resources/cua-driver/cua-driver.json 里的版本和 SHA-256，
+# 二进制由 `node scripts/fetch-cua-driver.mjs --download` 核对后放进 resources/cua-driver/<平台>/
+resources/cua-driver/*/

@@ -424,6 +424,11 @@ export interface AgentModelRuntime {
    * 卡死重发、自动续跑、报错提示据此对它的 `upstream_unavailable` 只重试一次（见 requestGate.ts）
    */
   freeOnFailure: (model: { provider: string; id: string }) => boolean
+  /**
+   * 工具回的截图和文字发往哪里，给审批卡片照写（操作电脑，见 `builtin/computer.ts`）。
+   * 写的是用户在设置里看到的服务商名字；主模型看不了图、截图改由视觉模型接手时两个都写
+   */
+  recipient: string
 }
 
 /**
@@ -806,6 +811,15 @@ export async function resolveAgentModel(
     models,
     summaryModel: selectModel(settings, models, 'summary')?.model ?? selection.model,
     toolImagesVisible: seesImages(primary.model) || visionStandIn(primary) !== undefined,
+    recipient: [
+      primary,
+      ...(seesImages(primary.model) ? [] : [visionStandIn(primary)].filter((t) => t !== undefined))
+    ]
+      .map(
+        (t) => settings.providers.find((p) => p.id === t.providerId)?.displayName ?? t.providerId
+      )
+      .filter((name, index, all) => all.indexOf(name) === index)
+      .join('、'),
     freeOnFailure: (model) => isFreeOnFailureModel(settings, model.provider, model.id)
   }
 }

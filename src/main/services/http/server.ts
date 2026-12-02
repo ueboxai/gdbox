@@ -8,7 +8,7 @@ import * as path from 'path'
 import * as fs from 'fs/promises'
 import { Server } from 'http'
 import { getAppWindows } from '../../appWindows'
-import { isBrowserToolName } from '../../agent-v3/tools/toolNames'
+import { isBrowserToolName, isComputerToolName } from '../../agent-v3/tools/toolNames'
 // 只要类型，编译后不留 import —— agent-v3 那一大坨仍旧走下面的动态 import
 import type { UnrealAgentTool } from '../../agent-v3/tools/defineTool'
 import { logger } from '../logger'
@@ -625,7 +625,7 @@ export class HttpServer {
       // 它们本来就不在 `buildAllTools()` 里（构造点收在 resolveTools），这里
       // 是第二道闸：这个端点直接 execute，不经审批门 —— 而浏览器带着用户真实的
       // 登录态，评测脚手架不该能打开网站或点页面。
-      if (isBrowserToolName(name)) {
+      if (isBrowserToolName(name) || isComputerToolName(name)) {
         res.status(403).json({
           success: false,
           error: `${name} 需要用户逐次审批，不能从调试接口执行`
@@ -915,7 +915,12 @@ export class HttpServer {
           // 浏览器工具在这条路上根本不该出现（`resolveTools` 认的是「有没有
           // 真实审批 UI」，而这里只是个自动点头的函数），但闸门要按最坏情况写：
           // 一旦出现就拒绝并记账，绝不 auto-approve —— 它带着用户真实的登录态。
-          if (LOCAL_DISK_TOOLS.includes(request.toolName) || isBrowserToolName(request.toolName)) {
+          // 操作电脑同理：评测脚本不该去点用户桌面上的程序
+          if (
+            LOCAL_DISK_TOOLS.includes(request.toolName) ||
+            isBrowserToolName(request.toolName) ||
+            isComputerToolName(request.toolName)
+          ) {
             blockedApprovals.push({ tool: request.toolName, args: request.args })
             return 'reject'
           }

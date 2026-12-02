@@ -30,6 +30,42 @@ export const BROWSER_TOOL_NAMES = [
 ] as const
 
 /**
+ * 操作电脑的工具名（取自 Cua Driver，见 `builtin/computer.ts`）。
+ *
+ * 和 `BROWSER_TOOL_NAMES` 同样的理由放在这里：注册表补 `allToolNames()`、HTTP 调试入口
+ * 拒绝执行，都不能为了一个名字把驱动那套拖进依赖图。`createComputerTools` 会核对两边一致。
+ */
+export const COMPUTER_TOOL_NAMES = [
+  'list_windows',
+  'list_apps',
+  'get_window_state',
+  'zoom',
+  'verify_state',
+  'launch_app',
+  'run_steps',
+  'click',
+  'double_click',
+  'right_click',
+  'type_text',
+  'press_key',
+  'hotkey',
+  'scroll',
+  'set_value',
+  'drag',
+  'invoke_menu',
+  'bring_to_front',
+  'kill_app',
+  // 下面两个是盒子自己做的（capabilities/computerUse/heldInput.ts），驱动发版带上后换过去
+  'hold_inputs',
+  'mouse_move_relative'
+] as const
+
+/** 这个名字是不是操作电脑的工具 */
+export function isComputerToolName(name: string): boolean {
+  return (COMPUTER_TOOL_NAMES as readonly string[]).includes(name)
+}
+
+/**
  * 反问用户那个工具的名字。
  *
  * 和 `BROWSER_TOOL_NAMES` 同样的理由放在这个零依赖模块里：注册表要用它补

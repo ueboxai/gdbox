@@ -3195,7 +3195,8 @@ export default {
       types: {
         browserAction: '访问网页',
         destructive: '不可撤销',
-        mutating: '会改动项目'
+        mutating: '会改动项目',
+        computer: '操作电脑'
       },
       // 工具名查得到人话就用人话（`assistant.changes.tools.*` 那张表），
       // 查不到退回工具名 —— 新工具忘了配文案时退化，而不是坏掉
@@ -3208,6 +3209,10 @@ export default {
         input: '即将向网页中的「{label}」填入以下内容',
         interactUnknown: '即将操作当前网页',
         generic: '即将执行网页操作：{tool}'
+      },
+      computer: {
+        app: '允许操作「{label}」？',
+        sendTo: '控件文字和截图将发送至'
       },
       rejected: '用户已拒绝执行此操作',
       timeout: '确认请求超时，操作已取消'

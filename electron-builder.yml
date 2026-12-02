@@ -60,6 +60,16 @@ extraResources:
     filter:
       - lore-cli.json
       - '*/lore.exe'
+  # 官方 Cua Driver（MIT），「操作电脑」用（src/main/agent-v3/capabilities/computerUse）。
+  # 二进制不进 git，由 scripts/fetch-cua-driver.mjs 按 cua-driver.json 的 SHA-256 放入；
+  # build:win 先跑 --check，缺了就不出包。运行时第一次拉起前再核对一次哈希。
+  - from: resources/cua-driver
+    to: cua-driver
+    filter:
+      - cua-driver.json
+      - '*/cua-driver.exe'
+      - '*/LICENSE'
+      - '*/THIRD_PARTY_NOTICES.md'
   # 官方 Blender Lab MCP 源码（GPL-3.0-or-later），「一键接入 Blender」解压安装用，
   # 用户机器上因此不需要 Git。zip 不进 git，由 scripts/fetch-blender-mcp.mjs 按
   # blender-mcp-source.json 的 commit 取来；出包前 --ensure，commit 对不上就不出包。
