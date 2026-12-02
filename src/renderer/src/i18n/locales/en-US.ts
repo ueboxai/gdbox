@@ -398,7 +398,7 @@ First work out why the install failed from the output above. If you can run comm
       addProvider: '+ Add provider',
       addTitle: 'Add provider',
       relay: 'API relay',
-      officialGroup: 'Official providers',
+      planKeyword: 'subscription',
       searchPlaceholder: 'Search providers',
       noMatch: 'No matching providers',
       back: 'Back',

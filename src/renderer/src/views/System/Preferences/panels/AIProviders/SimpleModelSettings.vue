@@ -49,6 +49,8 @@ const checkups = ref<ModelCheckupView[]>([])
 const showAdd = ref(false)
 const openGroupKey = ref<string | null>(null)
 const showOtherRoles = ref(false)
+const planCard = ref<InstanceType<typeof CreatorPlanCard> | null>(null)
+const planCardEl = ref<HTMLElement | null>(null)
 
 async function refreshCheckups(): Promise<void> {
   checkups.value = await aiProviderAPI.checkups().catch(() => [])
@@ -82,6 +84,13 @@ async function handleAdded(providerIds: string[]): Promise<void> {
   await Promise.all([state.load(), refreshCheckups()])
   const group = groups.value.find((item) => item.providers.some((p) => providerIds.includes(p.id)))
   if (group) openGroupKey.value = group.key
+}
+
+/** 添加弹窗里选了 Box Plan：关掉弹窗，回到页顶的套餐卡片开始连接 */
+function handlePickPlan(): void {
+  showAdd.value = false
+  planCardEl.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  planCard.value?.startConnect()
 }
 
 // ==================== 默认模型 ====================
@@ -270,8 +279,8 @@ onUnmounted(() => unsubscribeLink?.())
       {{ $t('aiProvider.banner.noEncryption') }}
     </div>
 
-    <div class="settings-subsection first">
-      <CreatorPlanCard @changed="state.load()" />
+    <div ref="planCardEl" class="settings-subsection first">
+      <CreatorPlanCard ref="planCard" @changed="state.load()" />
     </div>
 
     <div class="settings-subsection">
@@ -381,7 +390,12 @@ onUnmounted(() => unsubscribeLink?.())
       </button>
     </div>
 
-    <SimpleAddProviderModal v-model:open="showAdd" :state="state" @added="handleAdded" />
+    <SimpleAddProviderModal
+      v-model:open="showAdd"
+      :state="state"
+      @added="handleAdded"
+      @plan="handlePickPlan"
+    />
     <SimpleProviderModal
       :group="openGroup"
       :state="state"

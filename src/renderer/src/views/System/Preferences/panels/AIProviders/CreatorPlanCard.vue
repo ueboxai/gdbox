@@ -252,6 +252,12 @@ onMounted(() => {
   void load()
 })
 onUnmounted(() => unsubscribe?.())
+
+/** 精简界面的「添加服务商」里点 Box Plan，直接走这里的连接 */
+function startConnect(): void {
+  if (!connecting.value && !state.value?.connected) void connect()
+}
+defineExpose({ startConnect })
 </script>
 
 <template>

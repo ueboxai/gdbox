@@ -406,7 +406,7 @@ export default {
       addProvider: '+ 添加服务商',
       addTitle: '添加服务商',
       relay: '中转站',
-      officialGroup: '官方服务商',
+      planKeyword: '盒子订阅',
       searchPlaceholder: '搜索服务商',
       noMatch: '没有匹配的服务商',
       back: '返回',

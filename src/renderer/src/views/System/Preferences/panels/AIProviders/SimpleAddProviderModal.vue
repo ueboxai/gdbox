@@ -1,24 +1,33 @@
 <script setup lang="ts">
 /**
- * 精简界面的「添加服务商」：先挑一家（中转站在最上面），再填地址和密钥（官方服务商只填密钥），点连接。
+ * 精简界面的「添加服务商」：先挑一家，再填地址和密钥（官方服务商只填密钥），点连接。
+ *
+ * 顺序按用户实际在用的：Box Plan（没连时）> 中转站 > 订阅服务 > 本机 > 国内 > 国际 > 自建网关。
+ * Box Plan 不在这里连，点了交回设置页顶部的套餐卡片去走它自己的登录。
  *
  * 中转站走主进程 relayConnect：拉模型列表、按端点类型拆来源、给空着的角色挑模型。
  * 拉不到列表时就地改问一个模型 ID。官方服务商走原来的草稿：测通了才存，存了自动绑主模型。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppButton from '@renderer/components/AppButton.vue'
 import AppModal from '@renderer/components/AppModal.vue'
+import { message } from '@renderer/utils/messageManager'
 import { aiProviderAPI } from '@renderer/api/aiProvider'
 import { isPlanProvider } from '@core/shared/creatorPlan'
 import { BUILTIN_BROWSER_PROVIDER_ID, type CatalogEntry } from '@core/shared/aiProvider'
+import { TAB_SECTIONS, sectionOf, type SectionKey } from './providerCatalogSections'
 import type { AiProvidersState } from './useAiProviders'
 import { describeProbeFailure } from './probeCopy'
 import { catalogLogoUrl, logoFallbackText } from './providerLogos'
 import { splitRelayPaste } from './simpleModelConfig'
 
 const props = defineProps<{ open: boolean; state: AiProvidersState }>()
-const emit = defineEmits<{ 'update:open': [value: boolean]; added: [providerIds: string[]] }>()
+const emit = defineEmits<{
+  'update:open': [value: boolean]
+  added: [providerIds: string[]]
+  plan: []
+}>()
 
 const { t } = useI18n()
 
@@ -33,10 +42,40 @@ const needsModelId = ref(false)
 const busy = ref(false)
 const error = ref('')
 
+/** 设备码登录（Kimi）要把那串码给用户看，否则浏览器那边输不了、这边一直等 */
+const devicePrompt = ref<{ userCode: string; verificationUri: string } | null>(null)
+const authorizing = computed(() => props.state.authorizing.value)
+
+let stopDeviceCode: (() => void) | null = null
+onMounted(() => {
+  // 订阅失败不能抛：onMounted 里抛出会卡住整个界面的更新（见 ApiKeyField.vue）
+  try {
+    stopDeviceCode =
+      window.api.aiProvider.onOAuthDeviceCode?.((prompt) => {
+        devicePrompt.value = prompt
+      }) ?? null
+  } catch (error) {
+    console.error('[AI 助手] 设备码事件订阅失败:', error)
+  }
+})
+onUnmounted(() => {
+  stopDeviceCode?.()
+  if (authorizing.value) void props.state.cancelOAuth()
+})
+
+/** 等浏览器登录时关弹窗、点返回、点取消，都是放弃这次登录 */
+async function cancelLogin(): Promise<void> {
+  devicePrompt.value = null
+  if (authorizing.value) await props.state.cancelOAuth()
+}
+
 watch(
   () => props.open,
   (open) => {
-    if (!open) return
+    if (!open) {
+      void cancelLogin()
+      return
+    }
     step.value = 'pick'
     keyword.value = ''
     reset()
@@ -63,10 +102,33 @@ const officialEntries = computed(() => {
   )
 })
 
-const relayVisible = computed(() => {
+/** 按完整目录的分区分组（订阅服务排第一），分区标题和完整界面用同一套 */
+const officialGroups = computed(() =>
+  TAB_SECTIONS.chat
+    .map((key: SectionKey) => ({
+      key,
+      entries: officialEntries.value.filter((item) => sectionOf(item) === key)
+    }))
+    .filter((group) => group.entries.length > 0)
+)
+
+function matches(...names: string[]): boolean {
   const q = keyword.value.trim().toLowerCase()
-  return !q || t('aiProvider.simple.relay').toLowerCase().includes(q) || 'relay'.includes(q)
-})
+  return !q || names.some((name) => name.toLowerCase().includes(q))
+}
+
+const relayVisible = computed(() => matches(t('aiProvider.simple.relay'), 'relay'))
+
+/** 已经连了 Box Plan 就不再列：它在设置页顶部有自己的卡片 */
+const planVisible = computed(
+  () =>
+    !props.state.providers.value.some((provider) => isPlanProvider(provider.id)) &&
+    matches(t('aiProvider.creatorPlan.title'), t('aiProvider.simple.planKeyword'))
+)
+
+function pickPlan(): void {
+  emit('plan')
+}
 
 function pickRelay(): void {
   reset()
@@ -79,13 +141,19 @@ function pickOfficial(item: CatalogEntry): void {
   step.value = 'official'
 }
 
+/** 只有测连通、保存这种几秒就完的不让打断；等浏览器登录随时可以放弃 */
+const locked = computed(() => busy.value && !authorizing.value)
+
 function back(): void {
+  if (locked.value) return
+  void cancelLogin()
   reset()
   step.value = 'pick'
 }
 
 function close(): void {
-  if (busy.value) return
+  if (locked.value) return
+  void cancelLogin()
   emit('update:open', false)
 }
 
@@ -146,7 +214,9 @@ async function connectOfficial(): Promise<void> {
     if (!draft) return
 
     if (item.supportsOAuth) {
+      devicePrompt.value = null
       const login = await props.state.oauthLogin(item.oauthProvider ?? item.id)
+      devicePrompt.value = null
       if (!login.ok) {
         if (!login.cancelled) error.value = login.error || t('aiProvider.probe.unknown')
         return
@@ -194,6 +264,12 @@ function connect(): void {
   void (step.value === 'relay' ? connectRelay() : connectOfficial())
 }
 
+async function copyCode(): Promise<void> {
+  if (!devicePrompt.value) return
+  await navigator.clipboard.writeText(devicePrompt.value.userCode)
+  message.success(t('aiProvider.messages.codeCopied'))
+}
+
 const connectLabel = computed(() => {
   if (step.value === 'official' && entry.value?.supportsOAuth) {
     return busy.value ? t('aiProvider.simple.loggingIn') : t('aiProvider.simple.login')
@@ -218,7 +294,7 @@ const connectLabel = computed(() => {
         <button
           type="button"
           class="title-back"
-          :disabled="busy"
+          :disabled="locked"
           :aria-label="$t('aiProvider.simple.back')"
           @click="back"
         >
@@ -253,6 +329,36 @@ const connectLabel = computed(() => {
       />
       <div class="list-scroll">
         <button
+          v-if="planVisible"
+          type="button"
+          class="row relay"
+          data-testid="pick-plan"
+          @click="pickPlan"
+        >
+          <span class="logo tile">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path
+                d="M2.5 5.5 8 2.5l5.5 3v5L8 13.5l-5.5-3zM2.5 5.5 8 8.5l5.5-3M8 8.5v5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.4"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <span class="row-name">{{ $t('aiProvider.creatorPlan.title') }}</span>
+          <svg class="chevron" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path
+              d="m6 3 5 5-5 5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+        <button
           v-if="relayVisible"
           type="button"
           class="row relay"
@@ -282,11 +388,13 @@ const connectLabel = computed(() => {
             />
           </svg>
         </button>
-        <template v-if="officialEntries.length">
-          <div class="group-title">{{ $t('aiProvider.simple.officialGroup') }}</div>
+        <template v-for="group in officialGroups" :key="group.key">
+          <div class="group-title" :data-section="group.key">
+            {{ $t(`aiProvider.catalog.group.${group.key}`) }}
+          </div>
           <div class="grid">
             <button
-              v-for="item in officialEntries"
+              v-for="item in group.entries"
               :key="item.id"
               type="button"
               class="row"
@@ -306,7 +414,9 @@ const connectLabel = computed(() => {
             </button>
           </div>
         </template>
-        <div v-else-if="!relayVisible" class="empty">{{ $t('aiProvider.simple.noMatch') }}</div>
+        <div v-if="!officialGroups.length && !relayVisible && !planVisible" class="empty">
+          {{ $t('aiProvider.simple.noMatch') }}
+        </div>
       </div>
     </div>
 
@@ -377,8 +487,24 @@ const connectLabel = computed(() => {
         </label>
       </template>
 
+      <div v-if="devicePrompt" class="device">
+        <span>{{ $t('aiProvider.device.desc') }}</span>
+        <button type="button" class="device-code" @click="copyCode">
+          {{ devicePrompt.userCode }}
+        </button>
+        <code class="keyline">{{ devicePrompt.verificationUri }}</code>
+      </div>
+
       <div v-if="error" class="error" role="alert">{{ error }}</div>
       <div class="actions">
+        <AppButton
+          v-if="authorizing"
+          variant="default"
+          data-testid="cancel-login"
+          @click="cancelLogin"
+        >
+          {{ $t('aiProvider.simple.cancel') }}
+        </AppButton>
         <AppButton variant="primary" html-type="submit" :loading="busy" :disabled="!canConnect">
           {{ connectLabel }}
         </AppButton>
@@ -575,6 +701,28 @@ const connectLabel = computed(() => {
 .actions {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
+}
+
+.device {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.device-code {
+  padding: 6px 14px;
+  border: 1px dashed var(--color-border);
+  border-radius: 8px;
+  background: var(--color-bg-sunken);
+  color: var(--color-text-primary);
+  font-family: var(--font-mono, monospace);
+  font-size: 18px;
+  letter-spacing: 2px;
+  cursor: pointer;
 }
 
 .error {
