@@ -508,6 +508,7 @@ export function initAgentEventDispatcher(): void {
       args: unknown
       allowAlways?: boolean
       allowForever?: boolean
+      scope?: { key: string; label: string; recipient?: string }
     }) => {
       if (!data?.toolCallId) return
       // 独立对话窗口只弹它自己那条对话的：别的对话的审批主窗口那边弹着
@@ -521,7 +522,9 @@ export function initAgentEventDispatcher(): void {
         args: data.args,
         allowAlways: data.allowAlways !== false,
         // 和 allowAlways 相反，没给就不摆按钮：旧主进程不认 forever
-        allowForever: data.allowForever === true
+        allowForever: data.allowForever === true,
+        // 按对象审批（操作电脑）：没带过来的话卡片退回按工具名问，写不出程序名和发送至
+        ...(data.scope ? { scope: data.scope } : {})
       })
     }
   )

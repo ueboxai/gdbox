@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { app, globalShortcut } from 'electron'
 
 import { activeAgents, requestStop } from '../../../ipc/agentV3Runs'
-import { ComputerActivity, sendsEscape } from './activity'
+import { ComputerActivity, ESCAPE_ACCELERATORS, sendsEscape } from './activity'
 import { DriverHost, platformKey, resolveDriverBinary, type DriverResult } from './driver'
 import { HeldInput } from './heldInput'
 import { ComputerOverlay } from './overlay'
@@ -113,14 +113,17 @@ const overlay = new ComputerOverlay()
 const activity = new ComputerActivity({
   showOverlay: () => overlay.show(),
   hideOverlay: () => overlay.hide(),
-  registerEscape: (onPress) => {
-    try {
-      return globalShortcut.register('Escape', onPress)
-    } catch {
-      return false
-    }
+  registerEscape: (onPress) =>
+    ESCAPE_ACCELERATORS.map((accelerator) => {
+      try {
+        return globalShortcut.register(accelerator, onPress)
+      } catch {
+        return false
+      }
+    }).some(Boolean),
+  unregisterEscape: () => {
+    for (const accelerator of ESCAPE_ACCELERATORS) globalShortcut.unregister(accelerator)
   },
-  unregisterEscape: () => globalShortcut.unregister('Escape'),
   isRunning: (sessionId) => activeAgents.has(sessionId),
   onRunsChanged: (listener) => activeAgents.onChange(listener),
   stop: (sessionId) => {

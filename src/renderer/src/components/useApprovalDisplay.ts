@@ -135,8 +135,11 @@ export function useApprovalDisplay(): ApprovalDisplay {
         description: t('assistant.sensitiveAction.computer.app', { label: request.scope.label }),
         ...(request.scope.recipient
           ? {
+              // 卡片只有一块详情时不显示键名，整句写进值里，否则只剩一个服务商名
               details: {
-                [t('assistant.sensitiveAction.computer.sendTo')]: request.scope.recipient
+                sendTo: t('assistant.sensitiveAction.computer.sendTo', {
+                  recipient: request.scope.recipient
+                })
               }
             }
           : {}),

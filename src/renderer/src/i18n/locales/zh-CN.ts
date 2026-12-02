@@ -3212,7 +3212,7 @@ export default {
       },
       computer: {
         app: '允许操作「{label}」？',
-        sendTo: '控件文字和截图将发送至'
+        sendTo: '控件文字和截图将发送至：{recipient}'
       },
       rejected: '用户已拒绝执行此操作',
       timeout: '确认请求超时，操作已取消'

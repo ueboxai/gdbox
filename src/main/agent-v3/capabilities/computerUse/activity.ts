@@ -96,6 +96,13 @@ export class ComputerActivity {
   }
 }
 
+/**
+ * 急停要认的按法。全局快捷键按修饰键精确匹配：`hold_inputs` 按住 Shift 跑步时，
+ * 用户按下的 Esc 在系统看来是 Shift+Esc，只注册 `Escape` 就漏过去、落进目标程序。
+ * 不注册 Ctrl+Shift+Esc，那是任务管理器。
+ */
+export const ESCAPE_ACCELERATORS = ['Escape', 'Shift+Escape', 'Control+Escape', 'Alt+Escape']
+
 /** 这次调用的参数里有没有要按 Esc（单键、组合键、批量里的某一步） */
 export function sendsEscape(args: unknown): boolean {
   return /"(escape|esc)"/i.test(JSON.stringify(args ?? null))

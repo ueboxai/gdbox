@@ -3290,7 +3290,7 @@ First work out why the install failed from the output above. If you can run comm
       },
       computer: {
         app: 'Allow control of "{label}"?',
-        sendTo: 'Control text and screenshots are sent to'
+        sendTo: 'Control text and screenshots are sent to: {recipient}'
       },
       rejected: 'User rejected this operation',
       timeout: 'Confirmation timeout, operation cancelled'

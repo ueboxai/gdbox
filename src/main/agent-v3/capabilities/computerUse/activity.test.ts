@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { ComputerActivity, sendsEscape, type ActivityDeps } from './activity'
+import { ComputerActivity, ESCAPE_ACCELERATORS, sendsEscape, type ActivityDeps } from './activity'
 
 function setup(): {
   activity: ComputerActivity
@@ -80,6 +80,13 @@ describe('操作电脑的屏幕提示与 Esc', () => {
     done()
     done()
     expect(deps.registerEscape).toHaveBeenCalledTimes(2)
+  })
+
+  it('按住修饰键时按 Esc 也能急停（游戏里按住 Shift 跑步）', () => {
+    for (const modifier of ['Shift', 'Control', 'Alt']) {
+      expect(ESCAPE_ACCELERATORS).toContain(`${modifier}+Escape`)
+    }
+    expect(ESCAPE_ACCELERATORS).not.toContain('Control+Shift+Escape')
   })
 
   it('认得出要按 Esc 的参数', () => {
