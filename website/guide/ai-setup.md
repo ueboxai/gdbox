@@ -4,7 +4,7 @@
 
 配置入口：**设置 → 模型**。
 
-![设置 → 模型：左侧服务商列表，右侧模型与默认模型](/shots/settings-models.png)
+![设置 → 模型：服务商与默认模型](/shots/settings-models.png)
 
 ## 先决定接哪家
 
