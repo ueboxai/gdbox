@@ -27,7 +27,7 @@ import { findMainWindow, getAppWindows, sendToWindow } from './appWindows'
 import { ChatWindowRegistry } from './chatWindowRegistry'
 import { mainWindowChrome } from './mainWindowAppearance'
 import { protectRendererWindow } from './security'
-import { activeRunOwners, hasActiveRunsOwnedBy, onActiveRunsChanged } from './ipc/agentV3'
+import { activeRunOwners, hasActiveRunsOwnedBy, onActiveRunsChanged } from './ipc/agentV3Runs'
 import {
   resendPendingApprovalsTo,
   setApprovalMirrorResolver

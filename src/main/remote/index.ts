@@ -22,7 +22,8 @@ import { app, ipcMain, nativeImage } from 'electron'
 
 import { findMainWindow } from '../appWindows'
 import { observeAgentRuns } from '../agent-v3/host/runObserver'
-import { readGoalState, readTeamState } from '../ipc/agentV3'
+import { readGoalState } from '../ipc/agentV3'
+import { readTeamState } from '../ipc/agentV3Team'
 import { CREATOR_PLAN_ORIGIN, REBOX_RELAY_ORIGINS } from '../ai/creatorPlan/endpoint'
 import type {
   RemoteAccessState,

@@ -12,7 +12,7 @@
  * 看到这个测试，和它要求的那两件前置工作。
  */
 
-import { readFileSync } from 'fs'
+import { readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 
@@ -24,7 +24,15 @@ function read(...segments: string[]): string {
 
 describe('插件没有渲染层入口', () => {
   it('主进程不注册任何 agent-v3:plugins:* 通道', () => {
-    expect(read('src', 'main', 'ipc', 'agentV3.ts')).not.toContain('agent-v3:plugins:')
+    // Agent V3 的 IPC 按分组拆在 `agentV3*.ts` 几个文件里，全都要查
+    const ipcDir = join(ROOT, 'src', 'main', 'ipc')
+    const files = readdirSync(ipcDir).filter(
+      (name) => name.startsWith('agentV3') && !name.endsWith('.test.ts')
+    )
+    expect(files).toContain('agentV3.ts')
+    for (const name of files) {
+      expect(read('src', 'main', 'ipc', name), name).not.toContain('agent-v3:plugins:')
+    }
   })
 
   it('preload 既不放行这些通道，也不暴露类型化入口', () => {
