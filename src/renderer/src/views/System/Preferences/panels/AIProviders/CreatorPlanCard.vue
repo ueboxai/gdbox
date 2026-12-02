@@ -23,6 +23,7 @@ import { creatorPlanAPI } from '@renderer/api/creatorPlan'
 import type { ModelRole } from '@core/shared/aiProvider'
 import {
   formatPlanResetTime,
+  planHasQuota,
   planUsage,
   type CreatorPlanDeprecationHit,
   type CreatorPlanDevicePrompt,
@@ -66,13 +67,31 @@ function openPreview(data: CreatorPlanPreview): void {
   storageSelected.value = data.storage?.defaultSelected ?? false
 }
 
+/**
+ * 没有额度、默认也没有要接的（比如只为远程控制连上的免费账号）：直接保存连接，不弹导入框。
+ * 不保存的话 Key 只在内存里，外网中转用不上，重启也就没了。
+ */
+function nothingToImport(data: CreatorPlanPreview): boolean {
+  return (
+    !planHasQuota(data.summary.status) &&
+    !data.changes.some((c) => c.defaultSelected) &&
+    !data.storage?.defaultSelected
+  )
+}
+
 async function connect(): Promise<void> {
   connecting.value = true
   const result = await creatorPlanAPI.connect()
-  connecting.value = false
   prompt.value = null
-  if (result.ok) openPreview(result.data)
-  else if (result.code !== 'cancelled') message.error(errorText(result.code, result.error))
+  if (!result.ok) {
+    connecting.value = false
+    if (result.code !== 'cancelled') message.error(errorText(result.code, result.error))
+    return
+  }
+  // 保存完才放开「连接」按钮，免得保存途中又点一次、再弹一次浏览器
+  if (nothingToImport(result.data)) await save([], undefined, null)
+  else openPreview(result.data)
+  connecting.value = false
 }
 
 async function cancel(): Promise<void> {
@@ -104,11 +123,20 @@ function toggleAll(checked: boolean): void {
 }
 
 async function apply(): Promise<void> {
-  applying.value = true
-  const result = await creatorPlanAPI.apply(
+  await save(
     selected.value,
     preview.value?.storage ? { storage: storageSelected.value } : undefined
   )
+}
+
+async function save(
+  roles: ModelRole[],
+  options: { storage: boolean } | undefined,
+  // 连接时自动保存不提示：卡片自己会变成已连接
+  successKey: string | null = 'aiProvider.creatorPlan.applied'
+): Promise<void> {
+  applying.value = true
+  const result = await creatorPlanAPI.apply(roles, options)
   applying.value = false
   if (!result.ok) {
     message.error(errorText(result.code, result.error))
@@ -116,7 +144,7 @@ async function apply(): Promise<void> {
   }
   state.value = result.data
   preview.value = null
-  message.success(t('aiProvider.creatorPlan.applied'))
+  if (successKey) message.success(t(successKey))
   emit('changed')
 }
 

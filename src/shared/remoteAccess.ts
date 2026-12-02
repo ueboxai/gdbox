@@ -46,6 +46,11 @@ export interface RemoteRelayState {
   limit?: number
   /** 免费档升级去哪 */
   upgradeUrl?: string
+  /**
+   * 官方中转用的 Box Plan 账号：连没连、有没有订阅、去哪买。按本机配置和缓存的清单，不发请求。
+   * 订阅状态只在中转拒收时才读，没有缓存的清单时不给
+   */
+  account?: { connected: boolean; subscribed?: boolean; manageUrl?: string }
 }
 
 export type RemoteTier = 'free' | 'plan'

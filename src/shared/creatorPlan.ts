@@ -22,6 +22,11 @@ export function isPlanProvider(providerId: string): boolean {
 
 export type CreatorPlanStatusValue = 'active' | 'trialing' | 'past_due' | 'canceled' | 'none'
 
+/** 有生效的订阅才有额度。没有时导入不接新角色：接上了也调不通 */
+export function planHasQuota(status: CreatorPlanStatusValue | null | undefined): boolean {
+  return status === 'active' || status === 'trialing' || status === 'past_due'
+}
+
 /** 对话类角色的能力下限（清单里 roles.chat / agent / vision / summary） */
 export interface CreatorPlanChatSpec {
   model: string

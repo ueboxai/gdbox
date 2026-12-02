@@ -41,6 +41,7 @@ import {
 } from './client'
 import { readOrCreateDeviceId } from './deviceId'
 import { CREATOR_PLAN_KEYS_URL, CREATOR_PLAN_ORIGIN } from './endpoint'
+import { notifyPlanConnectionChanged } from './connectionEvents'
 import { clearPlanState, readPlanState, updatePlanState, writePlanState } from './planState'
 import { planConnection, refreshPlan } from './refresh'
 import { applyPlanStorage, planStoragePreview, restorePlanStorage } from './storage'
@@ -170,6 +171,7 @@ export async function applyPlanRoles(
   )
   await applyPlanStorage(manifest, options?.storage)
   pendingManifest = null
+  notifyPlanConnectionChanged()
   return {
     connected: true,
     summary: planSummary(manifest),
@@ -195,6 +197,7 @@ export async function disconnectPlan(): Promise<CreatorPlanDisconnectResult> {
   await restorePlanStorage()
   await deleteLiteralKey(PLAN_KEY_ID)
   await clearPlanState()
+  notifyPlanConnectionChanged()
   return { revoked, keysUrl: CREATOR_PLAN_KEYS_URL }
 }
 

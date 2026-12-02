@@ -28,6 +28,7 @@ import {
   CREATOR_PLAN_QUOTA_KEYS,
   PLAN_PROVIDER_ID,
   isPlanProvider,
+  planHasQuota,
   type CreatorPlanChatSpec,
   type CreatorPlanDeprecationHit,
   type CreatorPlanLimitedBy,
@@ -493,6 +494,8 @@ export function planRoleChanges(
 ): CreatorPlanRoleChange[] {
   const specs = bindableRoleSpecs(manifest)
   const models = planModelsById(manifest)
+  // 没有额度：已经交给套餐的照旧勾着，没设置的不再默认接过来
+  const quota = planHasQuota(manifest.plan.status)
   return SUPPORTED_ROLES.flatMap((role) => {
     const spec = specs[role]
     if (!spec) return []
@@ -514,7 +517,7 @@ export function planRoleChanges(
               }
             : null,
         managed,
-        defaultSelected: !binding || managed
+        defaultSelected: managed || (!binding && quota)
       }
     ]
   })

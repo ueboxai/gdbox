@@ -141,6 +141,27 @@ describe('CreatorPlanCard', () => {
     expect(wrapper.find('.modal').exists()).toBe(false)
   })
 
+  it('没有订阅、也没有要接的（免费账号，比如只为远程控制连上）：不弹导入框，直接保存连接', async () => {
+    const free: CreatorPlanPreview = {
+      ...preview,
+      summary: { ...preview.summary, status: 'none' },
+      changes: preview.changes.map((c) => ({ ...c, defaultSelected: false }))
+    }
+    const api = stubApi({ connect: vi.fn(async () => ({ ok: true, data: free })) })
+    const wrapper = mount(CreatorPlanCard, { global: { stubs } })
+    await flushPromises()
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '连接')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(api.apply).toHaveBeenCalledWith([])
+    expect(wrapper.find('.modal').exists()).toBe(false)
+    expect(wrapper.emitted('changed')).toHaveLength(1)
+  })
+
   it('预览里什么都没有（订阅失效、角色全空、也不带存储）：「应用」点不了，免得删光套餐来源', async () => {
     const api = stubApi({
       state: vi.fn(async () => ({ ok: true, data: connected })),

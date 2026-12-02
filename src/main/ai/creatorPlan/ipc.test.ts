@@ -238,6 +238,21 @@ describe('导入与断开：原绑定', () => {
     expect(planState.originals.chat).toEqual({ providerId: 'my-gateway', modelId: 'gpt-x' })
   })
 
+  it('导入、断开都通知一声：远程控制的官方中转靠这把 Key，要跟着连上或停掉', async () => {
+    const { onPlanConnectionChanged } = await import('./connectionEvents')
+    const changed = vi.fn()
+    const off = onPlanConnectionChanged(changed)
+    try {
+      await importRoles([])
+      expect(changed).toHaveBeenCalledTimes(1)
+      stubFetch({ '/auth/revoke': () => new Response(null, { status: 204 }) })
+      await invoke('creator-plan:disconnect')
+      expect(changed).toHaveBeenCalledTimes(2)
+    } finally {
+      off()
+    }
+  })
+
   it('断开：先吊销再删 Key；还在套餐手里的角色还原，原来没设置的回到未设置', async () => {
     await importRoles(['chat', 'agent'])
     const { calls } = stubFetch({ '/auth/revoke': () => new Response(null, { status: 204 }) })

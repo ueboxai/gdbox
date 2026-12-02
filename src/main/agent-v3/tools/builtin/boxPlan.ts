@@ -16,7 +16,11 @@
 import { z } from 'zod'
 
 import type { ModelRole } from '../../../../shared/aiProvider'
-import type { CreatorPlanPreview, CreatorPlanState } from '../../../../shared/creatorPlan'
+import {
+  planHasQuota,
+  type CreatorPlanPreview,
+  type CreatorPlanState
+} from '../../../../shared/creatorPlan'
 import { defineTool, type ToolRisk, type UnrealAgentTool } from '../defineTool'
 
 const input = z.object({
@@ -96,8 +100,9 @@ export function createBoxPlanTool(): UnrealAgentTool<BoxPlanResult> {
             details: { action: 'connect', connected: true }
           }
         }
+        let connectedPreview: CreatorPlanPreview
         try {
-          await service.connectPlan({
+          connectedPreview = await service.connectPlan({
             signal: ctx.signal,
             onPrompt: (prompt) =>
               ctx.report({
@@ -114,6 +119,14 @@ export function createBoxPlanTool(): UnrealAgentTool<BoxPlanResult> {
                 : `连接失败：${failed.error}`
           )
         }
+        if (!planHasQuota(connectedPreview.summary.status)) {
+          // 没有订阅就没有能接的模型：直接保存连接，不然重启就没了，远程控制的外网中转也用不上
+          if (!defaultImportRoles(connectedPreview).length) await service.applyPlanRoles([])
+          return {
+            text: '已连接 Box Plan。这个账号没有生效的订阅，没有把模型接到角色上。',
+            details: { action: 'connect', connected: true }
+          }
+        }
         return {
           text: '已连接 Box Plan。还没有把模型接到任何角色：用 import 接上。',
           details: { action: 'connect', connected: true }
@@ -126,6 +139,14 @@ export function createBoxPlanTool(): UnrealAgentTool<BoxPlanResult> {
         throw new Error(PLAN_ERRORS[failed.code] ?? `拉不到套餐清单：${failed.error}`)
       })
       const roles = defaultImportRoles(previewData)
+      if (!roles.length && !planHasQuota(previewData.summary.status)) {
+        // 刚授权还没保存的连接也落盘，不然重启就没了
+        await service.applyPlanRoles([])
+        return {
+          text: '这个账号没有生效的订阅，没有把模型接到角色上。连接已保存。',
+          details: { action: 'import', connected: true, importedRoles: [] }
+        }
+      }
       if (!roles.length) {
         return {
           text: '没有可以接管的角色：每个角色都是用户自己配的模型，按规则不动。需要的话让用户在设置 → 模型 → Box Plan 里手动勾选。',

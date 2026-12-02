@@ -3767,6 +3767,11 @@ export default {
       scope: '手机的权限',
       routeLan: '局域网',
       routeRelay: '外网',
+      relayNext: {
+        connect: '连接 Box Plan',
+        purchase: '购买套餐',
+        enable: '开启'
+      },
       copyLink: '复制链接',
       getApp: '获取 Rebox',
       paired: '已连接 {name}',
@@ -3790,7 +3795,7 @@ export default {
       save: '保存',
       relayStatus: {
         off: '未开启',
-        noPlan: '需要先连接 Box Plan 账号（免费账号也可以）',
+        noPlan: '需要先连接 Box Plan 账号',
         noSecret: '填写自建中转的密钥',
         connecting: '正在连接中转',
         online: '已连接中转',

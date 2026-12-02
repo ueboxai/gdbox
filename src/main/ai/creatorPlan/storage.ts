@@ -13,7 +13,11 @@
  * 都只动本机文件，不发请求。
  */
 
-import type { CreatorPlanManifest, CreatorPlanStoragePreview } from '../../../shared/creatorPlan'
+import {
+  planHasQuota,
+  type CreatorPlanManifest,
+  type CreatorPlanStoragePreview
+} from '../../../shared/creatorPlan'
 import { PLAN_OBJECT_STORAGE_PRESET, type ObjectStorageConfig } from '../../../shared/objectStorage'
 import {
   getObjectStorageView,
@@ -50,7 +54,8 @@ export async function planStoragePreview(
     maxObjectBytes: spec.max_object_bytes,
     retentionDays: spec.retention_days,
     current,
-    defaultSelected: current.kind !== 'own'
+    defaultSelected:
+      current.kind === 'plan' || (current.kind === 'none' && planHasQuota(manifest.plan.status))
   }
 }
 

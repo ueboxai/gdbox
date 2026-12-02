@@ -375,6 +375,14 @@ describe('planRoleChanges', () => {
     const chat = planRoleChanges(applied, manifest).find((c) => c.role === 'chat')!
     expect(chat).toMatchObject({ managed: true, defaultSelected: true })
   })
+
+  it('没有订阅：没设置的不再默认接过来，已经交给套餐的照旧勾着', () => {
+    const lapsed = { ...manifest, plan: { ...manifest.plan, status: 'none' as const } }
+    const applied = normalizeSettings(applyPlan(base, manifest, keyRef, ['chat']))
+    const changes = planRoleChanges(applied, lapsed)
+    expect(changes.find((c) => c.role === 'chat')).toMatchObject({ defaultSelected: true })
+    expect(changes.find((c) => c.role === 'vision')).toMatchObject({ defaultSelected: false })
+  })
 })
 
 describe('applyPlan', () => {

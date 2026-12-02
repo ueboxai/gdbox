@@ -27,9 +27,9 @@ const disconnected: CreatorPlanState = {
 }
 const connected: CreatorPlanState = { ...disconnected, connected: true }
 
-const preview = (selected: Record<string, boolean>): CreatorPlanPreview =>
+const preview = (selected: Record<string, boolean>, status = 'active'): CreatorPlanPreview =>
   ({
-    summary: {},
+    summary: { status },
     changes: Object.entries(selected).map(([role, defaultSelected]) => ({
       role,
       model: role,
@@ -105,6 +105,22 @@ describe('box_plan', () => {
     const result = await run({ action: 'import' })
     expect(service.applyPlanRoles).not.toHaveBeenCalled()
     expect(result.details.importedRoles).toEqual([])
+  })
+
+  it('connect：没有订阅的账号直接保存连接，不让模型再去 import', async () => {
+    service.planStateNow.mockResolvedValueOnce(disconnected)
+    service.connectPlan.mockResolvedValueOnce(preview({ chat: false }, 'none'))
+    const result = await run({ action: 'connect' })
+    expect(service.applyPlanRoles).toHaveBeenCalledWith([])
+    expect(result.content[0]).toMatchObject({ text: expect.stringContaining('没有生效的订阅') })
+  })
+
+  it('import：没有订阅、也没有可接的角色：保存连接，说清楚是没订阅', async () => {
+    service.previewPlan.mockResolvedValueOnce(preview({ chat: false }, 'none'))
+    const result = await run({ action: 'import' })
+    expect(service.applyPlanRoles).toHaveBeenCalledWith([])
+    expect(result.details.importedRoles).toEqual([])
+    expect(result.content[0]).toMatchObject({ text: expect.stringContaining('没有生效的订阅') })
   })
 
   it('默认勾选规则来自预览', () => {

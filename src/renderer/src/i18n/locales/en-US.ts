@@ -3969,6 +3969,11 @@ First work out why the install failed from the output above. If you can run comm
       scope: 'Phone permission',
       routeLan: 'Local network',
       routeRelay: 'Internet',
+      relayNext: {
+        connect: 'Connect Box Plan',
+        purchase: 'Buy a plan',
+        enable: 'Turn on'
+      },
       copyLink: 'Copy link',
       getApp: 'Get Rebox',
       paired: 'Connected {name}',
@@ -3992,7 +3997,7 @@ First work out why the install failed from the output above. If you can run comm
       save: 'Save',
       relayStatus: {
         off: 'Off',
-        noPlan: 'Connect a Box Plan account first (free accounts work)',
+        noPlan: 'Connect a Box Plan account first',
         noSecret: 'Enter the self-hosted relay secret',
         connecting: 'Connecting to relay',
         online: 'Connected to relay',
