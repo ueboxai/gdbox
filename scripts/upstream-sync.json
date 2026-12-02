@@ -1963,10 +1963,10 @@
     },
     "8c88cd166aa732dc51ec37ea2b91056293237d88": {
       "status": "ported",
-      "local": "de7b4afcb3025232d48be2b267cd9ea89d3ba26a",
+      "local": "264b2998041356a55468f9df5e340c730a729fc1",
       "snapshot": "8278b091636dcb585e8d113ff4f4f4eb14481a31",
-      "note": "迁入操作电脑主体（驱动、按程序审批、发送至、Esc、提示条、分发脚本）；产品名换 GDBox，提示词专用通道改 godot_*/editor_*；game-jam 技能段落（UE）改写进 godot-verify-changes",
-      "verification": "相关测试通过；VERIFY_BASE=HEAD verify:changed 仅 toolSearchCatalog 一项失败（computer 组无技能引用），补 godot-verify-changes 后该项与技能校验通过；GDBox 外对 WinForms 测试窗口实跑工具层通过；提示条与 Esc 未在应用内实测，Godot 导出版未实测"
+      "note": "迁入操作电脑主体；产品名换 GDBox，提示词专用通道改 godot_*/editor_*；game-jam 技能段落（UE）改写进 godot-verify-changes；补修上游的审批 scope 丢失、发送至文案、Shift+Esc 急停（264b2998041356a55468f9df5e340c730a729fc1）",
+      "verification": "相关测试与 verify:changed 通过；GDBox 外工具层实跑通过；GDBox 应用内实测提示条、按程序审批卡片、按住 Shift+W 时 Esc 急停均通过；Godot 导出版未实测"
     },
     "9f02ab70be2f657372f20c34fa2c7e8c09d4b6e3": {
       "status": "ported",
