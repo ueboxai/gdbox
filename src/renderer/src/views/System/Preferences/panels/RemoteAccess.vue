@@ -195,13 +195,20 @@ async function copyLink(): Promise<void> {
 
 const formatTime = (ms: number): string => new Date(ms).toLocaleString()
 
+/**
+ * 开着的时候隔几秒刷一次：看码有没有被用掉、有没有新设备、中转连上没有。
+ * 码过期也是在这一拍发现的，watch 那次补码会撞上这里的请求被 busy 挡掉，所以刷完再补一次。
+ */
+async function tick(): Promise<void> {
+  now.value = Date.now()
+  if (!on.value || busy.value) return
+  await apply(() => remoteAPI.state())
+  await ensurePairing()
+}
+
 onMounted(() => {
   void apply(() => remoteAPI.state())
-  // 开着的时候隔几秒刷一次：看码有没有被用掉、有没有新设备、中转连上没有
-  timer = setInterval(() => {
-    now.value = Date.now()
-    if (on.value && !busy.value) void apply(() => remoteAPI.state())
-  }, POLL_MS)
+  timer = setInterval(() => void tick(), POLL_MS)
 })
 
 onBeforeUnmount(() => {
