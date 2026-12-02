@@ -15,7 +15,7 @@ function mountUserSection(): ReturnType<typeof mount> {
       collapsed: false
     },
     // 更新角标依赖全局 Store，这里只测设置入口本身
-    global: { stubs: { UpdateBadge: true } }
+    global: { stubs: { UpdateBadge: true, PlanUsageChip: true } }
   })
 }
 

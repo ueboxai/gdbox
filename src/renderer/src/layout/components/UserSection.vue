@@ -3,12 +3,16 @@ import { ref, onMounted } from 'vue'
 import { PhGear } from '@phosphor-icons/vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import AppTooltip from '@renderer/components/AppTooltip.vue'
 import UpdateBadge from './UpdateBadge.vue'
+import PlanUsageChip from './PlanUsageChip.vue'
 
 const props = defineProps<{ collapsed: boolean }>()
 const router = useRouter()
 const { t } = useI18n()
 const appVersion = ref<string>('...')
+/** 连了 Box Plan 时这一行让给用量，版本号收进齿轮的悬停提示 */
+const planShown = ref(false)
 
 onMounted(async () => {
   try {
@@ -27,27 +31,36 @@ function handleGoPreferences(): void {
 
 <template>
   <div :class="['user-section', { collapsed: props.collapsed }]">
-    <button
-      type="button"
-      :class="['preferences-shortcut', { collapsed: props.collapsed }]"
-      :aria-label="t('common.preferences')"
-      @click="handleGoPreferences"
-    >
-      <PhGear :size="22" class="preferences-icon" aria-hidden="true" />
-      <span v-if="!props.collapsed" class="version">v{{ appVersion }}</span>
-    </button>
-    <!-- 更新角标贴在版本号这一行的最右边；按钮不能套按钮，所以和设置入口并排 -->
+    <AppTooltip placement="top" :title="planShown && !props.collapsed ? `v${appVersion}` : ''">
+      <button
+        type="button"
+        :class="[
+          'preferences-shortcut',
+          { collapsed: props.collapsed, compact: planShown && !props.collapsed }
+        ]"
+        :aria-label="t('common.preferences')"
+        @click="handleGoPreferences"
+      >
+        <PhGear :size="22" class="preferences-icon" aria-hidden="true" />
+        <span v-if="!props.collapsed && !planShown" class="version">v{{ appVersion }}</span>
+      </button>
+    </AppTooltip>
+    <PlanUsageChip v-if="!props.collapsed" @visible="planShown = $event" />
+    <!-- 更新角标贴在这一行的最右边；按钮不能套按钮，所以和设置入口并排 -->
     <UpdateBadge v-if="!props.collapsed" />
   </div>
 </template>
 
 <style scoped lang="less">
 .user-section {
+  /* 套餐用量线贴着上边框画 */
+  position: relative;
   flex: none;
   width: 100%;
   margin-top: auto;
   display: flex;
   align-items: center;
+  gap: var(--space-2);
   border-top: 1px solid var(--color-border-subtle);
 
   &:not(.collapsed) {
@@ -91,6 +104,11 @@ function handleGoPreferences(): void {
   &.collapsed {
     justify-content: center;
     padding-inline: 0;
+  }
+
+  /* 只剩齿轮：不再撑满整行，把位置让给用量 */
+  &.compact {
+    flex: none;
   }
 
   .preferences-icon {
