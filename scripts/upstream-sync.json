@@ -356,15 +356,15 @@
     },
     "508b82a8a3c7291adb7653fcb999652f46313d46": {
       "status": "todo",
-      "snapshot": "f172727ad33e0aa2be25b34d7ae6ea45c72eda32",
-      "note": "团队工程整组需独立适配 Godot 工程、插件登录/凭据与协议，不能仅迁入界面；本批未迁入，关联后续修复一起评估。",
-      "verification": "仅审查依赖与提交范围，尚未实施或验证。"
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "挂起（2026-12-02 用户决定）：团队工程依赖 lore 版本库和 UE 插件做签出/提交，给 Godot 用需在 GDBox Link 新做签出与提交，属新开发",
+      "verification": "not-run"
     },
     "d1edeb8cbe2d4333cbb4fa6e30cc076cc82a9487": {
       "status": "todo",
-      "snapshot": "f172727ad33e0aa2be25b34d7ae6ea45c72eda32",
-      "note": "团队工程整组需独立适配 Godot 工程、插件登录/凭据与协议，不能仅迁入界面；本批未迁入，关联后续修复一起评估。",
-      "verification": "仅审查依赖与提交范围，尚未实施或验证。"
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "挂起（2026-12-02 用户决定）：团队工程依赖 lore 版本库和 UE 插件做签出/提交，给 Godot 用需在 GDBox Link 新做签出与提交，属新开发",
+      "verification": "not-run"
     },
     "752db15e7b140b5747522c7059b61a6ff94bcf6a": {
       "status": "ported",
@@ -597,21 +597,21 @@
     },
     "b740ab1383af0ced80750ff3ded641c36e08f775": {
       "status": "todo",
-      "snapshot": "9e2eb578e9a4dc376d5acd296e9e6b660128964b",
-      "note": "共享技能依赖 UEBox 官网、协议和新网络接口；本批不接入，需先决定 GDBox 的共享服务边界。",
-      "verification": "只读核对提交差异与本仓实现；本条未实施，不代表运行验证通过。"
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "挂起（2026-12-02 用户决定）：共享技能走 uebox.ai 技能站，需先确认服务端能按产品区分 Godot/UE 技能",
+      "verification": "not-run"
     },
     "3bd54f2b5a42bc4cd67bf0d6e869dba4680d204b": {
       "status": "todo",
-      "snapshot": "9e2eb578e9a4dc376d5acd296e9e6b660128964b",
-      "note": "共享技能格式整理，随 b740ab13/c85fca22 整组评估；本批未迁入共享技能。",
-      "verification": "只读核对提交差异与本仓实现；本条未实施，不代表运行验证通过。"
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "挂起（2026-12-02 用户决定）：共享技能走 uebox.ai 技能站，需先确认服务端能按产品区分 Godot/UE 技能",
+      "verification": "not-run"
     },
     "c85fca22a0d29a8d5f7683fb9d37ead0101152b8": {
       "status": "todo",
-      "snapshot": "9e2eb578e9a4dc376d5acd296e9e6b660128964b",
-      "note": "技能分享绑定 UEBox 账户和设备授权；需要明确 GDBox 是否接入该服务，不随通用同步引入。",
-      "verification": "只读核对提交差异与本仓实现；本条未实施，不代表运行验证通过。"
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "挂起（2026-12-02 用户决定）：共享技能走 uebox.ai 技能站，需先确认服务端能按产品区分 Godot/UE 技能",
+      "verification": "not-run"
     },
     "ab46ca7a4d5fb20e8dc2acf8a75fbef71163656a": {
       "status": "ported",
@@ -801,44 +801,44 @@
     },
     "97f7ebcd0cdff41fee46e0de0522d95d79643da8": {
       "status": "todo",
-      "snapshot": "e795624384f7a004999dee4755e47e71b82729fa",
-      "note": "资产库团队工程系列的后续修复，依赖 508b82a8（团队工程/团队服务器）先迁入",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "挂起（2026-12-02 用户决定）：团队工程依赖 lore 版本库和 UE 插件做签出/提交，给 Godot 用需在 GDBox Link 新做签出与提交，属新开发",
       "verification": "not-run"
     },
     "a0b68cb219d9bb0e3ce134206ba5225ba17030d5": {
       "status": "todo",
-      "snapshot": "e795624384f7a004999dee4755e47e71b82729fa",
-      "note": "资产库团队工程系列的后续修复，依赖 508b82a8（团队工程/团队服务器）先迁入",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "挂起（2026-12-02 用户决定）：团队工程依赖 lore 版本库和 UE 插件做签出/提交，给 Godot 用需在 GDBox Link 新做签出与提交，属新开发",
       "verification": "not-run"
     },
     "dc51fc6bd360505e25f2b85200a734249c98b086": {
       "status": "todo",
-      "snapshot": "e795624384f7a004999dee4755e47e71b82729fa",
-      "note": "资产库团队工程系列的后续修复，依赖 508b82a8（团队工程/团队服务器）先迁入",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "挂起（2026-12-02 用户决定）：团队工程依赖 lore 版本库和 UE 插件做签出/提交，给 Godot 用需在 GDBox Link 新做签出与提交，属新开发",
       "verification": "not-run"
     },
     "894d4435d76d6e5b81755236c0e6a3145959e161": {
       "status": "todo",
-      "snapshot": "e795624384f7a004999dee4755e47e71b82729fa",
-      "note": "资产库团队工程系列的后续修复，依赖 508b82a8（团队工程/团队服务器）先迁入",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "挂起（2026-12-02 用户决定）：团队工程依赖 lore 版本库和 UE 插件做签出/提交，给 Godot 用需在 GDBox Link 新做签出与提交，属新开发",
       "verification": "not-run"
     },
     "6e837f0a6382f53ad70c68ca89557d2e8c39c72e": {
       "status": "todo",
-      "snapshot": "e795624384f7a004999dee4755e47e71b82729fa",
-      "note": "资产库团队工程系列的后续修复，依赖 508b82a8（团队工程/团队服务器）先迁入",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "挂起（2026-12-02 用户决定）：团队工程依赖 lore 版本库和 UE 插件做签出/提交，给 Godot 用需在 GDBox Link 新做签出与提交，属新开发",
       "verification": "not-run"
     },
     "26f2e9a3efeca258c5e18c5ea27e1a87c073e053": {
       "status": "todo",
-      "snapshot": "e795624384f7a004999dee4755e47e71b82729fa",
-      "note": "资产库团队工程系列的后续修复，依赖 508b82a8（团队工程/团队服务器）先迁入",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "挂起（2026-12-02 用户决定）：团队工程依赖 lore 版本库和 UE 插件做签出/提交，给 Godot 用需在 GDBox Link 新做签出与提交，属新开发",
       "verification": "not-run"
     },
     "b3ab5138109608466d0e341f8c55a421fcf5f71a": {
       "status": "todo",
-      "snapshot": "e795624384f7a004999dee4755e47e71b82729fa",
-      "note": "资产库团队工程系列的后续修复，依赖 508b82a8（团队工程/团队服务器）先迁入",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "挂起（2026-12-02 用户决定）：团队工程依赖 lore 版本库和 UE 插件做签出/提交，给 Godot 用需在 GDBox Link 新做签出与提交，属新开发",
       "verification": "not-run"
     },
     "00605fb967b49309efd111d6f9e553af07ed1905": {
@@ -1651,10 +1651,11 @@
       "verification": "VERIFY_BASE=a1554cfd pnpm verify:changed 10 步通过（917 个测试文件、10229 项）；未在运行中的应用里手点验收"
     },
     "bc31610e41c475f0f826f83149ebdcb4208b5c38": {
-      "status": "todo",
-      "snapshot": "f78f270424a40f965a825307ecb6f56a205efa09",
-      "note": "pi 1.5.0→1.5.2 要和 typebox 一起升，本批未动",
-      "verification": "not-run"
+      "status": "ported",
+      "local": "0279a4928ade967e44f5a04cf39d95a9a6046da5",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "pi 1.5.2 与 typebox 1.4.7 一起升；流式参数解析补丁换到 1.5.2",
+      "verification": "补丁在 1.5.2 上应用成功；typecheck 通过；整批完整门禁 11/11 通过（948 文件 10491 项）"
     },
     "cad6d4849c907052e48601cc8da71554200d9408": {
       "status": "ported",
@@ -1683,6 +1684,276 @@
       "snapshot": "8fbb9d26f4d9a0e7c93e03b80d4216e10a5f05fd",
       "note": "6 份通用技能换成上游中文正文并保留 Godot 适配；有意排除 ue-*、blender-ue-pipeline、game-jam（本仓没有这些技能）",
       "verification": "完整 pnpm verify 11/11 通过（924 个测试文件）；dev 版斜杠菜单里技能显示中文名"
+    },
+    "e64f173b3a8105f285a103d1771e56fb2ed966bb": {
+      "status": "skip",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "上游从 GDBox 10d6a7c9 移植回去，本仓已有",
+      "verification": "not-run"
+    },
+    "65d1cdc2245d3f3886a842e55e1c3481ed5d8abc": {
+      "status": "skip",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "上游从 GDBox 94b62297 移植回去，本仓已有",
+      "verification": "not-run"
+    },
+    "4cdbae86ca5ca987eee02414be0bca3775bc8b2d": {
+      "status": "skip",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "上游从 GDBox 937e8c7a 移植回去，本仓已有",
+      "verification": "not-run"
+    },
+    "e07318c716630e6d7ae124d047d1b3a1b4ef3a57": {
+      "status": "skip",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "上游从 GDBox f51baf6b 移植回去，本仓已有",
+      "verification": "not-run"
+    },
+    "4aad0fc0b04ee4ce813a350ac850ec188a858416": {
+      "status": "skip",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "上游从 GDBox ecc7231d 移植回去，本仓已有",
+      "verification": "not-run"
+    },
+    "1f9459966915cf2deade79c911c8b416f8cb95f4": {
+      "status": "skip",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "上游从 GDBox f235cc48 移植回去，本仓已有",
+      "verification": "not-run"
+    },
+    "355db67435dacfd39c440f2107d1aec03ba106c0": {
+      "status": "skip",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "上游从 GDBox ac381763 移植回去，本仓已有",
+      "verification": "not-run"
+    },
+    "167f5e2a7c4eb682a709c0d264c64c3cdce53e33": {
+      "status": "ported",
+      "local": "6210e5afd642df24f5432150bb73b46afa0578f6",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "远程控制同一功能已在本仓 6210e5af 实现（#15 两边同步开发）",
+      "verification": "随本仓原提交验证；src/main/remote 与上游逐文件比对一致，仅差后续四个提交"
+    },
+    "f6fcd5613ff5055f3251e745c0411e11e67903b0": {
+      "status": "ported",
+      "local": "5b3fc6f93dbf0ace8f42d0c6d09daa328c8e3eec",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "远程控制同一功能已在本仓 5b3fc6f9 实现（#15 两边同步开发）",
+      "verification": "随本仓原提交验证；src/main/remote 与上游逐文件比对一致，仅差后续四个提交"
+    },
+    "4b0adb30239f1a79c666a2b5d5313691934e0876": {
+      "status": "ported",
+      "local": "592e3a0499fc40e075fd4fa0ce61ad48fe840964",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "远程控制同一功能已在本仓 592e3a04 实现（#15 两边同步开发）",
+      "verification": "随本仓原提交验证；src/main/remote 与上游逐文件比对一致，仅差后续四个提交"
+    },
+    "6093a05f37d5e247f4afb18efe25bcfadb40944f": {
+      "status": "ported",
+      "local": "49872db8b258d3bda7a8528863f4ae40da17c4ed",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "远程控制同一功能已在本仓 49872db8 实现（#15 两边同步开发）",
+      "verification": "随本仓原提交验证；src/main/remote 与上游逐文件比对一致，仅差后续四个提交"
+    },
+    "b38f792ffbe52df2fee186bcea9d224c08758cd3": {
+      "status": "ported",
+      "local": "0a7825a3fef8295615773bb50c86e2ad37f97430",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "远程控制同一功能已在本仓 0a7825a3 实现（#15 两边同步开发）",
+      "verification": "随本仓原提交验证；src/main/remote 与上游逐文件比对一致，仅差后续四个提交"
+    },
+    "51a042871e4847c9cea467c4928640e8d0f894c9": {
+      "status": "ported",
+      "local": "93d9d689c599300383050500971c14e6fd679320",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "远程控制同一功能已在本仓 93d9d689 实现（#15 两边同步开发）",
+      "verification": "随本仓原提交验证；src/main/remote 与上游逐文件比对一致，仅差后续四个提交"
+    },
+    "3bd966c607a9207e71f31937eb7dd2b5efd1fb6a": {
+      "status": "ported",
+      "local": "82348828a9e5b1789e33f334efb0e61fd458f04e",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "远程控制同一功能已在本仓 82348828 实现（#15 两边同步开发）",
+      "verification": "随本仓原提交验证；src/main/remote 与上游逐文件比对一致，仅差后续四个提交"
+    },
+    "3c65e3cacbfdee3c8e4257795c2b8b51e7551810": {
+      "status": "ported",
+      "local": "141b94106de40089cf3fffc268fda050a2e92ea3",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "远程控制同一功能已在本仓 141b9410 实现（#15 两边同步开发）",
+      "verification": "随本仓原提交验证；src/main/remote 与上游逐文件比对一致，仅差后续四个提交"
+    },
+    "c678be56bdd4273c927af9d1fa70df3f7b940d81": {
+      "status": "ported",
+      "local": "172308d1f23eb6e76fe514a2068ea15609edff96",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "远程控制同一功能已在本仓 172308d1 实现（#15 两边同步开发）",
+      "verification": "随本仓原提交验证；src/main/remote 与上游逐文件比对一致，仅差后续四个提交"
+    },
+    "33f19cf5e330391477756f9e3cc71a0063211839": {
+      "status": "ported",
+      "local": "7b497722155551a33dac8a549e7fbeb8541105ca",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "远程控制同一功能已在本仓 7b497722 实现（#15 两边同步开发）",
+      "verification": "随本仓原提交验证；src/main/remote 与上游逐文件比对一致，仅差后续四个提交"
+    },
+    "413e40c3cdbef6f835a13e422289babe023d7ca0": {
+      "status": "ported",
+      "local": "1446789e5b823268121324036eddfadafc9a92f2",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "远程控制同一功能已在本仓 1446789e 实现（#15 两边同步开发）",
+      "verification": "随本仓原提交验证；src/main/remote 与上游逐文件比对一致，仅差后续四个提交"
+    },
+    "301f5df9ecbbc62a91773b3b544d31f5f9e2af49": {
+      "status": "ported",
+      "local": "61320c14e4d61a3b7f3142bb80db9071cc840f38",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "远程控制同一功能已在本仓 61320c14 实现（#15 两边同步开发）",
+      "verification": "随本仓原提交验证；src/main/remote 与上游逐文件比对一致，仅差后续四个提交"
+    },
+    "2f8cb2ad6885a6871ba8775831592841d7e3bf64": {
+      "status": "ported",
+      "local": "2abf3c1ab1e8a63354bb70b5888067d7864f9ae4",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "远程控制同一功能已在本仓 2abf3c1a 实现（#15 两边同步开发）",
+      "verification": "随本仓原提交验证；src/main/remote 与上游逐文件比对一致，仅差后续四个提交"
+    },
+    "ccb94d908ff99c2689d988223d05b91a476a8084": {
+      "status": "skip",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "合并提交，内容由 2f8cb2ad 等本仓已有提交覆盖",
+      "verification": "not-run"
+    },
+    "958ce732c19e0c8ef4f3c83cb966a132c0463d49": {
+      "status": "skip",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "删 UE 跨蓝图验收证据，GDBox 没有这些文件",
+      "verification": "not-run"
+    },
+    "9602d7c2a919a6b75075741400a5f6917769c36a": {
+      "status": "ported",
+      "local": "f148cf0987c27ad372523388e3e082a4ab0cc2cd",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "按本仓函数体重做拆分",
+      "verification": "typecheck:node 通过；ipc 相关 31 个测试文件通过"
+    },
+    "d5fe376ad165e22fe514e9e7e9f68503eb77c138": {
+      "status": "ported",
+      "local": "1cc4a9cad4cd4f69186fe12882793999dca28184",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "按本仓处理器原文重做拆分；不含 UE 专属 epic-status/epic-setup 和资产快照处理器",
+      "verification": "typecheck:node 通过；IPC 通道拆分前后一致；ipc/remote/plugins 31 个测试文件 252 项通过"
+    },
+    "ca1d336891a79ced0741b5aa3ae5e88136df682f": {
+      "status": "ported",
+      "local": "cbb3d3a16eb6251631e72c1b851e5eb9af555566",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "接在中转站上的 Claude Fable 5.2 显示成 384k：来源 id 是自动起名的 anthropic-7，窗口只按 (providerId, modelId) 精确回查目录，对不上就落到缺省值， 而目录里这个模型写的是 1M。 在「这家服务商的同名条目」和「缺省值」之间加一档：按模型 id 在整份目录里找。 同名模型在几家的窗口不一样时取最大的那条，小的是那个渠道自己的上限 （ChatGPT 订阅给 gpt-6.2-sol 的是 272k，OpenAI API 是 1050k）。",
+      "verification": "typecheck node/web 通过；相关测试目录通过（team 45 文件、tools 63 文件）；整批完整门禁 11/11 通过（948 文件 10491 项）"
+    },
+    "5d2011afd9d016d3d876402555945b20e92f9e04": {
+      "status": "ported",
+      "local": "b4b9eb30bad3e3bc721e210ad0c27c9bf3f654fb",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "- 「要做」改为能当场判定的验收标准，默认做法写进对应那条；「我的理解」不再出，问句一律进待决定 - 第 1 版没有待决定事项时发出即生效，直接开工；改版仍等确认 - 输入框上方的卡片只留标题、项目路径（新建可改位置）、选项（推荐项预选）、修改、开工 - 整张确认单放进团队任务页签，确认前验收标准可直接改、删、加 - 点开工时选项、改过的验收标准、新位置和确认一次写进 pm.json，并告诉项目经理 - 任务板摘要在等甲方时显示「等你确认」",
+      "verification": "typecheck node/web 通过；相关测试目录通过（team 45 文件、tools 63 文件）；整批完整门禁 11/11 通过（948 文件 10491 项）"
+    },
+    "63a1dd012e7f27a68a1daa03690499d1d39339cb": {
+      "status": "ported",
+      "local": "bec8580ae1558db760fa897a5957f9c462f445b7",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "主进程启动后再改 NODE_OPTIONS 对自己无效，只会被子进程继承；UE 里内嵌 libnode 的 Puerts 读到 --expose-gc 初始化失败并崩溃。 Fixes #87",
+      "verification": "typecheck node/web 通过；相关测试目录通过（team 45 文件、tools 63 文件）；整批完整门禁 11/11 通过（948 文件 10491 项）"
+    },
+    "9e310e98296537df8e84bd99c233024010d19dd5": {
+      "status": "ported",
+      "local": "24668dcdb341bae7932b994bf1be82517ba32e68",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "人在场就一直等他答完，倒计时只在人不在时生效，三问也来得及慢慢答。 Closes #93",
+      "verification": "typecheck node/web 通过；相关测试目录通过（team 45 文件、tools 63 文件）；整批完整门禁 11/11 通过（948 文件 10491 项）"
+    },
+    "35a02fa7cf2bb36c86b849910810d96b58ffc079": {
+      "status": "ported",
+      "local": "b3dfd41adaf0b1cb3fdbf1cbb0e4a57794f41f35",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "- 名册多一项思考档位：制作人招人时用 team_hire 的 thinking 定，用户在任务板上 模型旁边的下拉里改；不定就跟团队那一档。从该队员的下一件活开始生效 - 档位清单按队员自己的模型现问，模型没有的档位不收；换了模型而新模型没有 原来那一档，清掉并回到跟团队（制作人换的在回执里说） - 派活时把队员的档位盖到子 agent 上，盒子内团队和混合团队走同一段 - 像素任务板的队员详情：人设、模型、思考、辞退从左半栏挪到横跨两栏的底栏， 人设在上，设定靠左，辞退靠右",
+      "verification": "typecheck node/web 通过；相关测试目录通过（team 45 文件、tools 63 文件）；整批完整门禁 11/11 通过（948 文件 10491 项）"
+    },
+    "76237fbb560a6403ac47138f887968f38125367c": {
+      "status": "ported",
+      "local": "4b03d0fab9ef771a50d20ce8231cec2aa6cf9304",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "工具搜索模式下把 run_shell_command 关成按需加载后，助手说找不到这个工具。 只读对话仍按风险滤掉写文件和命令行。常驻字节门禁从 14,000 放到 24,000（实测 22,054）。",
+      "verification": "typecheck node/web 通过；相关测试目录通过（team 45 文件、tools 63 文件）；整批完整门禁 11/11 通过（948 文件 10491 项）"
+    },
+    "8d532bd1ef27c1d83cece64f68700965b163bd8b": {
+      "status": "ported",
+      "local": "4cbfb029255826ef1af0721260d5c25196c0dd05",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "真实会话 54 条 search_tools 查询回放：要的工具直接拿到定义 72.8% → 80.3%，连候选名字算上 80.2% → 93.7%，单次返回 32 KB → 19 KB。 - 工具名、领域词、说明第一句单独算一份 BM25，不再和说明全文、参数表混成一袋 - 固定清单模式按工具排名：前 5 个给完整定义，后 20 个给名字和一句话（related），不再按组贴 - 查询里写了工具名就一定给；猜错的工具名回最接近的真名（suggestions） - 空参数一次列出全部目录和工具名；父目录（ue）列出下面的组 - material_set_param 的说明补上「材质实例」 - 回放集做成回归测试 toolSearchRealQueries.test.ts 未带上游的真实查询回放测试（数据全是 UE 会话和 UE 工具名）。",
+      "verification": "typecheck node/web 通过；相关测试目录通过（team 45 文件、tools 63 文件）；整批完整门禁 11/11 通过（948 文件 10491 项）"
+    },
+    "1818c1080dc8734122437b850f22576f0c60c6a4": {
+      "status": "skip",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "prettier 重排；本仓自己格式化",
+      "verification": "not-run"
+    },
+    "f968f03dfd1ad06a5491139a09f41858f94db93c": {
+      "status": "ported",
+      "local": "5d0884ef449d54e3c9f348f9d70e9d99315c0310",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "- 设置「模型」页默认精简界面，页头可切回高级界面 - 中转站按端点类型拆来源、共用一把密钥；连接时按推荐顺序体检挑主模型、生图、嵌入 - 拉不到模型列表时改问模型 ID，换着试协议；换密钥测通才替换 - 精简配置下换主模型先体检，不能调工具的不换；对话下拉里测过用不了的置灰并写原因 - 对话下拉里同一个中转站合成一组，组名用主机名 - 思考档位请求被拒时先换格式再逐档降，记住实测值，降档时提示一次 - 「添加服务商」弹窗改成两列列表，修掉三列横向溢出",
+      "verification": "typecheck node/web 通过；ai、agent core、AIProviders 151 个测试文件通过；未连真实中转站实测；整批完整门禁 11/11 通过（948 文件 10491 项）"
+    },
+    "0a9ca812777d50e9df2cd34323d85a34c84fc340": {
+      "status": "ported",
+      "local": "163d8f74f03c047537e27d7fb229374fd5ffb035",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "去掉粘进来的端点后列出几个候选地址（补 /v1、去 /v1、原样、目录里同主机的官方地址）， 挨个拉 /models，第一个拉到列表的就用；只给模型 ID 时每个候选再换着试协议。 地址不对时回网页的网关按「这里没有列表」算；密钥错、连不上、超时不再换地址试。",
+      "verification": "typecheck node/web 通过；ai、agent core、AIProviders 151 个测试文件通过；未连真实中转站实测；整批完整门禁 11/11 通过（948 文件 10491 项）"
+    },
+    "57d37f6e1649fc355c3d3c5745e5c38d2e13ca87": {
+      "status": "ported",
+      "local": "da9185609bc1ccee6f5c9faaa059e2326c366bc8",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "- Claude、GPT、Gemini、Grok、DeepSeek、Qwen、Kimi、GLM、MiniMax、豆包按人设图 重画发型、服装和配件；新增 MiMo，模型名带 mimo 的队员认成它 - 走路时头发、飘带、裙摆跟着甩；尾巴各按自己的速度摇，耳朵和蝙蝠翼隔几秒 抖一下，龙翼缓慢扇动 - 所有小人：欢呼改成双手举在头两侧挥动并跟着颠，喝水分举杯和放下两拍， 捂脸时摇头，打瞌睡时头随呼吸起伏 - 名片画布四周加宽，给尾巴、兔耳、龙角留位置；多出来的算出血，不占排版 - 测试：每个形象在名片会用到的动作里都不画出画布",
+      "verification": "typecheck 通过；Assistant 渲染层 123 个测试文件、remote/ipc 31 个测试文件通过；未实机连手机；整批完整门禁 11/11 通过（948 文件 10491 项）"
+    },
+    "aac86a08c6aef2920d352476ff6f390ae5cfe6e6": {
+      "status": "ported",
+      "local": "37b6744afff76515370d1edbb20e2ecde396bb6d",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "墨线办公室、泳道任务板和画风切换按钮一并删除；办公室模拟的几何改为必传。 悬停卡片的色块改取衬衫色，和名册一致。",
+      "verification": "typecheck 通过；Assistant 渲染层 123 个测试文件、remote/ipc 31 个测试文件通过；未实机连手机；整批完整门禁 11/11 通过（948 文件 10491 项）"
+    },
+    "6c3aed33a887a0870906e9c9def340f842bda91a": {
+      "status": "ported",
+      "local": "97f8e95a2bfb8120eec29afc1995c241ada33983",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "同一功能已在本仓独立实现（#15 两边同步开发），未重复迁入",
+      "verification": "随本仓原提交验证；整批完整门禁通过"
+    },
+    "cba942d16ea6441d12252c3eb8c0d7d4f2c1a25d": {
+      "status": "ported",
+      "local": "7639882d480b7d21ebb5c271a332a15efb6aa94e",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "同一功能已在本仓独立实现（#15 两边同步开发），未重复迁入",
+      "verification": "随本仓原提交验证；整批完整门禁通过"
+    },
+    "6efa9415b730b35f208bee866ab4561cd7eccf69": {
+      "status": "ported",
+      "local": "b202f5592ac7e19293a010704b4c34086e6799d8",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "同一功能已在本仓独立实现（#15 两边同步开发），未重复迁入",
+      "verification": "随本仓原提交验证；整批完整门禁通过"
+    },
+    "7f49e7af426054df4cb218e3e46b2792353746f9": {
+      "status": "ported",
+      "local": "1fde1e7cb59ffba8274b72690b3ee9e0bfb0248f",
+      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
+      "note": "同一功能已在本仓独立实现（#15 两边同步开发），未重复迁入",
+      "verification": "随本仓原提交验证；整批完整门禁通过"
     }
   }
 }
