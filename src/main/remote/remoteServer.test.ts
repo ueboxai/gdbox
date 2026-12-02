@@ -117,6 +117,20 @@ beforeEach(async () => {
                 toolName: 'generate_video',
                 result: { video_path: join(dir, 'out', 'gone.mp4') }
               }
+            },
+            {
+              type: 'tool-result',
+              data: {
+                toolName: 'edit_file',
+                result: {
+                  fileChange: {
+                    path: 'D:/game/player.gd',
+                    before: 'a\nb\n',
+                    after: 'a\nB\n',
+                    created: false
+                  }
+                }
+              }
             }
           ]
         }
@@ -134,6 +148,8 @@ beforeEach(async () => {
     product: { id: 'gdbox', name: 'GDBox', version: '0.1.0' },
     userData: dir,
     sendCommand,
+    goalState: async (sessionId) =>
+      sessionId === 'agent-1' ? { objective: '做完第三关', settled: false } : null,
     observe: (listener) => {
       emit = listener
       return () => undefined
@@ -674,5 +690,30 @@ describe('RemoteServer', () => {
     })
     expect((await get('/rc/chats/chat1/team/jobs/nope', token)).status).toBe(404)
     expect((await get('/rc/chats/pinned/team', token)).status).toBe(404)
+  })
+
+  it('目标和文件改动：目标按对话认回内核 session；回复带改动列表，按编号要差异', async () => {
+    const token = await pair('read')
+    expect(await (await get('/rc/chats/chat1/goal', token)).json()).toEqual({
+      objective: '做完第三关',
+      settled: false
+    })
+    expect((await get('/rc/chats/pinned/goal', token)).status).toBe(404)
+
+    const detail = (await (await get('/rc/chats/chat1', token)).json()) as {
+      messages: { id: string; changes?: unknown }[]
+    }
+    expect(detail.messages.find((m) => m.id === 'a3')?.changes).toEqual([
+      { id: '4.c0', path: 'D:/game/player.gd', created: false, added: 1, removed: 1 }
+    ])
+    const diff = (await (await get('/rc/chats/chat1/changes/4.c0', token)).json()) as {
+      lines: { kind: string; text?: string }[]
+    }
+    expect(diff.lines).toEqual([
+      { kind: 'same', text: 'a', oldLine: 1, newLine: 1 },
+      { kind: 'remove', text: 'b', oldLine: 2 },
+      { kind: 'add', text: 'B', newLine: 2 }
+    ])
+    expect((await get('/rc/chats/chat1/changes/4.c9', token)).status).toBe(404)
   })
 })

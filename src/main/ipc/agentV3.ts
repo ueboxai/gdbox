@@ -717,6 +717,14 @@ async function readChampionView(projectDir: string | null): Promise<TeamChampion
   }
 }
 
+/** 这条会话的目标（`/goal` 定下的）。没有目标回 null */
+export async function readGoalState(
+  sessionId: string
+): Promise<{ objective: string; settled: boolean } | null> {
+  const goal = (await loadExecutionOptions(sessionId).catch(() => undefined))?.goal
+  return goal ? { objective: goal.objective, settled: goal.settled } : null
+}
+
 export async function readTeamState(sessionId: string): Promise<TeamStateView | null> {
   // 外部团队（Claude Code 当大脑）没有盒子侧的对话，账在 external.json 里
   if (isExternalTeamId(sessionId)) return readExternalTeamState(sessionId)
@@ -1694,11 +1702,7 @@ export function registerAgentV3IPC(): void {
   /** 输入框上方那行「当前目标」。这条会话没有目标给 null */
   ipcMain.handle('agent-v3:goal-state', async (_event, args: { sessionId?: string }) => {
     if (typeof args?.sessionId !== 'string' || !args.sessionId) return { success: true, goal: null }
-    const goal = (await loadExecutionOptions(args.sessionId).catch(() => undefined))?.goal
-    return {
-      success: true,
-      goal: goal ? { objective: goal.objective, settled: goal.settled } : null
-    }
+    return { success: true, goal: await readGoalState(args.sessionId) }
   })
 
   /**

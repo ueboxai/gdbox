@@ -11,7 +11,9 @@
 import { promises as fs } from 'node:fs'
 import { basename, join } from 'node:path'
 
+import type { FileChange } from '../../shared/fileChange'
 import { fileNameFor } from '../ipc/chatSessionFiles'
+import { fileChangesOf, remoteChangesOf, type RemoteFileChange } from './remoteChanges'
 
 export interface RemoteChatSummary {
   id: string
@@ -59,6 +61,8 @@ export interface RemoteChatMessage {
   media?: RemoteChatMedia[]
   files?: RemoteChatFile[]
   outputs?: RemoteChatOutput[]
+  /** 这条回复改了的文件 */
+  changes?: RemoteFileChange[]
   /** 只在这条回复里有插话时给：插话要显示在它发生的位置，光有正文和工具名排不出来 */
   timeline?: RemoteTimelineItem[]
   status?: string
@@ -300,6 +304,24 @@ export async function agentSessionIdOf(userData: string, chatId: string): Promis
   return session ? str(session.agentSessionId) || null : null
 }
 
+function changesOf(process: unknown, index: number): { changes?: RemoteFileChange[] } {
+  const changes = remoteChangesOf(process, index)
+  return changes.length ? { changes } : {}
+}
+
+/** 编号认回一处文件改动（改前改后的快照）。认不出回 null */
+export async function findChatChange(
+  userData: string,
+  chatId: string,
+  changeId: string
+): Promise<FileChange | null> {
+  const match = /^(\d+)\.c(\d+)$/.exec(changeId)
+  if (!match) return null
+  const messages = await readMessages(userData, chatId)
+  const message = messages?.[Number(match[1])] as StoredMessage | undefined
+  return fileChangesOf(message?.agentProcess)[Number(match[2])] ?? null
+}
+
 /** 编号认回工具产出的音频、视频、模型的本机路径。认不出回 null */
 export async function findChatOutput(
   userData: string,
@@ -347,7 +369,8 @@ export async function readRemoteChat(
           ? { ...userMediaOf(message.content, index), ...filesOf(message.excelFiles) }
           : {
               ...mediaOf(message.agentProcess, index),
-              ...(await outputsOf(message.agentProcess, index))
+              ...(await outputsOf(message.agentProcess, index)),
+              ...changesOf(message.agentProcess, index)
             }),
         ...timelineOf(message.agentProcess),
         ...(str(message.status) ? { status: str(message.status) } : {}),

@@ -40,9 +40,11 @@ import {
   listRemoteChats,
   readRemoteChat,
   findChatOutput,
+  findChatChange,
   agentSessionIdOf
 } from './remoteData'
 import { toRemoteTeam } from './remoteTeam'
+import { remoteDiffOf } from './remoteChanges'
 import { REMOTE_PAGE_HTML } from './remotePage'
 
 export type { RemoteCommand, RemoteCommandResult }
@@ -80,7 +82,9 @@ const FEATURES = [
   'skills',
   'compact',
   'resume',
-  'team'
+  'team',
+  'goal',
+  'changes'
 ]
 
 /** 经中转、免费档时不给的功能：费流量的那些 */
@@ -99,6 +103,8 @@ export interface RemoteServerDeps {
   observe(listener: (signal: AgentRunSignal) => void): () => void
   /** 把一张本地图缩到最长边不超过 maxEdge，回 JPEG。读不了回 null */
   renderImage?(path: string, maxEdge: number): Promise<Buffer | null>
+  /** 这条会话的目标（按内核 session id）。没有回 null */
+  goalState?(agentSessionId: string): Promise<{ objective: string; settled: boolean } | null>
   /** 团队模式的整份状态（按内核 session id）。没开过团队回 null */
   teamState?(agentSessionId: string): Promise<TeamStateView | null>
   /** 免费档升级的页面 */
@@ -441,6 +447,26 @@ export class RemoteServer {
       const agentSessionId = await agentSessionIdOf(this.deps.userData, chatId)
       return read && agentSessionId ? read(agentSessionId).catch(() => null) : null
     }
+
+    // 目标模式：在追的目标、是否已达成（手机在开始、结束一轮时重读）
+    app.get('/rc/chats/:id/goal', authed, async (req, res) => {
+      const read = this.deps.goalState
+      const agentSessionId = await agentSessionIdOf(this.deps.userData, String(req.params.id))
+      const goal = read && agentSessionId ? await read(agentSessionId).catch(() => null) : null
+      if (!goal) return res.status(404).json({ error: 'notFound' })
+      return res.json(goal)
+    })
+
+    // 一处文件改动的差异：只给改了的行和前后几行
+    app.get('/rc/chats/:id/changes/:changeId', authed, async (req, res) => {
+      const change = await findChatChange(
+        this.deps.userData,
+        String(req.params.id),
+        String(req.params.changeId)
+      )
+      if (!change) return res.status(404).json({ error: 'notFound' })
+      return res.json(remoteDiffOf(change))
+    })
 
     app.get('/rc/chats/:id/team', authed, async (req, res) => {
       const view = await teamOf(String(req.params.id))

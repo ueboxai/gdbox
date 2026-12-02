@@ -22,7 +22,7 @@ import { app, ipcMain, nativeImage } from 'electron'
 
 import { findMainWindow } from '../appWindows'
 import { observeAgentRuns } from '../agent-v3/host/runObserver'
-import { readTeamState } from '../ipc/agentV3'
+import { readGoalState, readTeamState } from '../ipc/agentV3'
 import { CREATOR_PLAN_ORIGIN, REBOX_RELAY_ORIGINS } from '../ai/creatorPlan/endpoint'
 import type {
   RemoteAccessState,
@@ -207,6 +207,7 @@ async function syncServer(): Promise<void> {
     product: { id: 'gdbox', name: 'GDBox', version: app.getVersion() },
     renderImage,
     teamState: readTeamState,
+    goalState: readGoalState,
     upgradeUrl: UPGRADE_URL,
     userData: app.getPath('userData'),
     sendCommand,
