@@ -150,7 +150,10 @@ function normalizeModel(
   return {
     id,
     displayName: str(source.displayName) || undefined,
-    supportsVision: source.supportsVision === true,
+    // 现在的对话模型基本都能看图，同「工具」：显式写 false 才关掉。
+    // 标错了也不会卡死：带图被拒时 streamFn 会换视觉模型或去掉图重发
+    supportsVision:
+      source.supportsVision === true || (kind === 'chat' && source.supportsVision !== false),
     supportsVideo: source.supportsVideo === true,
     // 绝大多数在用的模型都支持工具调用，显式写 false 才关掉，
     // 否则用户导入一批模型后会发现 Agent 一个都不能用。

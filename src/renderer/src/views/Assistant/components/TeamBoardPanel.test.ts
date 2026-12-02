@@ -108,7 +108,8 @@ describe('TeamBoardPanel 摘要行', () => {
   it('输入框上方一行：几个人、到哪一步、交回几份；点它要求在右侧面板打开', async () => {
     const wrapper = mount(TeamBoardPanel, { props: { team, running: true } })
     const head = wrapper.find('.team-board-head')
-    expect(head.text()).toContain('2 人')
+    // 制作人也算一个
+    expect(head.text()).toContain('3 人')
     expect(head.text()).toContain('1 项受阻')
     expect(head.text()).toContain('交回 1/2')
     expect(wrapper.find('.team-board-body').exists()).toBe(false)
@@ -236,7 +237,7 @@ describe('像素画风：委托板', () => {
 
   it('角色卡：气泡说此刻在干嘛；交过活的说交了什么、右上角记几份', () => {
     const wrapper = docked({ running: true })
-    const cards = wrapper.findAll('.crew-card')
+    const cards = wrapper.findAll('button.crew-card')
     expect(cards).toHaveLength(2)
     // 资产统计员名下有受阻项：要人看一眼
     expect(cards[0]!.classes()).toContain('is-alert')
@@ -247,7 +248,7 @@ describe('像素画风：委托板', () => {
 
   it('点角色卡：详情插在这一行下面——手上的活、往来（群发的合成一条）、名下受阻的能重开', async () => {
     const wrapper = docked({ running: true })
-    await wrapper.findAll('.crew-card')[0]!.trigger('click')
+    await wrapper.findAll('button.crew-card')[0]!.trigger('click')
     const detail = wrapper.find('.crew-detail')
     expect(detail.exists()).toBe(true)
     expect(detail.find('.detail-job').text()).toBe('统计全部资产')
@@ -256,7 +257,7 @@ describe('像素画风：委托板', () => {
     expect(thread.some((line) => line.includes('Assertion failed'))).toBe(true)
     await detail.find('.mini-task .q-btn').trigger('click')
     expect(wrapper.emitted('reopen')).toEqual([['t2']])
-    await wrapper.findAll('.crew-card')[0]!.trigger('click')
+    await wrapper.findAll('button.crew-card')[0]!.trigger('click')
     expect(wrapper.find('.crew-detail').exists()).toBe(false)
   })
 
@@ -306,8 +307,31 @@ describe('像素画风：委托板', () => {
   it('还没招人、还没派活：说清楚在等什么', () => {
     const empty = { ...team, members: [], jobs: [], board: [], mail: [], events: [] }
     const wrapper = docked({ team: empty, running: true })
-    expect(wrapper.text()).toContain('制作人还没有招人')
     expect(wrapper.text()).toContain('制作人正在安排活')
+    expect(wrapper.find('.crew-card.is-producer').exists()).toBe(true)
+  })
+
+  it('制作人排在队员最前：模型跟着对话走，此刻在干嘛；没有详情可展开', async () => {
+    const wrapper = docked({
+      running: true,
+      producerModel: { providerId: 'ds', modelId: 'deepseek-v4-1-flash' }
+    })
+    const card = wrapper.find('.crew-card.is-producer')
+    expect(card.element.tagName).toBe('DIV')
+    expect(card.find('.card-name').text()).toBe('制作人')
+    expect(card.find('.card-model').text()).toBe('deepseek-v4-1-flash')
+    expect(card.find('.bubble').text()).toBe('正在干活')
+    await card.trigger('click')
+    expect(wrapper.find('.crew-detail').exists()).toBe(false)
+  })
+
+  it('制作人卡在等某个队员交活：气泡说等谁', () => {
+    const waiting = {
+      ...team,
+      live: { running: [], waiting: [], awaited: ['配置统计员'], assignments: [], recent: [] }
+    }
+    const wrapper = docked({ team: waiting })
+    expect(wrapper.find('.crew-card.is-producer .bubble').text()).toBe('等配置统计员交活')
   })
 })
 
@@ -316,7 +340,8 @@ describe('简约画风：泳道', () => {
     setOfficeStyle('v1')
     const wrapper = docked({ running: true })
     expect(wrapper.find('.quest').exists()).toBe(false)
-    const lanes = wrapper.findAll('.lane')
+    expect(wrapper.find('.lane.is-producer').text()).toContain('制作人')
+    const lanes = wrapper.findAll('.lane:not(.is-producer)')
     expect(lanes).toHaveLength(2)
     expect(lanes[1]!.findAll('.track-mark')).toHaveLength(1)
     expect(lanes[0]!.findAll('.track-bar.is-writing')).toHaveLength(1)

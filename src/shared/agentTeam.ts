@@ -13,6 +13,7 @@ import {
   type ProviderKind
 } from './aiProvider'
 import { mergeTurnUsage, toTurnUsage, type AgentTurnUsage, type PiUsageLike } from './agentUsage'
+import type { PmContract } from './pmContract'
 
 /**
  * 老名册的模型档位。`strong` 跟着制作人，`fast` 走用户绑的对话模型。
@@ -414,6 +415,11 @@ export type TeamVerdict = 'pass' | 'fail' | 'blocked'
 /** 界面上任务板面板要的一整份 */
 export interface TeamStateView {
   objective: string
+  /**
+   * 项目经理模式（`/pm`）的确认单和阶段成果（`shared/pmContract.ts`）。
+   * 只有项目经理模式有；有它就按甲方的视角画「待你确认」和卡片
+   */
+  pm?: PmContract
   /** 开团之后用户最近说的那句话。`/team` 那一轮、外部团队没有 */
   latestRequest?: string
   /** 最近一次验收的结论。null = 还没交过 */

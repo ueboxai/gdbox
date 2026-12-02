@@ -31,229 +31,241 @@
       </p>
     </header>
 
-    <p v-if="!model.crew.length" class="empty">{{ t('assistant.teamBoard.ui.recruiting') }}</p>
-    <template v-else>
-      <div class="axis" aria-hidden="true">
-        <span />
-        <span />
-        <span class="axis-scale">
-          <span>{{ ago(range.start) }}</span>
-          <span>{{ t('assistant.teamBoard.ui.now') }}</span>
-        </span>
-        <span />
-      </div>
+    <div class="axis" aria-hidden="true">
+      <span />
+      <span />
+      <span class="axis-scale">
+        <span>{{ ago(range.start) }}</span>
+        <span>{{ t('assistant.teamBoard.ui.now') }}</span>
+      </span>
+      <span />
+    </div>
 
-      <ul class="lane-list">
-        <li
-          v-for="c in model.crew"
-          :key="c.id"
-          class="lane"
-          :class="{ 'is-open': selected === c.id, 'is-alert': c.mood === 'alert' }"
-          @mouseenter="emit('hover', c.id)"
-          @mouseleave="emit('hover', null)"
+    <ul class="lane-list">
+      <!-- 制作人：不在名册里，没有活的时间轴，也不能换模型、辞退（模型跟着对话走） -->
+      <li class="lane is-producer">
+        <div class="lane-row">
+          <span class="lane-name">
+            <span class="swatch" :style="{ background: colorOfName(PRODUCER) }" />
+            <span class="name-text">{{ t('assistant.teamBoard.producer') }}</span>
+          </span>
+          <span class="lane-status" :title="producerSay">
+            <span v-if="producer.mood === 'work'" class="pulse" aria-hidden="true" />
+            {{ producerSay }}
+          </span>
+          <span class="track lane-model" :title="producer.model">{{ producer.model }}</span>
+          <span class="lane-when" />
+        </div>
+      </li>
+      <li
+        v-for="c in model.crew"
+        :key="c.id"
+        class="lane"
+        :class="{ 'is-open': selected === c.id, 'is-alert': c.mood === 'alert' }"
+        @mouseenter="emit('hover', c.id)"
+        @mouseleave="emit('hover', null)"
+      >
+        <button
+          type="button"
+          class="lane-row"
+          :aria-expanded="selected === c.id"
+          @click="emit('select', selected === c.id ? null : c.id)"
         >
-          <button
-            type="button"
-            class="lane-row"
-            :aria-expanded="selected === c.id"
-            @click="emit('select', selected === c.id ? null : c.id)"
-          >
-            <span class="lane-name">
-              <span class="swatch" :style="{ background: colorOf(c.crew) }" />
-              <span class="name-text">{{ c.name }}</span>
-              <PhLock
-                v-if="c.member.readOnly"
-                class="lock"
-                weight="bold"
-                :aria-label="t('assistant.teamBoard.readOnly')"
-              >
-                <title>{{ t('assistant.teamBoard.readOnlyHint') }}</title>
-              </PhLock>
-            </span>
-            <span class="lane-status" :title="statusText(c.status)">
-              <span v-if="c.mood === 'work'" class="pulse" aria-hidden="true" />
-              {{ statusText(c.status) }}
-            </span>
-            <span class="track" aria-hidden="true">
-              <span class="track-axis" />
+          <span class="lane-name">
+            <span class="swatch" :style="{ background: colorOf(c.crew) }" />
+            <span class="name-text">{{ c.name }}</span>
+            <PhLock
+              v-if="c.member.readOnly"
+              class="lock"
+              weight="bold"
+              :aria-label="t('assistant.teamBoard.readOnly')"
+            >
+              <title>{{ t('assistant.teamBoard.readOnlyHint') }}</title>
+            </PhLock>
+          </span>
+          <span class="lane-status" :title="statusText(c.status)">
+            <span v-if="c.mood === 'work'" class="pulse" aria-hidden="true" />
+            {{ statusText(c.status) }}
+          </span>
+          <span class="track" aria-hidden="true">
+            <span class="track-axis" />
+            <span
+              v-for="crash in crashes"
+              :key="`crash-${crash.at}`"
+              class="track-crash"
+              :style="{ left: pos(crash.at) }"
+              :title="crashTitle(crash.at)"
+            />
+            <template v-for="job in laneJobs(c)" :key="job.id">
               <span
-                v-for="crash in crashes"
-                :key="`crash-${crash.at}`"
-                class="track-crash"
-                :style="{ left: pos(crash.at) }"
-                :title="crashTitle(crash.at)"
+                class="track-bar"
+                :class="`is-${job.state}`"
+                :style="{
+                  left: pos(job.startedAt),
+                  width: span(job.startedAt, job.endedAt ?? range.end),
+                  '--c': colorOf(c.crew)
+                }"
+                :title="barTitle(job)"
               />
-              <template v-for="job in laneJobs(c)" :key="job.id">
-                <span
-                  class="track-bar"
-                  :class="`is-${job.state}`"
-                  :style="{
-                    left: pos(job.startedAt),
-                    width: span(job.startedAt, job.endedAt ?? range.end),
-                    '--c': colorOf(c.crew)
-                  }"
-                  :title="barTitle(job)"
-                />
-                <span
-                  v-if="job.state === 'done'"
-                  class="track-mark"
-                  :style="{ left: pos(job.endedAt ?? job.startedAt), '--c': colorOf(c.crew) }"
-                  :title="barTitle(job)"
-                  @click.stop="openReport(c.id, job.id)"
-                />
-                <span
-                  v-else-if="job.state !== 'writing'"
-                  class="track-stop"
-                  :style="{ left: pos(job.endedAt ?? job.startedAt) }"
-                  :title="barTitle(job)"
-                />
-              </template>
-            </span>
-            <span class="lane-when">
-              <template v-if="'at' in c.status && c.status.at">{{ ago(c.status.at) }}</template>
-            </span>
-          </button>
+              <span
+                v-if="job.state === 'done'"
+                class="track-mark"
+                :style="{ left: pos(job.endedAt ?? job.startedAt), '--c': colorOf(c.crew) }"
+                :title="barTitle(job)"
+                @click.stop="openReport(c.id, job.id)"
+              />
+              <span
+                v-else-if="job.state !== 'writing'"
+                class="track-stop"
+                :style="{ left: pos(job.endedAt ?? job.startedAt) }"
+                :title="barTitle(job)"
+              />
+            </template>
+          </span>
+          <span class="lane-when">
+            <template v-if="'at' in c.status && c.status.at">{{ ago(c.status.at) }}</template>
+          </span>
+        </button>
 
-          <div v-if="selected === c.id" class="lane-body">
-            <div v-if="c.assignment || c.open" class="body-block">
-              <h5 class="body-label">{{ t('assistant.teamBoard.ui.job') }}</h5>
-              <p class="body-text">{{ c.assignment || c.open?.brief }}</p>
-            </div>
+        <div v-if="selected === c.id" class="lane-body">
+          <div v-if="c.assignment || c.open" class="body-block">
+            <h5 class="body-label">{{ t('assistant.teamBoard.ui.job') }}</h5>
+            <p class="body-text">{{ c.assignment || c.open?.brief }}</p>
+          </div>
 
-            <div v-if="reportsOf(c).length" class="body-block">
-              <h5 class="body-label">{{ t('assistant.teamBoard.ui.reports') }}</h5>
-              <article
-                v-for="job in reportsOf(c)"
-                :key="job.id"
-                class="report"
-                :class="{ 'is-open': openReports.has(job.id) }"
-              >
-                <button
-                  type="button"
-                  class="report-head"
-                  :aria-expanded="openReports.has(job.id)"
-                  @click="toggleReport(job.id)"
-                >
-                  <PhCaretRight class="report-caret" />
-                  <span class="report-title">{{ job.title }}</span>
-                  <span class="report-when">{{ ago(job.endedAt ?? job.startedAt) }}</span>
-                </button>
-                <div v-if="openReports.has(job.id)" class="report-body">
-                  <div class="report-md" :class="{ 'is-clamped': !fullReports.has(job.id) }">
-                    <MarkdownRenderer :content="job.body || job.title" />
-                  </div>
-                  <button type="button" class="link" @click="toggleFull(job.id)">
-                    {{
-                      fullReports.has(job.id)
-                        ? t('assistant.teamBoard.ui.collapse')
-                        : t('assistant.teamBoard.ui.expand')
-                    }}
-                    <template v-if="!fullReports.has(job.id) && job.sections > 1">
-                      · {{ t('assistant.teamBoard.sections', { n: job.sections }) }}
-                    </template>
-                  </button>
-                </div>
-              </article>
-            </div>
-
-            <div v-if="stoppedOf(c).length" class="body-block">
-              <p v-for="job in stoppedOf(c)" :key="job.id" class="stopped-line">
-                {{
-                  t('assistant.teamBoard.ui.stoppedJob', {
-                    title: job.title,
-                    reason: job.reason ?? ''
-                  })
-                }}
-                <button
-                  v-if="job.state === 'stopped'"
-                  type="button"
-                  class="stopped-reopen"
-                  :title="t('assistant.teamBoard.reopenJobHint')"
-                  @click="emit('reopen-job', job.id)"
-                >
-                  {{ t('assistant.teamBoard.reopen') }}
-                </button>
-              </p>
-            </div>
-
-            <div class="body-block">
-              <h5 class="body-label">{{ t('assistant.teamBoard.steps') }}</h5>
-              <ol v-if="stepsOf(c).length" class="steps">
-                <li v-for="(step, index) in stepsOf(c)" :key="index" class="step">
-                  <span class="step-when">{{ step.showTime ? ago(step.at) : '' }}</span>
-                  <span
-                    v-if="step.tool"
-                    class="step-text"
-                    :title="[step.tool, ...step.targets].join('\n')"
-                  >
-                    {{ toolVerb(step.tool) }}
-                    <template v-if="step.targets.length">
-                      · {{ shortTarget(step.targets.at(-1)!) }}
-                      <span v-if="step.targets.length > 1" class="step-count">
-                        {{ t('assistant.teamBoard.stepTimes', { n: step.targets.length }) }}
-                      </span>
-                    </template>
-                  </span>
-                  <span v-else class="step-text is-speech" :title="step.text">{{ step.text }}</span>
-                </li>
-              </ol>
-              <p v-else class="muted">{{ t('assistant.teamBoard.noSteps') }}</p>
-            </div>
-
-            <div class="body-block">
+          <div v-if="reportsOf(c).length" class="body-block">
+            <h5 class="body-label">{{ t('assistant.teamBoard.ui.reports') }}</h5>
+            <article
+              v-for="job in reportsOf(c)"
+              :key="job.id"
+              class="report"
+              :class="{ 'is-open': openReports.has(job.id) }"
+            >
               <button
                 type="button"
-                class="fold"
-                :aria-expanded="threadOpen.has(c.id)"
-                @click="toggleThread(c.id)"
+                class="report-head"
+                :aria-expanded="openReports.has(job.id)"
+                @click="toggleReport(job.id)"
               >
-                <PhCaretRight class="report-caret" :class="{ 'is-open': threadOpen.has(c.id) }" />
-                {{ t('assistant.teamBoard.ui.threadCount', { n: threadOf(c).length }) }}
+                <PhCaretRight class="report-caret" />
+                <span class="report-title">{{ job.title }}</span>
+                <span class="report-when">{{ ago(job.endedAt ?? job.startedAt) }}</span>
               </button>
-              <ul v-if="threadOpen.has(c.id)" class="thread">
-                <li
-                  v-for="entry in threadOf(c)"
-                  :key="entry.key"
-                  class="thread-item"
-                  :class="`is-${entry.kind}`"
-                >
-                  <span class="thread-meta">
-                    {{ entryWho(entry) }} ·
-                    <span :title="exact(entry.at)">{{ ago(entry.at) }}</span>
-                  </span>
-                  <span class="thread-text">{{ entryText(entry) }}</span>
-                </li>
-                <li v-if="!threadOf(c).length" class="muted">
-                  {{ t('assistant.teamBoard.ui.noThread') }}
-                </li>
-              </ul>
-            </div>
-
-            <div class="body-meta">
-              <TeamMemberModel
-                :member="c.member"
-                :model-choices="modelChoices"
-                :models-loaded="modelsLoaded"
-                @open-models="emit('open-models')"
-                @set-model="(name, m) => emit('set-model', name, m)"
-              />
-              <span v-if="c.member.persona" class="persona" :title="c.member.persona">
-                {{ c.member.persona }}
-              </span>
-              <!-- 外部团队的名册在 Claude Code 那边管，盒子不替它辞人；混合团队的队员在盒子里，照常辞 -->
-              <TeamMemberDismiss
-                v-if="!team.external || team.hostedMembers"
-                class="dismiss"
-                :member="c.member"
-                :team="team"
-                :busy="!!c.open || !!c.assignment"
-                @dismiss="(name, reason) => emit('dismiss', name, reason)"
-              />
-            </div>
+              <div v-if="openReports.has(job.id)" class="report-body">
+                <div class="report-md" :class="{ 'is-clamped': !fullReports.has(job.id) }">
+                  <MarkdownRenderer :content="job.body || job.title" />
+                </div>
+                <button type="button" class="link" @click="toggleFull(job.id)">
+                  {{
+                    fullReports.has(job.id)
+                      ? t('assistant.teamBoard.ui.collapse')
+                      : t('assistant.teamBoard.ui.expand')
+                  }}
+                  <template v-if="!fullReports.has(job.id) && job.sections > 1">
+                    · {{ t('assistant.teamBoard.sections', { n: job.sections }) }}
+                  </template>
+                </button>
+              </div>
+            </article>
           </div>
-        </li>
-      </ul>
-    </template>
+
+          <div v-if="stoppedOf(c).length" class="body-block">
+            <p v-for="job in stoppedOf(c)" :key="job.id" class="stopped-line">
+              {{
+                t('assistant.teamBoard.ui.stoppedJob', {
+                  title: job.title,
+                  reason: job.reason ?? ''
+                })
+              }}
+              <button
+                v-if="job.state === 'stopped'"
+                type="button"
+                class="stopped-reopen"
+                :title="t('assistant.teamBoard.reopenJobHint')"
+                @click="emit('reopen-job', job.id)"
+              >
+                {{ t('assistant.teamBoard.reopen') }}
+              </button>
+            </p>
+          </div>
+
+          <div class="body-block">
+            <h5 class="body-label">{{ t('assistant.teamBoard.steps') }}</h5>
+            <ol v-if="stepsOf(c).length" class="steps">
+              <li v-for="(step, index) in stepsOf(c)" :key="index" class="step">
+                <span class="step-when">{{ step.showTime ? ago(step.at) : '' }}</span>
+                <span
+                  v-if="step.tool"
+                  class="step-text"
+                  :title="[step.tool, ...step.targets].join('\n')"
+                >
+                  {{ toolVerb(step.tool) }}
+                  <template v-if="step.targets.length">
+                    · {{ shortTarget(step.targets.at(-1)!) }}
+                    <span v-if="step.targets.length > 1" class="step-count">
+                      {{ t('assistant.teamBoard.stepTimes', { n: step.targets.length }) }}
+                    </span>
+                  </template>
+                </span>
+                <span v-else class="step-text is-speech" :title="step.text">{{ step.text }}</span>
+              </li>
+            </ol>
+            <p v-else class="muted">{{ t('assistant.teamBoard.noSteps') }}</p>
+          </div>
+
+          <div class="body-block">
+            <button
+              type="button"
+              class="fold"
+              :aria-expanded="threadOpen.has(c.id)"
+              @click="toggleThread(c.id)"
+            >
+              <PhCaretRight class="report-caret" :class="{ 'is-open': threadOpen.has(c.id) }" />
+              {{ t('assistant.teamBoard.ui.threadCount', { n: threadOf(c).length }) }}
+            </button>
+            <ul v-if="threadOpen.has(c.id)" class="thread">
+              <li
+                v-for="entry in threadOf(c)"
+                :key="entry.key"
+                class="thread-item"
+                :class="`is-${entry.kind}`"
+              >
+                <span class="thread-meta">
+                  {{ entryWho(entry) }} ·
+                  <span :title="exact(entry.at)">{{ ago(entry.at) }}</span>
+                </span>
+                <span class="thread-text">{{ entryText(entry) }}</span>
+              </li>
+              <li v-if="!threadOf(c).length" class="muted">
+                {{ t('assistant.teamBoard.ui.noThread') }}
+              </li>
+            </ul>
+          </div>
+
+          <div class="body-meta">
+            <TeamMemberModel
+              :member="c.member"
+              :model-choices="modelChoices"
+              :models-loaded="modelsLoaded"
+              @open-models="emit('open-models')"
+              @set-model="(name, m) => emit('set-model', name, m)"
+            />
+            <span v-if="c.member.persona" class="persona" :title="c.member.persona">
+              {{ c.member.persona }}
+            </span>
+            <!-- 外部团队的名册在 Claude Code 那边管，盒子不替它辞人；混合团队的队员在盒子里，照常辞 -->
+            <TeamMemberDismiss
+              v-if="!team.external || team.hostedMembers"
+              class="dismiss"
+              :member="c.member"
+              :team="team"
+              :busy="!!c.open || !!c.assignment"
+              @dismiss="(name, reason) => emit('dismiss', name, reason)"
+            />
+          </div>
+        </div>
+      </li>
+    </ul>
 
     <section v-if="model.earlier.length" class="tail">
       <button
@@ -343,7 +355,8 @@ import {
   type BoardModel,
   type CrewView,
   type JobView,
-  type LogEntry
+  type LogEntry,
+  type ProducerView
 } from '../teamBoardModel'
 import { useTeamLabels } from '../teamBoardLabels'
 import { recentSteps, shortTarget, type StepGroup } from '../teamBoardView'
@@ -356,6 +369,7 @@ const props = defineProps<{
   selected: string | null
   modelChoices?: TeamModelCandidate[]
   modelsLoaded?: boolean
+  producer: ProducerView
 }>()
 const emit = defineEmits<{
   select: [id: string | null]
@@ -375,6 +389,14 @@ const colorOfName = (name: string): string => {
   if (id === PRODUCER) return crewColor(-1, officeStyle.value)
   return colorOf(props.model.crew.find((c) => c.id === id)?.crew ?? 0)
 }
+
+const producerSay = computed(() => {
+  const p = props.producer
+  if (p.awaiting) return t('assistant.teamBoard.ui.producerAwaiting', { name: p.awaiting })
+  return p.mood === 'work'
+    ? t('assistant.teamBoard.ui.producerWorking')
+    : t('assistant.teamBoard.statusLine.idle')
+})
 
 // ── 一句话 ──────────────────────────────────────────────────────────────
 
@@ -769,6 +791,15 @@ function entryText(entry: LogEntry): string {
 .track {
   position: relative;
   height: 18px;
+}
+
+.lane-model {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .track-axis {

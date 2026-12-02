@@ -16,6 +16,7 @@ import type {
 } from '@core/shared/agentTeam'
 import type { AgentQuestion, AgentQuestionAction } from '@core/shared/agentQuestion'
 import type { EditorSnapshotCaptureResult } from '@core/shared/editorSnapshot'
+import type { PmResponse } from '@core/shared/pmContract'
 import { unwrapResult } from '@renderer/common/utils'
 import { toSessionProjectPayload } from '@renderer/views/Assistant/composables/sessionProjectBinding'
 
@@ -502,6 +503,14 @@ export const agentV3API = {
    */
   teamTaskReopen(sessionId: string, taskId: string): Promise<{ success: boolean; error?: string }> {
     return window.api.agentV3.teamTaskReopen({ sessionId, taskId })
+  },
+
+  /** 项目经理模式的卡片按钮。同上，失败就地说，不抛 */
+  pmRespond(
+    sessionId: string,
+    response: PmResponse
+  ): Promise<{ success: boolean; error?: string }> {
+    return window.api.agentV3.pmRespond({ sessionId, response })
   },
 
   teamJobReopen(sessionId: string, jobId: string): Promise<{ success: boolean; error?: string }> {

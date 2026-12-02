@@ -25,6 +25,11 @@ import type { TeamDirs } from './teamStore'
 export interface TeamState {
   objective: string
   /**
+   * `pm` = 项目经理模式（`/pm`）：用户当甲方，确认单、阶段成果、签收见 `pmContract.ts`。
+   * 不写 = 制作人模式（`/team`），老数据都是这一种
+   */
+  mode?: 'pm'
+  /**
    * 开团之后用户最近说的那句话（`/team` 那一轮没有）。验收员看不到对话，
    * 要靠它知道用户中途改了什么；任务板也把它显示在委托下面。同 `/goal` 的 `latestRequest`
    */
@@ -49,8 +54,8 @@ export interface TeamState {
 
 export const MAX_TEAM_NUDGES = 2
 
-export function newTeamState(objective: string): TeamState {
-  return { objective, verdict: null, deliveries: 0, nudges: 0 }
+export function newTeamState(objective: string, mode?: 'pm'): TeamState {
+  return { objective, ...(mode ? { mode } : {}), verdict: null, deliveries: 0, nudges: 0 }
 }
 
 /**
@@ -117,7 +122,10 @@ export function buildTeamNudge(state: TeamState): string {
   return [
     '[team mode · automatic check] This is not the user speaking.',
     `${why} Delivery only counts once \`team_deliver\` returns PASS.`,
-    'Keep working toward it. If you genuinely cannot go on without the user, say exactly what you need from them and stop.'
+    // 项目经理模式：甲方只认 `pm_ask` 发出去的事；用一段话问，交付闸下一次还会推它（2026-11-22 真机）
+    state.mode === 'pm'
+      ? 'Keep working toward it. If you genuinely cannot go on without the client, put it to them with `pm_ask` and end your turn — that stops these checks until they answer.'
+      : 'Keep working toward it. If you genuinely cannot go on without the user, say exactly what you need from them and stop.'
   ].join('\n')
 }
 
@@ -137,6 +145,11 @@ export interface TeamGateDeps {
    * 见 `boardRecap.ts` 的 `buildBoardNudge`
    */
   checkBoard?: (state: TeamState) => Promise<string | null>
+  /**
+   * 项目经理模式：此刻在等甲方（确认单、签字点、签收）。等甲方时停下来是对的，
+   * 交付闸不再推它「还没过验收」。见 `pmContract.ts` 的 `pmWaitingOnClient`
+   */
+  waitingOnClient?: () => Promise<boolean>
 }
 
 export function createTeamGate(
@@ -170,6 +183,7 @@ export function createTeamGate(
 
     // 过了就放行；BLOCKED 是验收员说「这得用户来」，也放行让制作人把话说完
     if (state.verdict === 'pass' || state.verdict === 'blocked') return
+    if (await deps.waitingOnClient?.()) return
     if (state.nudges >= MAX_TEAM_NUDGES) return
 
     await deps.setState({ ...state, nudges: state.nudges + 1 })

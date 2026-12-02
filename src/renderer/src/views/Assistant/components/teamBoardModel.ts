@@ -206,6 +206,29 @@ function eventEntry(event: TeamEvent, index: number): LogEntry {
 /** 干活中 / 等回复 / 闲着 / 要人看一眼 */
 export type CrewMood = 'work' | 'wait' | 'idle' | 'alert'
 
+/**
+ * 制作人那张卡。制作人不在名册里（名册只记招来的人），但盒子里的制作人自己也干活，
+ * 用量常常最大，不放进「队员」就看不出活是谁干的
+ */
+export interface ProducerView {
+  /** 模型名；外部团队的制作人在 Claude Code 那边，不知道就空着 */
+  model: string
+  mood: Exclude<CrewMood, 'alert'>
+  /** 卡在等哪个队员交活 */
+  awaiting?: string
+}
+
+/** 制作人此刻在干嘛：同办公室里那个小人（`producerMode`） */
+export function producerMood(
+  team: TeamStateView,
+  running: boolean
+): Pick<ProducerView, 'mood' | 'awaiting'> {
+  const awaiting = team.live?.awaited[0]
+  if (awaiting) return { mood: 'wait', awaiting }
+  if (running || team.live?.running.some((who) => key(who) === PRODUCER)) return { mood: 'work' }
+  return { mood: 'idle' }
+}
+
 export interface CrewView {
   id: string
   name: string

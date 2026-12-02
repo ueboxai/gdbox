@@ -133,6 +133,15 @@ export class ChatSessionFiles {
     return out
   }
 
+  /** 每个对话的正文文件路径，给全局搜索逐个打开 */
+  files(): Array<{ sid: string; path: string }> {
+    this.loadIndexSync()
+    return Object.entries(this.index!).map(([sid, entry]) => ({
+      sid,
+      path: join(this.dir, entry.file)
+    }))
+  }
+
   async write(writes: readonly SessionWrite[]): Promise<void> {
     if (writes.length === 0) return
     await this.enqueue(async () => {

@@ -26,6 +26,8 @@ import type { AgentTurnUsage } from '../shared/agentUsage'
 import type { AgentReviewTarget } from '../shared/agentReview'
 import type { SideQuestionContext } from '../shared/sideQuestion'
 import type { ChatSyncPatch } from '../shared/chatWindowSync'
+import type { PmResponse } from '../shared/pmContract'
+import type { ChatSearchSessionResult } from '../shared/chatSearch'
 import type { EditorSnapshot, MiniChatInitialMessage } from '../shared/editorSnapshot'
 import type { SpotlightAction, SpotlightSearchResponse } from '../shared/spotlight'
 import type { NotebookContextLevel } from '../shared/notebookContext'
@@ -1370,6 +1372,9 @@ const api = {
     externalTeams: () => ipcRenderer.invoke('agent-v3:external-teams'),
     teamTaskReopen: (args: { sessionId: string; taskId: string }) =>
       ipcRenderer.invoke('agent-v3:team-task-reopen', args),
+    /** 项目经理模式：甲方在确认单、阶段成果卡片上点的按钮 */
+    pmRespond: (args: { sessionId: string; response: PmResponse }) =>
+      ipcRenderer.invoke('agent-v3:pm-respond', args),
     teamJobReopen: (args: { sessionId: string; jobId: string }) =>
       ipcRenderer.invoke('agent-v3:team-job-reopen', args),
     teamMemberModel: (args: {
@@ -2604,7 +2609,12 @@ const api = {
       ipcRenderer.invoke('chat-history:sessions-read', sids),
     writeSessions: (
       writes: Array<{ sid: string; json: string | null; typing?: string[] }>
-    ): Promise<void> => ipcRenderer.invoke('chat-history:sessions-write', writes)
+    ): Promise<void> => ipcRenderer.invoke('chat-history:sessions-write', writes),
+    /** 在所有对话正文里找关键词；见 main/ipc/chatSearch.ts */
+    search: (
+      query: string
+    ): Promise<{ success: boolean; data: ChatSearchSessionResult[]; error?: string }> =>
+      ipcRenderer.invoke('chat-history:search', query)
   },
 
   /**

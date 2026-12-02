@@ -5,7 +5,7 @@
 <h1 align="center">GODOT BOX</h1>
 
 <p align="center">
-  <b>给 Godot 开发者的开源 AI 工作台：写代码之外的那些活</b>
+  <b>做 Godot 游戏，从代码、美术、音频到测试，都在 GDBox </b>
 </p>
 
 <p align="center">
@@ -23,19 +23,17 @@
 
 ---
 
-GDBox 和[虚幻盒子](https://github.com/ueboxai/uebox)出自同一家公司，界面和交互一致，面向 Godot 4。
-
 ## 功能
 
-- **生成即资产**：精灵帧动画、瓦片集、音效、可循环的背景音乐、配音、图片、3D 模型，直接写成工程里能用的 Godot 资源（SpriteFrames、TileSet、带循环点的 WAV、glb）
-- **改完就验**：`godot_check` 无头导入并运行、报出脚本和引擎错误；`godot_run` 按时间表按键、盯数值变化；`godot_screenshot` 截一帧给 AI 看
-- **编辑器联动**：装上 GDBox Link 插件后，AI 看得到你选中的节点和打开的场景，能在编辑器里运行游戏、打开场景；改了你开着的场景会自动重新加载
-- **美术风格统一**：工程级风格包（画风、像素尺寸、调色板、参考图），所有生成自动套用
-- **经验与技能**：按工程积累报错经验；内置 Godot 技能，也可以自己写
-- **目标模式** `/goal` 与 **团队模式** `/team`
-- **80+ 模型服务商**：Claude、GPT、DeepSeek、Ollama、LM Studio 等，自带密钥
-- **素材管理**：项目库、资产库、3D 查看器、知识库，不开 Godot 也能用
-- **MCP / CLI**：给 Codex、Claude Code、Cursor 和脚本用
+- 生成精灵动画、瓦片集（带碰撞）、音效、循环背景音乐、配音、图片和 3D 模型，直接写进工程的 `res://assets/gen/`
+- 每个工程一套风格包（画风、像素尺寸、调色板、参考图），生成精灵和瓦片时自动套用，角色和场景不会一张一个画风
+- `godot_check` 无头导入并运行工程，报脚本和引擎错误；`godot_run` 模拟输入并记录数值；`godot_screenshot` 截一帧给 AI 看。不开编辑器也能用
+- 装上 GDBox Link 编辑器插件后，AI 能读到你选中的节点和打开的场景，能在编辑器里运行游戏；AI 改了你开着的场景，编辑器会重新加载
+- `/goal <目标>`：做完后另一个模型复核，没达成就接着改
+- 工具报错后 AI 又改对了，这个做法会记成本工程的经验，再出现相似报错时提示给 AI
+- 支持 80 多家模型服务商，包括 Claude、GPT、DeepSeek，对话也可以用 Ollama、LM Studio 本地模型
+- 提供 MCP 服务和命令行，Codex、Claude Code、Cursor 和脚本也能调用 GDBox 的工具
+- 项目库、资产库、3D 查看器、知识库
 
 ## 快速开始
 

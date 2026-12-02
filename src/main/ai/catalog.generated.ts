@@ -59,8 +59,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "supportsOAuth": true,
     "models": [
       {
-        "id": "gpt-6.1-sol",
-        "displayName": "GPT-6.1 Sol",
+        "id": "gpt-6.2-sol",
+        "displayName": "GPT-6.2 Sol",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
@@ -74,12 +74,42 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "maxOutputTokens": 128000
       },
       {
-        "id": "gpt-6-sol",
-        "displayName": "GPT-6 Sol",
+        "id": "gpt-6.2-astra",
+        "displayName": "GPT-6.2 Astra",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "thinkingLevelMap": {
+          "off": null,
+          "minimal": null,
+          "xhigh": "xhigh",
+          "max": "max"
+        },
+        "contextWindow": 272000,
+        "maxOutputTokens": 128000
+      },
+      {
+        "id": "gpt-6.1-terra",
+        "displayName": "GPT-6.1 Terra",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "thinkingLevelMap": {
+          "minimal": null,
+          "xhigh": "xhigh",
+          "max": "max"
+        },
+        "contextWindow": 272000,
+        "maxOutputTokens": 128000
+      },
+      {
+        "id": "gpt-6.1-sol",
+        "displayName": "GPT-6.1 Sol",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "thinkingLevelMap": {
+          "off": null,
           "minimal": null,
           "xhigh": "xhigh",
           "max": "max"
@@ -114,48 +144,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         },
         "contextWindow": 272000,
         "maxOutputTokens": 128000
-      },
-      {
-        "id": "gpt-5.6-sol",
-        "displayName": "GPT-5.6 Sol",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "thinkingLevelMap": {
-          "minimal": null,
-          "xhigh": "xhigh",
-          "max": "max"
-        },
-        "contextWindow": 272000,
-        "maxOutputTokens": 128000
-      },
-      {
-        "id": "gpt-5.6-terra",
-        "displayName": "GPT-5.6 Terra",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "thinkingLevelMap": {
-          "minimal": null,
-          "xhigh": "xhigh",
-          "max": "max"
-        },
-        "contextWindow": 272000,
-        "maxOutputTokens": 128000
-      },
-      {
-        "id": "gpt-5.6-luna",
-        "displayName": "GPT-5.6 Luna",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "thinkingLevelMap": {
-          "minimal": null,
-          "xhigh": "xhigh",
-          "max": "max"
-        },
-        "contextWindow": 272000,
-        "maxOutputTokens": 128000
       }
     ]
   },
@@ -173,8 +161,28 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "supportsOAuth": true,
     "models": [
       {
+        "id": "k3.1-pro-highspeed",
+        "displayName": "Kimi K3.1 Pro Highspeed",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 1048576
+      },
+      {
+        "id": "k3.1-pro",
+        "displayName": "Kimi K3.1 Pro",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 1048576
+      },
+      {
         "id": "kimi-for-coding",
-        "displayName": "kimi-for-coding",
+        "displayName": "Kimi K2.8 Preview",
         "supportsVision": true,
         "supportsVideo": true,
         "supportsTools": true,
@@ -189,7 +197,7 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 262144,
-        "maxOutputTokens": 131072
+        "maxOutputTokens": 262144
       },
       {
         "id": "k3",
@@ -199,7 +207,7 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1048576,
-        "maxOutputTokens": 131072
+        "maxOutputTokens": 1048576
       },
       {
         "id": "kimi-for-coding-highspeed",
@@ -244,25 +252,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "supportsReasoning": true,
         "contextWindow": 1048576,
         "maxOutputTokens": 131072
-      },
-      {
-        "id": "mimo-v2.5",
-        "displayName": "MiMo-V2.5",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 131072
-      },
-      {
-        "id": "mimo-v2.5-pro",
-        "displayName": "MiMo-V2.5-Pro",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 131072
       }
     ]
   },
@@ -278,6 +267,15 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "defaultEnvVar": "ALIBABA_TOKEN_PLAN_API_KEY",
     "hasLogo": true,
     "models": [
+      {
+        "id": "deepseek-v4.1-flash-1017",
+        "displayName": "DeepSeek V4.1 Flash 1017",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 384000
+      },
       {
         "id": "deepseek-v4.1-flash",
         "displayName": "DeepSeek V4.1 Flash",
@@ -381,15 +379,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "supportsReasoning": true,
         "contextWindow": 1000000,
         "maxOutputTokens": 65536
-      },
-      {
-        "id": "deepseek-v4-pro",
-        "displayName": "DeepSeek V4 Pro",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 384000
       }
     ]
   },
@@ -453,29 +442,11 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "maxOutputTokens": 16384
       },
       {
-        "id": "qwen3-coder-next",
-        "displayName": "Qwen3 Coder Next",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": false,
-        "contextWindow": 262144,
-        "maxOutputTokens": 65536
-      },
-      {
         "id": "kimi-k2.5",
         "displayName": "Kimi K2.5",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 32768
-      },
-      {
-        "id": "qwen3-max-2026-01-23",
-        "displayName": "Qwen3 Max",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": false,
         "contextWindow": 262144,
         "maxOutputTokens": 32768
       }
@@ -494,6 +465,16 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
+        "id": "glm-5.4",
+        "displayName": "GLM-5.4",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 131072
+      },
+      {
         "id": "glm-5.3-flash",
         "displayName": "GLM-5.3-Flash",
         "supportsVision": true,
@@ -504,8 +485,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "maxOutputTokens": 131072
       },
       {
-        "id": "glm-5.3-highspeed",
-        "displayName": "GLM-5.3 Highspeed",
+        "id": "glm-5.3",
+        "displayName": "GLM-5.3",
         "supportsVision": false,
         "supportsTools": true,
         "supportsReasoning": true,
@@ -513,8 +494,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "maxOutputTokens": 131072
       },
       {
-        "id": "glm-5.3",
-        "displayName": "GLM-5.3",
+        "id": "glm-5.3-highspeed",
+        "displayName": "GLM-5.3 Highspeed",
         "supportsVision": false,
         "supportsTools": true,
         "supportsReasoning": true,
@@ -535,6 +516,54 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "defaultEnvVar": "ARK_CODING_PLAN_API_KEY",
     "hasLogo": true,
     "models": [
+      {
+        "id": "kimi-k3.1-pro",
+        "displayName": "Kimi K3.1 Pro",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 1048576
+      },
+      {
+        "id": "doubao-seed-2.1-lite",
+        "displayName": "Seed 2.1 Lite",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1024000,
+        "maxOutputTokens": 256000
+      },
+      {
+        "id": "kimi-k2.8-preview",
+        "displayName": "Kimi K2.8 Preview",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 32768
+      },
+      {
+        "id": "deepseek-v4.1-flash",
+        "displayName": "DeepSeek V4.1 Flash",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 384000
+      },
+      {
+        "id": "deepseek-v4.1-flash-economy",
+        "displayName": "DeepSeek V4.1 Flash",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 384000
+      },
       {
         "id": "glm-5.3-flash",
         "displayName": "GLM-5.3-Flash",
@@ -562,16 +591,16 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1048576,
-        "maxOutputTokens": 131072
+        "maxOutputTokens": 1048576
       },
       {
-        "id": "doubao-seed-2.1-turbo",
-        "displayName": "Seed 2.1 Turbo",
+        "id": "doubao-seed-2.1-pro",
+        "displayName": "Seed 2.1 Pro",
         "supportsVision": true,
         "supportsVideo": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 256000,
+        "contextWindow": 1024000,
         "maxOutputTokens": 256000
       },
       {
@@ -581,37 +610,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "supportsVideo": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 256000,
+        "contextWindow": 1024000,
         "maxOutputTokens": 256000
-      },
-      {
-        "id": "kimi-k2.7-code",
-        "displayName": "Kimi K2.7 Code",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 262144
-      },
-      {
-        "id": "minimax-m3",
-        "displayName": "MiniMax-M3",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 512000
-      },
-      {
-        "id": "deepseek-v4-pro",
-        "displayName": "DeepSeek V4 Pro",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 384000
       },
       {
         "id": "deepseek-v4-flash",
@@ -623,14 +623,13 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "maxOutputTokens": 384000
       },
       {
-        "id": "doubao-seed-2.0-lite",
-        "displayName": "Seed 2.0 Lite",
-        "supportsVision": true,
-        "supportsVideo": true,
+        "id": "deepseek-v4-pro",
+        "displayName": "DeepSeek V4 Pro",
+        "supportsVision": false,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 256000,
-        "maxOutputTokens": 32000
+        "contextWindow": 1000000,
+        "maxOutputTokens": 384000
       }
     ]
   },
@@ -647,24 +646,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
-        "id": "hunyuan-2.0-thinking",
-        "displayName": "Tencent HY 2.0 Think",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 131072,
-        "maxOutputTokens": 16384
-      },
-      {
-        "id": "hunyuan-2.0-instruct",
-        "displayName": "Tencent HY 2.0 Instruct",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": false,
-        "contextWindow": 131072,
-        "maxOutputTokens": 16384
-      },
-      {
         "id": "tc-code-latest",
         "displayName": "Auto",
         "supportsVision": false,
@@ -672,52 +653,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "supportsReasoning": false,
         "contextWindow": 131072,
         "maxOutputTokens": 16384
-      },
-      {
-        "id": "hunyuan-turbos",
-        "displayName": "Hunyuan-TurboS",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": false,
-        "contextWindow": 131072,
-        "maxOutputTokens": 16384
-      },
-      {
-        "id": "hunyuan-t1",
-        "displayName": "Hunyuan-T1",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 131072,
-        "maxOutputTokens": 16384
-      },
-      {
-        "id": "minimax-m2.5",
-        "displayName": "MiniMax-M2.5",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 204800,
-        "maxOutputTokens": 32768
-      },
-      {
-        "id": "glm-5",
-        "displayName": "GLM-5",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 202752,
-        "maxOutputTokens": 16384
-      },
-      {
-        "id": "kimi-k2.5",
-        "displayName": "Kimi-K2.5",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 32768
       }
     ]
   },
@@ -734,6 +669,46 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
+        "id": "hy4",
+        "displayName": "Hy4",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536,
+        "cost": {
+          "input": 0.834,
+          "output": 2.501
+        }
+      },
+      {
+        "id": "deepseek/deepseek-flash",
+        "displayName": "DeepSeek V4.1 Flash 1017",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 384000,
+        "cost": {
+          "input": 0.15013085,
+          "output": 0.60052342
+        }
+      },
+      {
+        "id": "mimo-v2.6-flash",
+        "displayName": "MiMo-V2.6-Flash",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 131072,
+        "cost": {
+          "input": 0.15013085,
+          "output": 0.30026171
+        }
+      },
+      {
         "id": "hy4-preview",
         "displayName": "Hy4 preview",
         "supportsVision": false,
@@ -742,8 +717,71 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 1024000,
         "maxOutputTokens": 64000,
         "cost": {
-          "input": 0.834,
-          "output": 2.501
+          "input": 0.90078512,
+          "output": 2.70235537
+        }
+      },
+      {
+        "id": "glm-5.3-flash",
+        "displayName": "GLM-5.3-Flash",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 131072,
+        "cost": {
+          "input": 0.12010468,
+          "output": 0.42036639
+        }
+      },
+      {
+        "id": "glm-5-3",
+        "displayName": "GLM-5.3",
+        "supportsVision": false,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 131072,
+        "cost": {
+          "input": 1.20104683,
+          "output": 4.20366391
+        }
+      },
+      {
+        "id": "glm-5.3",
+        "displayName": "GLM-5.3",
+        "supportsVision": false,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 131072,
+        "cost": {
+          "input": 1.20104683,
+          "output": 4.20366391
+        }
+      },
+      {
+        "id": "deepseek/deepseek-v4-pro",
+        "displayName": "DeepSeek V4 Pro 0813",
+        "supportsVision": false,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 384000
+      },
+      {
+        "id": "kimi-k3",
+        "displayName": "Kimi K3",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 1048576,
+        "cost": {
+          "input": 3.00261708,
+          "output": 15.01308541
         }
       },
       {
@@ -754,6 +792,24 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "supportsReasoning": true,
         "contextWindow": 256000,
         "maxOutputTokens": 128000
+      },
+      {
+        "id": "glm-5.2",
+        "displayName": "GLM-5.2",
+        "supportsVision": false,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 131072
+      },
+      {
+        "id": "glm-5-2",
+        "displayName": "GLM-5.2",
+        "supportsVision": false,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 131072
       }
     ]
   },
@@ -770,14 +826,14 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
-        "id": "MiniMax-M3.1-Flash-Preview",
-        "displayName": "MiniMax-M3.1-Flash-Preview",
+        "id": "MiniMax-M3.1-Flash",
+        "displayName": "MiniMax-M3.1-Flash",
         "supportsVision": true,
         "supportsVideo": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1000000,
-        "maxOutputTokens": 512000
+        "maxOutputTokens": 524288
       },
       {
         "id": "MiniMax-M3",
@@ -786,44 +842,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "supportsVideo": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 512000
-      },
-      {
-        "id": "MiniMax-M2.7",
-        "displayName": "MiniMax-M2.7",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 204800,
-        "maxOutputTokens": 131072
-      },
-      {
-        "id": "MiniMax-M2.7-highspeed",
-        "displayName": "MiniMax-M2.7-highspeed",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 204800,
-        "maxOutputTokens": 131072
-      },
-      {
-        "id": "MiniMax-M2.5-highspeed",
-        "displayName": "MiniMax-M2.5-highspeed",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 204800,
-        "maxOutputTokens": 131072
-      },
-      {
-        "id": "MiniMax-M2.5",
-        "displayName": "MiniMax-M2.5",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 204800,
-        "maxOutputTokens": 131072
+        "contextWindow": 1000000,
+        "maxOutputTokens": 524288
       }
     ]
   },
@@ -901,27 +921,108 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
-        "id": "longcat-2.5-preview-free",
-        "displayName": "LongCat 2.5 Preview Free",
+        "id": "hungerg-free",
+        "displayName": "HungerG Free",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 65536
+      },
+      {
+        "id": "hy4-flash-free",
+        "displayName": "Hy4 flash Free",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536
+      },
+      {
+        "id": "hy4",
+        "displayName": "Hy4",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536,
+        "cost": {
+          "input": 0.834,
+          "output": 2.501
+        }
+      },
+      {
+        "id": "longcat-2.5",
+        "displayName": "LongCat-2.5",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1000000,
+        "maxOutputTokens": 262144,
+        "cost": {
+          "input": 0.3,
+          "output": 1.2
+        }
+      },
+      {
+        "id": "iceman-contributor-free",
+        "displayName": "Iceman Contributor Free",
+        "supportsVision": false,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 262144,
         "maxOutputTokens": 131072
       },
       {
-        "id": "space-bunny",
-        "displayName": "Space Bunny",
+        "id": "kimi-k3.1-pro",
+        "displayName": "Kimi K3.1 Pro",
         "supportsVision": true,
         "supportsVideo": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1048576,
-        "maxOutputTokens": 524288,
+        "maxOutputTokens": 1048576,
+        "cost": {
+          "input": 2,
+          "output": 10
+        }
+      },
+      {
+        "id": "minimax-m3.1-flash",
+        "displayName": "MiniMax M3.1 Flash",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 512000,
         "cost": {
           "input": 0.15,
           "output": 0.6
         }
+      },
+      {
+        "id": "deepseek-v4.1-flash",
+        "displayName": "DeepSeek V4.1 Flash 1017",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 384000,
+        "cost": {
+          "input": 0.15,
+          "output": 0.6
+        }
+      },
+      {
+        "id": "beam-free",
+        "displayName": "Beam Free",
+        "supportsVision": false,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 131072
       },
       {
         "id": "mimo-v2.6-pro",
@@ -952,106 +1053,17 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "step-5-preview-free",
-        "displayName": "Step 5 Preview Free",
+        "id": "step-5-preview",
+        "displayName": "Step 5 Preview",
         "supportsVision": true,
         "supportsVideo": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1000000,
-        "maxOutputTokens": 65536
-      },
-      {
-        "id": "deepseek-v4.1-flash",
-        "displayName": "DeepSeek V4.1 Flash",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 384000,
+        "maxOutputTokens": 65536,
         "cost": {
-          "input": 0.15,
-          "output": 0.6
-        }
-      },
-      {
-        "id": "hy4-preview",
-        "displayName": "Hy4 preview",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1024000,
-        "maxOutputTokens": 64000,
-        "cost": {
-          "input": 0.834,
-          "output": 2.501
-        }
-      },
-      {
-        "id": "glm-5.3-flash",
-        "displayName": "GLM-5.3-Flash",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 0.15,
-          "output": 0.5
-        }
-      },
-      {
-        "id": "deepseek-v4-flash-vision-exp",
-        "displayName": "DeepSeek V4 Flash Vision Exp",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 384000,
-        "cost": {
-          "input": 0.15,
-          "output": 0.6
-        }
-      },
-      {
-        "id": "glm-5.3",
-        "displayName": "GLM-5.3",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 1.4,
-          "output": 4.4
-        }
-      },
-      {
-        "id": "deepseek-v4-flash",
-        "displayName": "DeepSeek V4 Flash",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 384000,
-        "cost": {
-          "input": 0.15,
-          "output": 0.6
-        }
-      },
-      {
-        "id": "kimi-k3",
-        "displayName": "Kimi K3",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 3,
-          "output": 15
+          "input": 1,
+          "output": 2.7
         }
       }
     ]
@@ -1179,6 +1191,29 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     ]
   },
   {
+    "id": "zcode",
+    "displayName": "ZCode Coding Plan",
+    "group": "subscription",
+    "kind": "chat",
+    "protocol": "anthropic-messages",
+    "baseUrl": "https://zcode.z.ai/api/v1/zcode-plan/anthropic",
+    "apiKeyUrl": "https://zcode.z.ai",
+    "requiresApiKey": true,
+    "hasLogo": true,
+    "supportsOAuth": true,
+    "models": [
+      {
+        "id": "GLM-5.2",
+        "displayName": "GLM-5.2",
+        "supportsVision": false,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 131072
+      }
+    ]
+  },
+  {
     "id": "openai-image",
     "displayName": "OpenAI GPT Image",
     "group": "image",
@@ -1211,8 +1246,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "oauthProvider": "chatgpt",
     "models": [
       {
-        "id": "gpt-5.6-luna",
-        "displayName": "GPT Image（经 GPT-5.6 Luna 调用）",
+        "id": "gpt-6-luna",
+        "displayName": "GPT Image（经 GPT-6 Luna 调用）",
         "imageApi": "codex-images"
       }
     ]
@@ -1532,6 +1567,24 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
       {
         "id": "s.jina.ai",
         "displayName": "网页搜索（s.jina.ai）"
+      }
+    ]
+  },
+  {
+    "id": "deepseek-search",
+    "displayName": "DeepSeek（网页检索）",
+    "group": "search",
+    "kind": "search",
+    "protocol": "openai-completions",
+    "baseUrl": "https://api.deepseek.com",
+    "apiKeyUrl": "https://platform.deepseek.com/api_keys",
+    "requiresApiKey": true,
+    "defaultEnvVar": "DEEPSEEK_API_KEY",
+    "hasLogo": true,
+    "models": [
+      {
+        "id": "search",
+        "displayName": "网页搜索（/v1/tools/search）"
       }
     ]
   },
@@ -1891,7 +1944,7 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "apiKeyUrl": "https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert",
     "requiresApiKey": true,
     "defaultEnvVar": "ELEVENLABS_API_KEY",
-    "hasLogo": false,
+    "hasLogo": true,
     "models": [
       {
         "id": "eleven_text_to_sound_v2",
@@ -2002,7 +2055,7 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "apiKeyUrl": "https://fish.audio/app/api-keys",
     "requiresApiKey": true,
     "defaultEnvVar": "FISH_API_KEY",
-    "hasLogo": false,
+    "hasLogo": true,
     "models": [
       {
         "id": "s2.1-pro",
@@ -2019,6 +2072,24 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
       {
         "id": "s1",
         "displayName": "Fish Audio S1"
+      }
+    ]
+  },
+  {
+    "id": "local-tts",
+    "displayName": "本机语音合成",
+    "group": "tts",
+    "kind": "tts",
+    "protocol": "openai-completions",
+    "baseUrl": "http://127.0.0.1:8880/v1",
+    "apiKeyUrl": "https://github.com/remsky/Kokoro-FastAPI",
+    "requiresApiKey": false,
+    "hasLogo": false,
+    "models": [
+      {
+        "id": "kokoro",
+        "displayName": "Kokoro",
+        "ttsVoice": "zf_xiaobei"
       }
     ]
   },
@@ -2067,6 +2138,41 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
       {
         "id": "fun-asr-realtime",
         "displayName": "Fun-ASR Realtime"
+      }
+    ]
+  },
+  {
+    "id": "siliconflow-stt",
+    "displayName": "硅基流动 SenseVoice",
+    "group": "stt",
+    "kind": "stt",
+    "protocol": "openai-completions",
+    "baseUrl": "https://api.siliconflow.cn/v1",
+    "apiKeyUrl": "https://cloud.siliconflow.cn/account/ak",
+    "requiresApiKey": true,
+    "defaultEnvVar": "SILICONFLOW_API_KEY",
+    "hasLogo": true,
+    "models": [
+      {
+        "id": "FunAudioLLM/SenseVoiceSmall",
+        "displayName": "SenseVoice Small"
+      }
+    ]
+  },
+  {
+    "id": "local-stt",
+    "displayName": "本机语音识别",
+    "group": "stt",
+    "kind": "stt",
+    "protocol": "openai-completions",
+    "baseUrl": "http://127.0.0.1:7860",
+    "apiKeyUrl": "https://github.com/FunAudioLLM/SenseVoice",
+    "requiresApiKey": false,
+    "hasLogo": false,
+    "models": [
+      {
+        "id": "SenseVoiceSmall",
+        "displayName": "SenseVoice Small"
       }
     ]
   },
@@ -2129,119 +2235,36 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "supportsOAuth": true,
     "models": [
       {
-        "id": "anthropic/claude-haiku-5.5",
-        "displayName": "Claude Haiku 5.5",
+        "id": "radixark/daisyrose-27b",
+        "displayName": "DaisyRose 27B",
         "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 0.1,
-          "output": 0.5
-        }
-      },
-      {
-        "id": "mistralai/mistral-large-4-0",
-        "displayName": "Mistral Large 4",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 262144,
-        "cost": {
-          "input": 0.68,
-          "output": 2.09
-        }
-      },
-      {
-        "id": "inclusionai/ling-3.1-flash",
-        "displayName": "Ling 3.1 Flash",
-        "supportsVision": false,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 262144,
-        "maxOutputTokens": 235929
-      },
-      {
-        "id": "unbiased/pareto-26.10-preview",
-        "displayName": "Pareto 26.10 Preview",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": false,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 0.8,
-          "output": 3.2
-        }
-      },
-      {
-        "id": "apodex/apodex-1.1-mini:free",
-        "displayName": "Apodex 1.1 Mini (free)",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 235929
-      },
-      {
-        "id": "openai/gpt-6.1-sol",
-        "displayName": "GPT-6.1 Sol",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1050000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 2,
-          "output": 10
-        }
-      },
-      {
-        "id": "openai/gpt-6.1-sol-pro",
-        "displayName": "GPT-6.1 Sol Pro",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1050000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 2,
-          "output": 10
-        }
-      },
-      {
-        "id": "anthropic/claude-sonnet-5.5",
-        "displayName": "Claude Sonnet 5.5",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 2,
-          "output": 10
-        }
-      },
-      {
-        "id": "perceptron/perceptron-mk1.5",
-        "displayName": "Perceptron Mk1.5",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 36864,
-        "maxOutputTokens": 8192,
+        "maxOutputTokens": 235929,
         "cost": {
           "input": 0.15,
-          "output": 1.5
+          "output": 1.875
         }
       },
       {
-        "id": "fireworks/ember-1",
-        "displayName": "Ember-1",
+        "id": "thinkingmachines/inkling-2-mini",
+        "displayName": "Inkling 2 Mini",
         "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536,
+        "cost": {
+          "input": 0.075,
+          "output": 0.3
+        }
+      },
+      {
+        "id": "google/gemini-4-neon",
+        "displayName": "Gemini 4 Neon",
+        "supportsVision": true,
+        "supportsVideo": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1048576,
@@ -2252,29 +2275,119 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "z-ai/glm-5.3-prime",
-        "displayName": "GLM 5.3 Prime",
-        "supportsVision": false,
+        "id": "openai/gpt-6.2-sol",
+        "displayName": "GPT-6.2 Sol",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 2,
+          "output": 10
+        }
+      },
+      {
+        "id": "openai/gpt-6.2-astra",
+        "displayName": "GPT-6.2 Astra",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 8,
+          "output": 40
+        }
+      },
+      {
+        "id": "openai/gpt-6.2-sol-pro",
+        "displayName": "GPT-6.2 Sol Pro",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 2,
+          "output": 10
+        }
+      },
+      {
+        "id": "openai/gpt-6.2-astra-pro",
+        "displayName": "GPT-6.2 Astra Pro",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 8,
+          "output": 40
+        }
+      },
+      {
+        "id": "qwen/qwen4-max",
+        "displayName": "Qwen4 Max",
+        "supportsVision": true,
+        "supportsVideo": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1000000,
         "maxOutputTokens": 131072,
         "cost": {
-          "input": 2.8,
-          "output": 8.8
+          "input": 1.425,
+          "output": 4.275
         }
       },
       {
-        "id": "upstage/solar-mini4",
-        "displayName": "Solar Mini 4",
-        "supportsVision": false,
+        "id": "tencent/hy4-flash",
+        "displayName": "Hy4 flash",
+        "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 524288,
-        "maxOutputTokens": 131072,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536,
         "cost": {
-          "input": 0.05,
-          "output": 0.2
+          "input": 0.035,
+          "output": 0.1405
+        }
+      },
+      {
+        "id": "inclusionai/ling-3.2-flash:free",
+        "displayName": "Ling 3.2 Flash (free)",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 262144
+      },
+      {
+        "id": "google/gemini-4-hydrogen",
+        "displayName": "Gemini 4 Hydrogen",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 943718,
+        "cost": {
+          "input": 1.5,
+          "output": 7.5
+        }
+      },
+      {
+        "id": "google/gemini-4-carbon",
+        "displayName": "Gemini 4 Carbon",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 943718,
+        "cost": {
+          "input": 2,
+          "output": 10
         }
       }
     ]
@@ -2292,74 +2405,60 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
-        "id": "callstack/apex",
-        "displayName": "Apex",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 0.5,
-          "output": 3
-        }
-      },
-      {
-        "id": "stealth/glyph-cluster",
-        "displayName": "Glyph Cluster",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 256000,
-        "maxOutputTokens": 256000
-      },
-      {
-        "id": "anthropic/claude-haiku-5.5",
-        "displayName": "Claude Haiku 5.5",
+        "id": "google/gemini-4-neon",
+        "displayName": "Gemini 4 Neon",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
+        "maxOutputTokens": 1000000,
         "cost": {
-          "input": 0.1,
-          "output": 0.5
+          "input": 3,
+          "output": 15
         }
       },
       {
-        "id": "mistral/mistral-large-4",
-        "displayName": "Mistral Large 4",
+        "id": "openai/gpt-6.2-sol",
+        "displayName": "GPT-6.2 Sol",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 524288,
-        "maxOutputTokens": 262144,
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
         "cost": {
-          "input": 0.68,
-          "output": 2.09
+          "input": 2,
+          "output": 10
         }
       },
       {
-        "id": "inclusionai/ling-3.1-flash-free",
-        "displayName": "Ling 3.1 Flash (Free)",
-        "supportsVision": false,
+        "id": "openai/gpt-6.2-astra",
+        "displayName": "GPT-6.2 Astra",
+        "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 32768
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 8,
+          "output": 40
+        }
       },
       {
-        "id": "inclusionai/ling-3.1-flash",
-        "displayName": "Ling 3.1 Flash",
-        "supportsVision": false,
+        "id": "openai/gpt-6.2-astra-fast",
+        "displayName": "GPT-6.2 Astra (Fast)",
+        "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 32768
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 16,
+          "output": 80
+        }
       },
       {
-        "id": "openai/gpt-6.1-sol-fast",
-        "displayName": "GPT-6.1 Sol (Fast)",
+        "id": "openai/gpt-6.2-sol-fast",
+        "displayName": "GPT-6.2 Sol (Fast)",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
@@ -2371,68 +2470,90 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "openai/gpt-6.1-sol",
-        "displayName": "GPT-6.1 Sol",
+        "id": "alibaba/qwen4-max",
+        "displayName": "Qwen 4 Max",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 1050000,
-        "maxOutputTokens": 128000,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 384000,
+        "cost": {
+          "input": 1.5,
+          "output": 4.5
+        }
+      },
+      {
+        "id": "tencent/hy4-flash",
+        "displayName": "Tencent Hy4 Flash",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1024000,
+        "maxOutputTokens": 64000,
+        "cost": {
+          "input": 0.035,
+          "output": 0.1405
+        }
+      },
+      {
+        "id": "recursive/flint-v1.0",
+        "displayName": "Flint",
+        "supportsVision": false,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 262144,
+        "maxOutputTokens": 262144
+      },
+      {
+        "id": "google/gemini-4-hydrogen",
+        "displayName": "Gemini 4 Hydrogen",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 1000000,
+        "cost": {
+          "input": 1.5,
+          "output": 7.5
+        }
+      },
+      {
+        "id": "paperinstruments/ultramarine-1-flash",
+        "displayName": "Ultramarine 1 Flash",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 131000,
+        "cost": {
+          "input": 0.15,
+          "output": 0.5
+        }
+      },
+      {
+        "id": "google/gemini-4-carbon",
+        "displayName": "Gemini 4 Carbon",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 1000000,
         "cost": {
           "input": 2,
           "output": 10
         }
       },
       {
-        "id": "anthropic/claude-sonnet-5.5",
-        "displayName": "Claude Sonnet 5.5",
+        "id": "anthropic/claude-fable-5.2",
+        "displayName": "Claude Fable 5.2",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "cost": {
-          "input": 2,
-          "output": 10
-        }
-      },
-      {
-        "id": "meituan/longcat-2.5-preview",
-        "displayName": "LongCat 2.5 Preview",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 0.3,
-          "output": 1.2
-        }
-      },
-      {
-        "id": "alibaba/qwen3.8-max-prime",
-        "displayName": "Qwen 3.8 Max Prime",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 4,
-          "output": 12
-        }
-      },
-      {
-        "id": "fireworks/ember-1",
-        "displayName": "Ember-1",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 1048576,
-        "cost": {
-          "input": 3,
-          "output": 15
+          "input": 8,
+          "output": 40
         }
       }
     ]
@@ -2450,6 +2571,87 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
+        "id": "tidepool-alpha-free",
+        "displayName": "Tidepool Alpha Free",
+        "supportsVision": false,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 131072
+      },
+      {
+        "id": "hy4-flash-free",
+        "displayName": "Hy4 flash Free",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536
+      },
+      {
+        "id": "iceman-free",
+        "displayName": "Iceman Free",
+        "supportsVision": false,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 262144,
+        "maxOutputTokens": 131072
+      },
+      {
+        "id": "kimi-k3.1-pro",
+        "displayName": "Kimi K3.1 Pro",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 1048576,
+        "cost": {
+          "input": 2,
+          "output": 10
+        }
+      },
+      {
+        "id": "flint-40b-free",
+        "displayName": "Flint 40B Free",
+        "supportsVision": false,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 262144,
+        "maxOutputTokens": 65536
+      },
+      {
+        "id": "deepseek-v4.1-flash",
+        "displayName": "DeepSeek V4.1 Flash 1017",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 384000,
+        "cost": {
+          "input": 0.12,
+          "output": 0.48
+        }
+      },
+      {
+        "id": "deepseek-v4.1-flash-free",
+        "displayName": "DeepSeek V4.1 Flash Free",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 200000,
+        "maxOutputTokens": 32000
+      },
+      {
+        "id": "nemotron-3.5-super-vl-free",
+        "displayName": "Nemotron 3.5 Super VL Free",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 131072
+      },
+      {
         "id": "mistral-large-4",
         "displayName": "Mistral Large 4",
         "supportsVision": true,
@@ -2463,41 +2665,13 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "exo-free",
-        "displayName": "Exo Free",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 131072
-      },
-      {
-        "id": "ling-3.1-flash-free",
-        "displayName": "Ling 3.1 Flash Free",
+        "id": "beam-free",
+        "displayName": "Beam Free",
         "supportsVision": false,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 32768
-      },
-      {
-        "id": "longcat-2.5-preview-free",
-        "displayName": "LongCat 2.5 Preview Free",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 131072
-      },
-      {
-        "id": "space-bunny-free",
-        "displayName": "Space Bunny Free",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
         "contextWindow": 1048576,
-        "maxOutputTokens": 524288
+        "maxOutputTokens": 131072
       },
       {
         "id": "mimo-v2.6-flash-free",
@@ -2508,38 +2682,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "supportsReasoning": true,
         "contextWindow": 200000,
         "maxOutputTokens": 32000
-      },
-      {
-        "id": "step-5-preview-free",
-        "displayName": "Step 5 Preview Free",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 65536
-      },
-      {
-        "id": "deepseek-v4.1-flash",
-        "displayName": "DeepSeek V4.1 Flash",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 384000,
-        "cost": {
-          "input": 0.3,
-          "output": 1.2
-        }
-      },
-      {
-        "id": "ling-3.0-flash-fin-free",
-        "displayName": "Ling 3.0 Flash Fin Free",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 32768
       },
       {
         "id": "glm-5.3-flash",
@@ -2553,32 +2695,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "cost": {
           "input": 0.15,
           "output": 0.5
-        }
-      },
-      {
-        "id": "deepseek-v4-flash-vision-exp",
-        "displayName": "DeepSeek V4 Flash Vision Exp",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 384000,
-        "cost": {
-          "input": 0.14,
-          "output": 0.28
-        }
-      },
-      {
-        "id": "glm-5.3",
-        "displayName": "GLM-5.3",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 1.4,
-          "output": 4.4
         }
       }
     ]
@@ -2596,8 +2712,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
-        "id": "openai/gpt-6.1-sol",
-        "displayName": "GPT-6.1 Sol",
+        "id": "openai/gpt-6.2-sol",
+        "displayName": "GPT-6.2 Sol",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
@@ -2609,147 +2725,153 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "anthropic/claude-sonnet-5.5",
-        "displayName": "Claude Sonnet 5.5",
+        "id": "openai/gpt-6.2-astra",
+        "displayName": "GPT-6.2 Astra",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 1000000,
+        "contextWindow": 1050000,
         "maxOutputTokens": 128000,
+        "cost": {
+          "input": 8,
+          "output": 40
+        }
+      },
+      {
+        "id": "google/gemini-4-hydrogen",
+        "displayName": "Gemini 4 Hydrogen",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536,
+        "cost": {
+          "input": 1.5,
+          "output": 7.5
+        }
+      },
+      {
+        "id": "google/gemini-4-carbon",
+        "displayName": "Gemini 4 Carbon",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536,
         "cost": {
           "input": 2,
           "output": 10
         }
       },
       {
-        "id": "anthropic/claude-opus-5.5",
-        "displayName": "Claude Opus 5.5",
+        "id": "anthropic/claude-fable-5.2",
+        "displayName": "Claude Fable 5.2",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "cost": {
-          "input": 4,
-          "output": 20
+          "input": 8,
+          "output": 40
         }
       },
       {
-        "id": "openai/gpt-6-luna",
-        "displayName": "GPT-6 Luna",
+        "id": "meta/muse-ember-1.0",
+        "displayName": "Muse Ember",
         "supportsVision": true,
+        "supportsVideo": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 1050000,
-        "maxOutputTokens": 128000,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 524288,
         "cost": {
           "input": 0.1,
           "output": 0.5
         }
       },
       {
-        "id": "openai/gpt-6-sol",
-        "displayName": "GPT-6 Sol",
+        "id": "openai/gpt-6.1-terra",
+        "displayName": "GPT-6.1 Terra",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1050000,
         "maxOutputTokens": 128000,
+        "cost": {
+          "input": 1,
+          "output": 5
+        }
+      },
+      {
+        "id": "moonshotai/kimi-k3.1-pro",
+        "displayName": "Kimi K3.1 Pro",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 1048576,
         "cost": {
           "input": 2,
           "output": 10
         }
       },
       {
-        "id": "xai/grok-4.7",
-        "displayName": "Grok 4.7",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 500000,
-        "maxOutputTokens": 500000,
-        "cost": {
-          "input": 2,
-          "output": 6
-        }
-      },
-      {
-        "id": "unbiased/pareto",
-        "displayName": "Pareto",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": false,
-        "contextWindow": 262144,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 2.5,
-          "output": 7.5
-        }
-      },
-      {
-        "id": "openai/gpt-6-astra",
-        "displayName": "GPT-6 Astra",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1050000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 10,
-          "output": 50
-        }
-      },
-      {
-        "id": "anthropic/claude-fable-5.1",
-        "displayName": "Claude Fable 5.1",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 10,
-          "output": 50
-        }
-      },
-      {
-        "id": "xai/grok-4.6",
-        "displayName": "Grok 4.6",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 500000,
-        "maxOutputTokens": 500000,
-        "cost": {
-          "input": 2,
-          "output": 6
-        }
-      },
-      {
-        "id": "alibaba/qwen3.8-max",
-        "displayName": "Qwen3.8 Max",
+        "id": "minimax/m3.1-flash",
+        "displayName": "MiniMax-M3.1-Flash",
         "supportsVision": true,
         "supportsVideo": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1000000,
-        "maxOutputTokens": 131072,
+        "maxOutputTokens": 512000,
         "cost": {
-          "input": 2,
-          "output": 6
+          "input": 0.15,
+          "output": 0.6
         }
       },
       {
-        "id": "anthropic/claude-opus-5",
-        "displayName": "Claude Opus 5",
+        "id": "deepseek-ai/deepseek-v4.1-flash-1017",
+        "displayName": "DeepSeek V4.1 Flash 1017",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
+        "maxOutputTokens": 384000,
         "cost": {
-          "input": 5,
-          "output": 25
+          "input": 0.3,
+          "output": 1.2
+        }
+      },
+      {
+        "id": "meta/muse-spark-open",
+        "displayName": "Muse Spark Open",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1040000,
+        "maxOutputTokens": 131072,
+        "cost": {
+          "input": 1.25,
+          "output": 4.25
+        }
+      },
+      {
+        "id": "google/gemini-4-argon",
+        "displayName": "Gemini 4 Argon",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536,
+        "cost": {
+          "input": 2,
+          "output": 10
         }
       }
     ]
@@ -2766,6 +2888,57 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "defaultEnvVar": "OPENAI_API_KEY",
     "hasLogo": true,
     "models": [
+      {
+        "id": "gpt-6.2-sol",
+        "displayName": "GPT-6.2 Sol",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "thinkingLevelMap": {
+          "off": null,
+          "minimal": null,
+          "xhigh": "xhigh",
+          "max": "max"
+        },
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 2,
+          "output": 10
+        }
+      },
+      {
+        "id": "gpt-6.2-astra",
+        "displayName": "GPT-6.2 Astra",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "thinkingLevelMap": {
+          "off": null,
+          "minimal": null,
+          "xhigh": "xhigh",
+          "max": "max"
+        },
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 8,
+          "output": 40
+        }
+      },
+      {
+        "id": "gpt-6.1-terra",
+        "displayName": "GPT-6.1 Terra",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 1,
+          "output": 5
+        }
+      },
       {
         "id": "gpt-6.1-sol",
         "displayName": "GPT-6.1 Sol",
@@ -2840,6 +3013,19 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
+        "id": "gpt-daybreak-red-latest",
+        "displayName": "Daybreak Red",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 400000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 12.5,
+          "output": 75
+        }
+      },
+      {
         "id": "gpt-daybreak-blue-latest",
         "displayName": "Daybreak Blue",
         "supportsVision": true,
@@ -2853,16 +3039,29 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "gpt-daybreak-red-latest",
-        "displayName": "Daybreak Red",
+        "id": "gpt-5.6-terra",
+        "displayName": "GPT-5.6 Terra",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 400000,
+        "contextWindow": 1050000,
         "maxOutputTokens": 128000,
         "cost": {
-          "input": 12.5,
-          "output": 75
+          "input": 2,
+          "output": 12
+        }
+      },
+      {
+        "id": "gpt-5.6-luna",
+        "displayName": "GPT-5.6 Luna",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 0.2,
+          "output": 1.2
         }
       },
       {
@@ -2885,71 +3084,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
           "input": 4,
           "output": 20
         }
-      },
-      {
-        "id": "gpt-5.6-luna",
-        "displayName": "GPT-5.6 Luna",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1050000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 0.2,
-          "output": 1.2
-        }
-      },
-      {
-        "id": "gpt-5.6-terra",
-        "displayName": "GPT-5.6 Terra",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1050000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 2,
-          "output": 12
-        }
-      },
-      {
-        "id": "gpt-5.6-sol",
-        "displayName": "GPT-5.6 Sol",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1050000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 4,
-          "output": 20
-        }
-      },
-      {
-        "id": "gpt-5.5-pro",
-        "displayName": "GPT-5.5 Pro",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1050000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 30,
-          "output": 180
-        }
-      },
-      {
-        "id": "gpt-5.5",
-        "displayName": "GPT-5.5",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1050000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 5,
-          "output": 30
-        }
       }
     ]
   },
@@ -2965,6 +3099,24 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "defaultEnvVar": "ANTHROPIC_API_KEY",
     "hasLogo": true,
     "models": [
+      {
+        "id": "claude-fable-5-2",
+        "displayName": "Claude Fable 5.2",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "thinkingLevelMap": {
+          "xhigh": "xhigh",
+          "max": "max"
+        },
+        "adaptiveThinking": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 8,
+          "output": 40
+        }
+      },
       {
         "id": "claude-haiku-5-5",
         "displayName": "Claude Haiku 5.5",
@@ -3140,8 +3292,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
-        "id": "gemini-3.8-flash",
-        "displayName": "Gemini 3.8 Flash",
+        "id": "gemini-4-neon",
+        "displayName": "Gemini 4 Neon",
         "supportsVision": true,
         "supportsVideo": true,
         "supportsTools": true,
@@ -3149,8 +3301,50 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 1048576,
         "maxOutputTokens": 65536,
         "cost": {
-          "input": 0.75,
-          "output": 3.75
+          "input": 3,
+          "output": 15
+        }
+      },
+      {
+        "id": "gemini-4-hydrogen",
+        "displayName": "Gemini 4 Hydrogen",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536,
+        "cost": {
+          "input": 1.5,
+          "output": 7.5
+        }
+      },
+      {
+        "id": "gemini-4-carbon",
+        "displayName": "Gemini 4 Carbon",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 32768,
+        "cost": {
+          "input": 2,
+          "output": 10
+        }
+      },
+      {
+        "id": "gemini-4-argon",
+        "displayName": "Gemini 4 Argon",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 32768,
+        "cost": {
+          "input": 2,
+          "output": 10
         }
       },
       {
@@ -3168,8 +3362,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "gemini-3.7-flash",
-        "displayName": "Gemini 3.7 Flash",
+        "id": "gemini-3.8-flash",
+        "displayName": "Gemini 3.8 Flash",
         "supportsVision": true,
         "supportsVideo": true,
         "supportsTools": true,
@@ -3224,34 +3418,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "gemini-3.5-flash",
-        "displayName": "Gemini 3.5 Flash",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 65536,
-        "cost": {
-          "input": 1.5,
-          "output": 9
-        }
-      },
-      {
-        "id": "gemini-3.1-flash-lite",
-        "displayName": "Gemini 3.1 Flash Lite",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 65536,
-        "cost": {
-          "input": 0.25,
-          "output": 1.5
-        }
-      },
-      {
         "id": "gemma-4-31b-it",
         "displayName": "Gemma 4 31B IT",
         "supportsVision": true,
@@ -3270,22 +3436,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "maxOutputTokens": 32768
       },
       {
-        "id": "gemini-3.1-pro-preview",
-        "displayName": "Gemini 3.1 Pro Preview",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 65536,
-        "cost": {
-          "input": 2,
-          "output": 12
-        }
-      },
-      {
-        "id": "gemini-3.1-pro-preview-customtools",
-        "displayName": "Gemini 3.1 Pro Preview Custom Tools",
+        "id": "gemini-pro-latest",
+        "displayName": "Gemini Pro Latest",
         "supportsVision": true,
         "supportsVideo": true,
         "supportsTools": true,
@@ -3368,24 +3520,11 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "grok-build-0.1",
-        "displayName": "Grok Build 0.1",
+        "id": "grok-4.20-0309-non-reasoning",
+        "displayName": "Grok 4.20 (Non-Reasoning)",
         "supportsVision": true,
         "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 256000,
-        "maxOutputTokens": 256000,
-        "cost": {
-          "input": 1,
-          "output": 2
-        }
-      },
-      {
-        "id": "grok-4.20-0309-reasoning",
-        "displayName": "Grok 4.20 (Reasoning)",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
+        "supportsReasoning": false,
         "contextWindow": 1000000,
         "maxOutputTokens": 30000,
         "cost": {
@@ -3394,11 +3533,11 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "grok-4.20-0309-non-reasoning",
-        "displayName": "Grok 4.20 (Non-Reasoning)",
+        "id": "grok-4.20-0309-reasoning",
+        "displayName": "Grok 4.20 (Reasoning)",
         "supportsVision": true,
         "supportsTools": true,
-        "supportsReasoning": false,
+        "supportsReasoning": true,
         "contextWindow": 1000000,
         "maxOutputTokens": 30000,
         "cost": {
@@ -3434,6 +3573,19 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
+        "id": "deepseek-v4-1-flash-1017",
+        "displayName": "DeepSeek V4.1 Flash 1017",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 0.3,
+          "output": 1.2
+        }
+      },
+      {
         "id": "mistral-large-4",
         "displayName": "Mistral Large 4",
         "supportsVision": true,
@@ -3442,8 +3594,34 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 1048576,
         "maxOutputTokens": 262144,
         "cost": {
-          "input": 0.68,
-          "output": 2.09
+          "input": 0.7,
+          "output": 2.1
+        }
+      },
+      {
+        "id": "mistral-large-latest",
+        "displayName": "Mistral Large (latest)",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 262144,
+        "cost": {
+          "input": 0.7,
+          "output": 2.1
+        }
+      },
+      {
+        "id": "zai-glm-5-3-flash",
+        "displayName": "GLM-5.3-Flash",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 131072,
+        "cost": {
+          "input": 0.15,
+          "output": 0.5
         }
       },
       {
@@ -3457,32 +3635,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "cost": {
           "input": 1.4,
           "output": 4.4
-        }
-      },
-      {
-        "id": "mistral-medium-2604",
-        "displayName": "Mistral Medium 3.5",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 262144,
-        "cost": {
-          "input": 1.5,
-          "output": 7.5
-        }
-      },
-      {
-        "id": "mistral-medium-latest",
-        "displayName": "Mistral Medium (latest)",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 262144,
-        "cost": {
-          "input": 1.5,
-          "output": 7.5
         }
       },
       {
@@ -3510,13 +3662,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
           "input": 0.15,
           "output": 0.6
         }
-      },
-      {
-        "id": "voxtral-mini-latest",
-        "displayName": "Voxtral Mini (latest)",
-        "supportsVision": false,
-        "supportsTools": false,
-        "supportsReasoning": false
       }
     ]
   },
@@ -3538,24 +3683,11 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 131042,
+        "contextWindow": 131072,
         "maxOutputTokens": 16384,
         "cost": {
           "input": 0.8,
           "output": 4
-        }
-      },
-      {
-        "id": "qwen/qwen3.6-27b",
-        "displayName": "Qwen3.6 27B",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 131072,
-        "maxOutputTokens": 16384,
-        "cost": {
-          "input": 0.6,
-          "output": 3
         }
       }
     ]
@@ -3600,6 +3732,127 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
+        "id": "Qwen/Qwen4-Max",
+        "displayName": "Qwen4 Max",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 262144,
+        "cost": {
+          "input": 1.05,
+          "output": 3.15
+        }
+      },
+      {
+        "id": "thinkingmachines/Inkling-2-Small",
+        "displayName": "Inkling 2 Small",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 131072,
+        "cost": {
+          "input": 0.3,
+          "output": 1
+        }
+      },
+      {
+        "id": "tencent/Hy4",
+        "displayName": "Hy4",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536,
+        "cost": {
+          "input": 0.834,
+          "output": 2.501
+        }
+      },
+      {
+        "id": "moonshotai/Kimi-K3.1-Pro",
+        "displayName": "Kimi K3.1 Pro",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 1048576,
+        "cost": {
+          "input": 2,
+          "output": 10
+        }
+      },
+      {
+        "id": "MiniMaxAI/MiniMax-M3.1-Flash",
+        "displayName": "MiniMax-M3.1-Flash",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 512000,
+        "cost": {
+          "input": 0.15,
+          "output": 0.6
+        }
+      },
+      {
+        "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        "displayName": "DeepSeek V4.1 Flash 1017",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 384000,
+        "cost": {
+          "input": 0.3,
+          "output": 1.2
+        }
+      },
+      {
+        "id": "meta-models/Muse-Spark-Open-816B-A42B",
+        "displayName": "Muse Spark Open",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 131072,
+        "cost": {
+          "input": 1.25,
+          "output": 4.25
+        }
+      },
+      {
+        "id": "nvidia/NVIDIA-Nemotron-3.5-Super-VL",
+        "displayName": "Nemotron 3.5 Super VL 120B A12B",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 262144,
+        "maxOutputTokens": 262144,
+        "cost": {
+          "input": 0.15,
+          "output": 0.5
+        }
+      },
+      {
+        "id": "reflection/Beam-1.0-501B-A23B",
+        "displayName": "Beam 1.0 501B A23B",
+        "supportsVision": false,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 131072,
+        "cost": {
+          "input": 0.4,
+          "output": 1.2
+        }
+      },
+      {
         "id": "deepseek-ai/DeepSeek-V4.1-Flash",
         "displayName": "DeepSeek V4.1 Flash",
         "supportsVision": true,
@@ -3632,129 +3885,11 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "supportsVision": false,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 1048576,
+        "contextWindow": 1048575,
         "maxOutputTokens": 262144,
         "cost": {
           "input": 1.4,
           "output": 4.4
-        }
-      },
-      {
-        "id": "deepseek-ai/DeepSeek-V4-Pro-0813",
-        "displayName": "DeepSeek V4 Pro 0813",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 384000,
-        "cost": {
-          "input": 1.32,
-          "output": 3.96
-        }
-      },
-      {
-        "id": "deepseek-ai/DeepSeek-V4-Flash-0731",
-        "displayName": "DeepSeek V4 Flash 0731",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 384000,
-        "cost": {
-          "input": 0.14,
-          "output": 0.28
-        }
-      },
-      {
-        "id": "moonshotai/Kimi-K3",
-        "displayName": "Kimi K3",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 3,
-          "output": 15
-        }
-      },
-      {
-        "id": "thinkingmachines/Inkling",
-        "displayName": "Inkling",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 524288,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 1,
-          "output": 4.05
-        }
-      },
-      {
-        "id": "zai-org/GLM-5.2",
-        "displayName": "GLM-5.2",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048575,
-        "maxOutputTokens": 164000,
-        "cost": {
-          "input": 1.4,
-          "output": 4.4
-        }
-      },
-      {
-        "id": "MiniMaxAI/MiniMax-M3",
-        "displayName": "MiniMax-M3",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 524288,
-        "maxOutputTokens": 250000,
-        "cost": {
-          "input": 0.3,
-          "output": 1.2
-        }
-      },
-      {
-        "id": "nvidia/nemotron-3-ultra-550b-a55b",
-        "displayName": "Nemotron 3 Ultra 550B A55B",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 512300,
-        "maxOutputTokens": 512300,
-        "cost": {
-          "input": 0.6,
-          "output": 3.6
-        }
-      },
-      {
-        "id": "Qwen/Qwen3.7-Max",
-        "displayName": "Qwen3.7 Max",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": false,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 500000,
-        "cost": {
-          "input": 1.25,
-          "output": 3.75
-        }
-      },
-      {
-        "id": "Qwen/Qwen3.6-Plus",
-        "displayName": "Qwen3.6 Plus",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 500000,
-        "cost": {
-          "input": 0.5,
-          "output": 3
         }
       }
     ]
@@ -3772,29 +3907,42 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
-        "id": "accounts/fireworks/models/ember-1",
-        "displayName": "Ember-1",
+        "id": "accounts/fireworks/models/kimi-k3p1-pro",
+        "displayName": "Kimi K3.1 Pro",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1048576,
-        "maxOutputTokens": 131072,
+        "maxOutputTokens": 1048576,
         "cost": {
-          "input": 3,
-          "output": 15
+          "input": 2,
+          "output": 10
         }
       },
       {
-        "id": "accounts/fireworks/models/deepseek-v4p1-flash",
-        "displayName": "DeepSeek V4.1 Flash",
+        "id": "accounts/fireworks/models/minimax-m3p1-flash",
+        "displayName": "MiniMax-M3.1-Flash",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 512000,
+        "cost": {
+          "input": 0.15,
+          "output": 0.6
+        }
+      },
+      {
+        "id": "accounts/fireworks/routers/deepseek-v4p1-flash-1017-spot",
+        "displayName": "DeepSeek V4.1 Flash 1017 Spot",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1000000,
         "maxOutputTokens": 384000,
         "cost": {
-          "input": 0.3,
-          "output": 1.2
+          "input": 0.15,
+          "output": 0.6
         }
       },
       {
@@ -3811,42 +3959,81 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "accounts/fireworks/routers/glm-fast-latest",
-        "displayName": "GLM 5.3 Fast (Latest)",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048572,
-        "maxOutputTokens": 262144,
-        "cost": {
-          "input": 2.1,
-          "output": 6.6
-        }
-      },
-      {
-        "id": "accounts/fireworks/routers/glm-5p3-fast",
-        "displayName": "GLM 5.3 Fast",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048572,
-        "maxOutputTokens": 262144,
-        "cost": {
-          "input": 2.1,
-          "output": 6.6
-        }
-      },
-      {
-        "id": "accounts/fireworks/models/glm-5p3-flash",
-        "displayName": "GLM 5.3 Flash",
+        "id": "accounts/fireworks/routers/deepseek-v4p1-flash-1017-ultrafast",
+        "displayName": "DeepSeek V4.1 Flash 1017 Ultra-fast",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 1048573,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 384000,
+        "cost": {
+          "input": 1.2,
+          "output": 4.8
+        }
+      },
+      {
+        "id": "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+        "displayName": "DeepSeek V4.1 Flash 1017",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 384000,
+        "cost": {
+          "input": 0.3,
+          "output": 1.2
+        }
+      },
+      {
+        "id": "accounts/fireworks/models/muse-spark-open",
+        "displayName": "Muse Spark Open",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
         "maxOutputTokens": 131072,
         "cost": {
+          "input": 1.25,
+          "output": 4.25
+        }
+      },
+      {
+        "id": "accounts/fireworks/models/ember-1",
+        "displayName": "Ember-1",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 131072,
+        "cost": {
+          "input": 3,
+          "output": 15
+        }
+      },
+      {
+        "id": "accounts/fireworks/routers/deepseek-v4p1-flash-spot",
+        "displayName": "DeepSeek V4.1 Flash Spot",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 384000,
+        "cost": {
           "input": 0.15,
-          "output": 0.5
+          "output": 0.6
+        }
+      },
+      {
+        "id": "accounts/fireworks/models/deepseek-v4p1-flash",
+        "displayName": "DeepSeek V4.1 Flash",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 384000,
+        "cost": {
+          "input": 0.3,
+          "output": 1.2
         }
       },
       {
@@ -3863,68 +4050,16 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "accounts/fireworks/models/glm-5p3",
-        "displayName": "GLM 5.3",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048573,
-        "maxOutputTokens": 262144,
-        "cost": {
-          "input": 1.4,
-          "output": 4.4
-        }
-      },
-      {
-        "id": "accounts/fireworks/routers/glm-latest",
-        "displayName": "GLM Latest",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048573,
-        "maxOutputTokens": 262144,
-        "cost": {
-          "input": 1.4,
-          "output": 4.4
-        }
-      },
-      {
-        "id": "accounts/fireworks/models/qwen3p8-2p4t-a95b",
-        "displayName": "Qwen3.8 2.4T A95B",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 2,
-          "output": 6
-        }
-      },
-      {
-        "id": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
-        "displayName": "Nemotron 3.5 Lightning 30B A3B",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 262144,
-        "cost": {
-          "input": 0.05,
-          "output": 0.2
-        }
-      },
-      {
-        "id": "accounts/fireworks/models/qwen3p8-max",
-        "displayName": "Qwen3.8 Max",
+        "id": "accounts/fireworks/models/glm-5p3-flash",
+        "displayName": "GLM 5.3 Flash",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 262144,
+        "contextWindow": 1048573,
         "maxOutputTokens": 131072,
         "cost": {
-          "input": 2,
-          "output": 6
+          "input": 0.15,
+          "output": 0.5
         }
       }
     ]
@@ -3942,17 +4077,82 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
-        "id": "XiaomiMiMo/MiMo-V2.6-Pro",
-        "displayName": "MiMo-V2.6-Pro",
+        "id": "Qwen/Qwen4-Max",
+        "displayName": "Qwen4 Max",
         "supportsVision": true,
         "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 262144,
+        "cost": {
+          "input": 1.413,
+          "output": 4.24
+        }
+      },
+      {
+        "id": "tencent/Hy4-flash",
+        "displayName": "Hy4 flash",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536,
+        "cost": {
+          "input": 0.07,
+          "output": 0.281
+        }
+      },
+      {
+        "id": "thinkingmachines/Inkling-2-Small",
+        "displayName": "Inkling 2 Small",
+        "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1048576,
         "maxOutputTokens": 131072,
         "cost": {
-          "input": 0.43,
-          "output": 0.87
+          "input": 0.3,
+          "output": 1
+        }
+      },
+      {
+        "id": "tencent/Hy4",
+        "displayName": "Hy4",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536,
+        "cost": {
+          "input": 0.834,
+          "output": 2.501
+        }
+      },
+      {
+        "id": "moonshotai/Kimi-K3.1-Pro",
+        "displayName": "Kimi K3.1 Pro",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 943718,
+        "cost": {
+          "input": 2,
+          "output": 10
+        }
+      },
+      {
+        "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        "displayName": "DeepSeek V4.1 Flash 1017",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 384000,
+        "cost": {
+          "input": 0.2,
+          "output": 0.6
         }
       },
       {
@@ -3967,6 +4167,20 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "cost": {
           "input": 0.14,
           "output": 0.28
+        }
+      },
+      {
+        "id": "XiaomiMiMo/MiMo-V2.6-Pro",
+        "displayName": "MiMo-V2.6-Pro",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 131072,
+        "cost": {
+          "input": 0.43,
+          "output": 0.87
         }
       },
       {
@@ -3996,20 +4210,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "Qwen/Qwen3.8-Flash",
-        "displayName": "Qwen3.8 Flash",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": false,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 0.113,
-          "output": 0.382
-        }
-      },
-      {
         "id": "zai-org/GLM-5.3-Flash",
         "displayName": "GLM-5.3-Flash",
         "supportsVision": true,
@@ -4024,83 +4224,17 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp",
-        "displayName": "DeepSeek V4 Flash Vision Exp",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 384000,
-        "cost": {
-          "input": 0.44,
-          "output": 1.32
-        }
-      },
-      {
-        "id": "Qwen/Qwen3.8-27B",
-        "displayName": "Qwen3.8 27B",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 32768,
-        "cost": {
-          "input": 0.2,
-          "output": 2.5
-        }
-      },
-      {
-        "id": "zai-org/GLM-5.3",
-        "displayName": "GLM-5.3",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 0.9,
-          "output": 4
-        }
-      },
-      {
-        "id": "Qwen/Qwen3.8-2.4T-A95B",
-        "displayName": "Qwen3.8 2.4T A95B",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 2,
-          "output": 6
-        }
-      },
-      {
-        "id": "deepseek-ai/DeepSeek-V4-Pro-0813",
-        "displayName": "DeepSeek V4 Pro 0813",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 384000,
-        "cost": {
-          "input": 1.3,
-          "output": 2.6
-        }
-      },
-      {
-        "id": "Qwen/Qwen3.8-Max",
-        "displayName": "Qwen3.8 Max",
+        "id": "Qwen/Qwen3.8-Flash",
+        "displayName": "Qwen3.8 Flash",
         "supportsVision": true,
         "supportsVideo": true,
         "supportsTools": true,
         "supportsReasoning": false,
-        "contextWindow": 256000,
+        "contextWindow": 1000000,
         "maxOutputTokens": 131072,
         "cost": {
-          "input": 1.65,
-          "output": 4.951
+          "input": 0.113,
+          "output": 0.382
         }
       }
     ]
@@ -4176,6 +4310,97 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
+        "id": "thinkingmachines/Inkling-2-Mini",
+        "displayName": "Inkling 2 Mini",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 262144,
+        "maxOutputTokens": 65536,
+        "cost": {
+          "input": 0.12,
+          "output": 0.5
+        }
+      },
+      {
+        "id": "tencent/Hy4-flash",
+        "displayName": "Hy4 flash",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536,
+        "cost": {
+          "input": 0.035,
+          "output": 0.1405
+        }
+      },
+      {
+        "id": "thinkingmachines/Inkling-2-Small",
+        "displayName": "Inkling 2 Small",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 131072,
+        "cost": {
+          "input": 0.3,
+          "output": 1
+        }
+      },
+      {
+        "id": "tencent/Hy4",
+        "displayName": "Hy4",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536,
+        "cost": {
+          "input": 0.417,
+          "output": 1.2505
+        }
+      },
+      {
+        "id": "moonshotai/Kimi-K3.1-Pro",
+        "displayName": "Kimi K3.1 Pro",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 1048576,
+        "cost": {
+          "input": 2,
+          "output": 10
+        }
+      },
+      {
+        "id": "MiniMaxAI/MiniMax-M3.1-Flash",
+        "displayName": "MiniMax-M3.1-Flash",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 512000,
+        "cost": {
+          "input": 0.15,
+          "output": 0.6
+        }
+      },
+      {
+        "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        "displayName": "DeepSeek V4.1 Flash 1017",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 384000,
+        "cost": {
+          "input": 0.3,
+          "output": 1.2
+        }
+      },
+      {
         "id": "deepseek-ai/DeepSeek-V4.1-Flash",
         "displayName": "DeepSeek V4.1 Flash",
         "supportsVision": true,
@@ -4228,19 +4453,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "Qwen/Qwen3.8-27B",
-        "displayName": "Qwen3.8 27B",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 32768,
-        "cost": {
-          "input": 0.4,
-          "output": 3
-        }
-      },
-      {
         "id": "zai-org/GLM-5.3",
         "displayName": "GLM-5.3",
         "supportsVision": false,
@@ -4251,84 +4463,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "cost": {
           "input": 1.4,
           "output": 4.4
-        }
-      },
-      {
-        "id": "Qwen/Qwen3.8-2.4T-A95B",
-        "displayName": "Qwen3.8 2.4T A95B",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 2.5,
-          "output": 6.25
-        }
-      },
-      {
-        "id": "deepseek-ai/DeepSeek-V4-Pro-0813",
-        "displayName": "DeepSeek V4 Pro 0813",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 384000,
-        "cost": {
-          "input": 1.32,
-          "output": 3.96
-        }
-      },
-      {
-        "id": "deepseek-ai/DeepSeek-V4-Flash-0731",
-        "displayName": "DeepSeek V4 Flash 0731",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 384000,
-        "cost": {
-          "input": 0.14,
-          "output": 0.28
-        }
-      },
-      {
-        "id": "thinkingmachines/Inkling-Small",
-        "displayName": "Inkling Small",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 524288,
-        "maxOutputTokens": 1048576,
-        "cost": {
-          "input": 0.5,
-          "output": 1.2
-        }
-      },
-      {
-        "id": "moonshotai/Kimi-K3",
-        "displayName": "Kimi K3",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 3,
-          "output": 15
-        }
-      },
-      {
-        "id": "thinkingmachines/Inkling",
-        "displayName": "Inkling",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 1048576,
-        "cost": {
-          "input": 1,
-          "output": 4.05
         }
       }
     ]
@@ -4346,22 +4480,115 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
-        "id": "deepseek-ai/DeepSeek-V4.1-Flash",
-        "displayName": "DeepSeek V4.1 Flash",
+        "id": "thinkingmachines/Inkling-2-Small",
+        "displayName": "Inkling 2 Small",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 1048000,
-        "maxOutputTokens": 1048000,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 1048576,
+        "cost": {
+          "input": 0.3,
+          "output": 1
+        }
+      },
+      {
+        "id": "moonshotai/Kimi-K3.1-Pro",
+        "displayName": "Kimi K3.1 Pro",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 1048576,
+        "cost": {
+          "input": 2,
+          "output": 10
+        }
+      },
+      {
+        "id": "MiniMaxAI/MiniMax-M3.1-Flash",
+        "displayName": "MiniMax-M3.1-Flash",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 1048576,
+        "cost": {
+          "input": 0.15,
+          "output": 0.6
+        }
+      },
+      {
+        "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        "displayName": "DeepSeek V4.1 Flash 1017",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 1048576,
         "cost": {
           "input": 0.3,
           "output": 1.2
         }
       },
       {
+        "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast",
+        "displayName": "DeepSeek V4.1 Flash 1017 (fast)",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 1048576,
+        "cost": {
+          "input": 0.6,
+          "output": 2.4
+        }
+      },
+      {
+        "id": "meta-models/muse-spark-open",
+        "displayName": "Muse Spark Open",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 1048576,
+        "cost": {
+          "input": 1.25,
+          "output": 4.25
+        }
+      },
+      {
+        "id": "nvidia/Nemotron-3.5-Super-VL",
+        "displayName": "Nemotron 3.5 Super VL 120B A12B",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 1048576,
+        "cost": {
+          "input": 0.3,
+          "output": 0.9
+        }
+      },
+      {
+        "id": "reflection/beam",
+        "displayName": "Beam 1.0 501B A23B",
+        "supportsVision": false,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 131072,
+        "cost": {
+          "input": 0.25,
+          "output": 1
+        }
+      },
+      {
         "id": "zai-org/GLM-5.3-Flash",
         "displayName": "GLM-5.3-Flash",
-        "supportsVision": false,
+        "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1024000,
@@ -4369,19 +4596,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "cost": {
           "input": 0.15,
           "output": 0.5
-        }
-      },
-      {
-        "id": "Qwen/Qwen3.8-27B",
-        "displayName": "Qwen3.8 27B",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 262144,
-        "cost": {
-          "input": 0.45,
-          "output": 3
         }
       },
       {
@@ -4398,6 +4612,19 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
+        "id": "Qwen/Qwen3.8-27B",
+        "displayName": "Qwen3.8 27B",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 262144,
+        "maxOutputTokens": 262144,
+        "cost": {
+          "input": 0.45,
+          "output": 3
+        }
+      },
+      {
         "id": "deepseek-ai/DeepSeek-V4-Pro-0813",
         "displayName": "DeepSeek V4 Pro 0813",
         "supportsVision": false,
@@ -4408,97 +4635,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "cost": {
           "input": 1.32,
           "output": 3.96
-        }
-      },
-      {
-        "id": "nvidia/Nemotron-3_5-Lightning",
-        "displayName": "Nemotron 3.5 Lightning 30B A3B",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 1048576,
-        "cost": {
-          "input": 0.06,
-          "output": 0.24
-        }
-      },
-      {
-        "id": "deepseek-ai/DeepSeek-V4-Flash-0731",
-        "displayName": "DeepSeek V4 Flash 0731",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1024000,
-        "maxOutputTokens": 1024000,
-        "cost": {
-          "input": 0.14,
-          "output": 0.28
-        }
-      },
-      {
-        "id": "moonshotai/Kimi-K3",
-        "displayName": "Kimi K3",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 8000,
-        "cost": {
-          "input": 3,
-          "output": 15
-        }
-      },
-      {
-        "id": "zai-org/GLM-5.2",
-        "displayName": "GLM-5.2",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 1048576,
-        "cost": {
-          "input": 1.4,
-          "output": 4.4
-        }
-      },
-      {
-        "id": "moonshotai/Kimi-K2.7-Code",
-        "displayName": "Kimi K2.7 Code",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 8000,
-        "cost": {
-          "input": 0.95,
-          "output": 4
-        }
-      },
-      {
-        "id": "nvidia/Nemotron-3-Ultra-550b-a55b",
-        "displayName": "Nemotron 3 Ultra 550B A55B",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 1048576,
-        "cost": {
-          "input": 1,
-          "output": 3
-        }
-      },
-      {
-        "id": "MiniMaxAI/MiniMax-M3",
-        "displayName": "MiniMax-M3",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 1048576,
-        "cost": {
-          "input": 0.3,
-          "output": 1.2
         }
       }
     ]
@@ -4515,6 +4651,45 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "defaultEnvVar": "BASETEN_API_KEY",
     "hasLogo": true,
     "models": [
+      {
+        "id": "moonshotai/Kimi-K3.1-Pro",
+        "displayName": "Kimi K3.1 Pro",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 262144,
+        "cost": {
+          "input": 2,
+          "output": 10
+        }
+      },
+      {
+        "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017-Fast",
+        "displayName": "DeepSeek V4.1 Flash 1017 Fast",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 262144,
+        "cost": {
+          "input": 0.6,
+          "output": 2.4
+        }
+      },
+      {
+        "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        "displayName": "DeepSeek V4.1 Flash 1017",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 262144,
+        "cost": {
+          "input": 0.3,
+          "output": 1.2
+        }
+      },
       {
         "id": "deepseek-ai/DeepSeek-V4.1-Flash",
         "displayName": "DeepSeek V4.1 Flash",
@@ -4607,19 +4782,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "thinkingmachines/inkling-small",
-        "displayName": "Inkling Small",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 32768,
-        "cost": {
-          "input": 0.5,
-          "output": 1.2
-        }
-      },
-      {
         "id": "moonshotai/Kimi-K3",
         "displayName": "Kimi K3",
         "supportsVision": true,
@@ -4630,32 +4792,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "cost": {
           "input": 3,
           "output": 15
-        }
-      },
-      {
-        "id": "thinkingmachines/inkling",
-        "displayName": "Inkling",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 32768,
-        "cost": {
-          "input": 1,
-          "output": 4.05
-        }
-      },
-      {
-        "id": "zai-org/GLM-5.2",
-        "displayName": "GLM 5.2",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 262144,
-        "cost": {
-          "input": 1.4,
-          "output": 4.4
         }
       },
       {
@@ -4686,160 +4822,163 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
-        "id": "openai-gpt-61-sol-ultrafast",
-        "displayName": "GPT-6.1 Sol Ultrafast",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1050000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 15,
-          "output": 75
-        }
-      },
-      {
-        "id": "claude-haiku-5-5",
-        "displayName": "Claude Haiku 5.5",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 0.125,
-          "output": 0.625
-        }
-      },
-      {
-        "id": "abliteration-abliterated-model-large-v2",
-        "displayName": "Abliterated Large V2",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 32768,
-        "cost": {
-          "input": 3,
-          "output": 5
-        }
-      },
-      {
-        "id": "openai-gpt-61-sol",
-        "displayName": "GPT-6.1 Sol",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1050000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 2.5,
-          "output": 12.5
-        }
-      },
-      {
-        "id": "xiaomi-mimo-v2-6-flash",
-        "displayName": "MiMo-V2.6-Flash",
+        "id": "gemini-4-neon",
+        "displayName": "Gemini 4 Neon",
         "supportsVision": true,
         "supportsVideo": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1000000,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 0.175,
-          "output": 0.35
-        }
-      },
-      {
-        "id": "claude-opus-5-5-fast",
-        "displayName": "Claude Opus 5.5 Fast",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 9.6,
-          "output": 48
-        }
-      },
-      {
-        "id": "claude-sonnet-5-5",
-        "displayName": "Claude Sonnet 5.5",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 2.5,
-          "output": 12.5
-        }
-      },
-      {
-        "id": "aion-labs-aion-3-5",
-        "displayName": "Aion 3.5",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 32768,
+        "maxOutputTokens": 65536,
         "cost": {
           "input": 3.75,
-          "output": 7.5
+          "output": 18.75
         }
       },
       {
-        "id": "aion-labs-aion-3-5-mini",
-        "displayName": "Aion 3.5 Mini",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 32768,
-        "cost": {
-          "input": 0.875,
-          "output": 1.75
-        }
-      },
-      {
-        "id": "openai-gpt-6-luna",
-        "displayName": "GPT-6 Luna",
+        "id": "openai-gpt-62-sol-pro",
+        "displayName": "GPT-6.2 Sol Pro",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1050000,
         "maxOutputTokens": 128000,
         "cost": {
-          "input": 0.125,
-          "output": 0.625
+          "input": 2,
+          "output": 10
         }
       },
       {
-        "id": "openai-gpt-6-sol",
-        "displayName": "GPT-6 Sol",
+        "id": "openai-gpt-62-astra",
+        "displayName": "GPT-6.2 Astra",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1050000,
         "maxOutputTokens": 128000,
+        "cost": {
+          "input": 8,
+          "output": 40
+        }
+      },
+      {
+        "id": "openai-gpt-62-sol",
+        "displayName": "GPT-6.2 Sol",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 2,
+          "output": 10
+        }
+      },
+      {
+        "id": "openai-gpt-62-astra-pro",
+        "displayName": "GPT-6.2 Astra Pro",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 8,
+          "output": 40
+        }
+      },
+      {
+        "id": "qwen-4-max",
+        "displayName": "Qwen 4 Max",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 393216,
+        "cost": {
+          "input": 1.875,
+          "output": 5.625
+        }
+      },
+      {
+        "id": "glm-5-3-flash-uncensored",
+        "displayName": "GLM 5.3 Flash Uncensored",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 131072,
+        "cost": {
+          "input": 0.165,
+          "output": 0.55
+        }
+      },
+      {
+        "id": "gemini-4-hydrogen",
+        "displayName": "Gemini 4 Hydrogen",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 65536,
+        "cost": {
+          "input": 1.875,
+          "output": 9.375
+        }
+      },
+      {
+        "id": "gemini-4-carbon",
+        "displayName": "Gemini 4 Carbon",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 65536,
         "cost": {
           "input": 2.5,
           "output": 12.5
         }
       },
       {
-        "id": "claude-opus-5-5",
-        "displayName": "Claude Opus 5.5",
+        "id": "claude-fable-5-2",
+        "displayName": "Claude Fable 5.2",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "cost": {
-          "input": 4.8,
-          "output": 24
+          "input": 8,
+          "output": 40
+        }
+      },
+      {
+        "id": "deepseek-v4-1-flash-1017-uncensored",
+        "displayName": "DeepSeek V4.1 Flash 1017 Uncensored",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 131072,
+        "cost": {
+          "input": 0.33,
+          "output": 1.32
+        }
+      },
+      {
+        "id": "openai-gpt-61-terra",
+        "displayName": "GPT-6.1 Terra",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 1,
+          "output": 5
         }
       }
     ]
@@ -4912,86 +5051,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
-        "id": "eu.anthropic.claude-haiku-5-5",
-        "displayName": "Claude Haiku 5.5 (EU)",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 0.11,
-          "output": 0.55
-        }
-      },
-      {
-        "id": "jp.anthropic.claude-haiku-5-5",
-        "displayName": "Claude Haiku 5.5 (JP)",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 0.11,
-          "output": 0.55
-        }
-      },
-      {
-        "id": "global.anthropic.claude-haiku-5-5",
-        "displayName": "Claude Haiku 5.5 (Global)",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 0.1,
-          "output": 0.5
-        }
-      },
-      {
-        "id": "anthropic.claude-haiku-5-5",
-        "displayName": "Claude Haiku 5.5",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 0.1,
-          "output": 0.5
-        }
-      },
-      {
-        "id": "us.anthropic.claude-haiku-5-5",
-        "displayName": "Claude Haiku 5.5 (US)",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 0.11,
-          "output": 0.55
-        }
-      },
-      {
-        "id": "au.anthropic.claude-haiku-5-5",
-        "displayName": "Claude Haiku 5.5 (AU)",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 0.11,
-          "output": 0.55
-        }
-      },
-      {
-        "id": "us.openai.gpt-6.1-sol",
-        "displayName": "GPT-6.1 Sol (US)",
+        "id": "us.openai.gpt-6.2-sol",
+        "displayName": "GPT-6.2 Sol (US)",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
@@ -5003,8 +5064,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "openai.gpt-6.1-sol",
-        "displayName": "GPT-6.1 Sol",
+        "id": "openai.gpt-6.2-sol",
+        "displayName": "GPT-6.2 Sol",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
@@ -5016,8 +5077,21 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "global.openai.gpt-6.1-sol",
-        "displayName": "GPT-6.1 Sol (Global)",
+        "id": "openai.gpt-6.2-astra",
+        "displayName": "GPT-6.2 Astra",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 8.8,
+          "output": 44
+        }
+      },
+      {
+        "id": "global.openai.gpt-6.2-sol",
+        "displayName": "GPT-6.2 Sol (Global)",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
@@ -5029,42 +5103,107 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "anthropic.claude-sonnet-5-5",
-        "displayName": "Claude Sonnet 5.5",
+        "id": "us.openai.gpt-6.2-astra",
+        "displayName": "GPT-6.2 Astra (US)",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 1000000,
+        "contextWindow": 1050000,
         "maxOutputTokens": 128000,
         "cost": {
-          "input": 2,
-          "output": 10
+          "input": 8.8,
+          "output": 44
         }
       },
       {
-        "id": "global.anthropic.claude-sonnet-5-5",
-        "displayName": "Claude Sonnet 5.5 (Global)",
+        "id": "global.openai.gpt-6.2-astra",
+        "displayName": "GPT-6.2 Astra (Global)",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 1000000,
+        "contextWindow": 1050000,
         "maxOutputTokens": 128000,
         "cost": {
-          "input": 2,
-          "output": 10
+          "input": 8,
+          "output": 40
         }
       },
       {
-        "id": "us.anthropic.claude-sonnet-5-5",
-        "displayName": "Claude Sonnet 5.5 (US)",
+        "id": "global.anthropic.claude-fable-5-2",
+        "displayName": "Claude Fable 5.2 (Global)",
         "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "cost": {
-          "input": 2.2,
-          "output": 11
+          "input": 8,
+          "output": 40
+        }
+      },
+      {
+        "id": "anthropic.claude-fable-5-2",
+        "displayName": "Claude Fable 5.2",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 8.8,
+          "output": 44
+        }
+      },
+      {
+        "id": "us.anthropic.claude-fable-5-2",
+        "displayName": "Claude Fable 5.2 (US)",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 8.8,
+          "output": 44
+        }
+      },
+      {
+        "id": "global.openai.gpt-6.1-terra",
+        "displayName": "GPT-6.1 Terra (Global)",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 1,
+          "output": 5
+        }
+      },
+      {
+        "id": "us.openai.gpt-6.1-terra",
+        "displayName": "GPT-6.1 Terra (US)",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 1.1,
+          "output": 5.5
+        }
+      },
+      {
+        "id": "openai.gpt-6.1-terra",
+        "displayName": "GPT-6.1 Terra",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 1.1,
+          "output": 5.5
         }
       }
     ]
@@ -5081,6 +5220,58 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "defaultEnvVar": "AZURE_RESOURCE_NAME",
     "hasLogo": true,
     "models": [
+      {
+        "id": "gpt-6.2-sol",
+        "displayName": "GPT-6.2 Sol",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 2,
+          "output": 10
+        }
+      },
+      {
+        "id": "gpt-6.2-astra",
+        "displayName": "GPT-6.2 Astra",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 8,
+          "output": 40
+        }
+      },
+      {
+        "id": "claude-fable-5-2",
+        "displayName": "Claude Fable 5.2",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 8,
+          "output": 40
+        }
+      },
+      {
+        "id": "gpt-6.1-terra",
+        "displayName": "GPT-6.1 Terra",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1050000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 1,
+          "output": 5
+        }
+      },
       {
         "id": "claude-haiku-5-5",
         "displayName": "Claude Haiku 5.5",
@@ -5121,19 +5312,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "claude-opus-5-5",
-        "displayName": "Claude Opus 5.5",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 4,
-          "output": 20
-        }
-      },
-      {
         "id": "gpt-6-luna",
         "displayName": "GPT-6 Luna",
         "supportsVision": true,
@@ -5144,6 +5322,19 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "cost": {
           "input": 0.1,
           "output": 0.5
+        }
+      },
+      {
+        "id": "claude-opus-5-5",
+        "displayName": "Claude Opus 5.5",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 4,
+          "output": 20
         }
       },
       {
@@ -5166,7 +5357,11 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 500000,
-        "maxOutputTokens": 500000
+        "maxOutputTokens": 500000,
+        "cost": {
+          "input": 2,
+          "output": 6
+        }
       },
       {
         "id": "deepseek-v4.1-flash",
@@ -5175,58 +5370,10 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1000000,
-        "maxOutputTokens": 128000
-      },
-      {
-        "id": "gpt-6-astra",
-        "displayName": "GPT-6 Astra",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1050000,
         "maxOutputTokens": 128000,
         "cost": {
-          "input": 10,
-          "output": 50
-        }
-      },
-      {
-        "id": "claude-fable-5-1",
-        "displayName": "Claude Fable 5.1",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 10,
-          "output": 50
-        }
-      },
-      {
-        "id": "grok-4.6",
-        "displayName": "Grok 4.6",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 200000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 2,
-          "output": 6
-        }
-      },
-      {
-        "id": "claude-opus-5",
-        "displayName": "Claude Opus 5",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 5,
-          "output": 25
+          "input": 0.3,
+          "output": 1.2
         }
       }
     ]
@@ -5243,6 +5390,75 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "defaultEnvVar": "GOOGLE_VERTEX_PROJECT",
     "hasLogo": true,
     "models": [
+      {
+        "id": "gemini-4-neon",
+        "displayName": "Gemini 4 Neon",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536,
+        "cost": {
+          "input": 3,
+          "output": 15
+        }
+      },
+      {
+        "id": "gemini-4-hydrogen",
+        "displayName": "Gemini 4 Hydrogen",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536,
+        "cost": {
+          "input": 1.5,
+          "output": 7.5
+        }
+      },
+      {
+        "id": "gemini-4-carbon",
+        "displayName": "Gemini 4 Carbon",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536,
+        "cost": {
+          "input": 2,
+          "output": 10
+        }
+      },
+      {
+        "id": "claude-fable-5-2@default",
+        "displayName": "Claude Fable 5.2",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "cost": {
+          "input": 8,
+          "output": 40
+        }
+      },
+      {
+        "id": "gemini-4-argon",
+        "displayName": "Gemini 4 Argon",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536,
+        "cost": {
+          "input": 2,
+          "output": 10
+        }
+      },
       {
         "id": "claude-haiku-5-5@default",
         "displayName": "Claude Haiku 5.5",
@@ -5335,72 +5551,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
           "input": 0.75,
           "output": 3.75
         }
-      },
-      {
-        "id": "xai/grok-4.6",
-        "displayName": "Grok 4.6",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 524288,
-        "maxOutputTokens": 500000,
-        "cost": {
-          "input": 2,
-          "output": 6
-        }
-      },
-      {
-        "id": "claude-opus-5@default",
-        "displayName": "Claude Opus 5",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 5,
-          "output": 25
-        }
-      },
-      {
-        "id": "gemini-3.5-flash-lite",
-        "displayName": "Gemini 3.5 Flash Lite",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 65536,
-        "cost": {
-          "input": 0.3,
-          "output": 2.5
-        }
-      },
-      {
-        "id": "claude-sonnet-5@default",
-        "displayName": "Claude Sonnet 5",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 128000,
-        "cost": {
-          "input": 2,
-          "output": 10
-        }
-      },
-      {
-        "id": "zai-org/glm-5.2-maas",
-        "displayName": "GLM-5.2",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 64000,
-        "cost": {
-          "input": 1.4,
-          "output": 4.4
-        }
       }
     ]
   },
@@ -5467,8 +5617,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 1000000,
         "maxOutputTokens": 384000,
         "cost": {
-          "input": 0.2,
-          "output": 0.4
+          "input": 0.44,
+          "output": 1.32
         }
       },
       {
@@ -5548,8 +5698,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 1000000,
         "maxOutputTokens": 65536,
         "cost": {
-          "input": 0.1875,
-          "output": 1.125
+          "input": 0.25,
+          "output": 1.5
         }
       },
       {
@@ -5567,16 +5717,17 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "qwen3.6-max-preview",
-        "displayName": "Qwen3.6 Max Preview",
-        "supportsVision": false,
+        "id": "qwen3.6-35b-a3b",
+        "displayName": "Qwen3.6 35B-A3B",
+        "supportsVision": true,
+        "supportsVideo": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 262144,
         "maxOutputTokens": 65536,
         "cost": {
-          "input": 1.3,
-          "output": 7.8
+          "input": 0.375,
+          "output": 2.25
         }
       }
     ]
@@ -5642,6 +5793,34 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
+        "id": "kimi-k3.1-pro",
+        "displayName": "Kimi K3.1 Pro",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 1048576,
+        "cost": {
+          "input": 1.9437,
+          "output": 10.1671
+        }
+      },
+      {
+        "id": "kimi-k3.1-pro-highspeed",
+        "displayName": "Kimi K3.1 Pro Highspeed",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 1048576,
+        "cost": {
+          "input": 3.8874,
+          "output": 20.3342
+        }
+      },
+      {
         "id": "kimi-k3",
         "displayName": "Kimi K3",
         "supportsVision": true,
@@ -5651,8 +5830,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 1048576,
         "maxOutputTokens": 1048576,
         "cost": {
-          "input": 3,
-          "output": 15
+          "input": 2.9879,
+          "output": 14.9395
         }
       },
       {
@@ -5665,8 +5844,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 262144,
         "maxOutputTokens": 262144,
         "cost": {
-          "input": 0.95,
-          "output": 4
+          "input": 0.9711,
+          "output": 4.0337
         }
       },
       {
@@ -5679,8 +5858,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 262144,
         "maxOutputTokens": 262144,
         "cost": {
-          "input": 1.9,
-          "output": 8
+          "input": 1.9421,
+          "output": 8.0673
         }
       },
       {
@@ -5693,8 +5872,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 262144,
         "maxOutputTokens": 262144,
         "cost": {
-          "input": 0.95,
-          "output": 4
+          "input": 0.9711,
+          "output": 4.0337
         }
       }
     ]
@@ -5721,8 +5900,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 1000000,
         "maxOutputTokens": 131072,
         "cost": {
-          "input": 0.37,
-          "output": 1.25
+          "input": 0.29879,
+          "output": 1.04577
         }
       },
       {
@@ -5743,8 +5922,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 1000000,
         "maxOutputTokens": 131072,
         "cost": {
-          "input": 0.15,
-          "output": 0.5
+          "input": 0.11952,
+          "output": 0.41831
         }
       },
       {
@@ -5764,8 +5943,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 1000000,
         "maxOutputTokens": 131072,
         "cost": {
-          "input": 1.4,
-          "output": 4.4
+          "input": 1.19516,
+          "output": 4.18306
         }
       },
       {
@@ -5785,8 +5964,21 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 1000000,
         "maxOutputTokens": 131072,
         "cost": {
-          "input": 1.4,
-          "output": 4.4
+          "input": 1.19516,
+          "output": 4.18306
+        }
+      },
+      {
+        "id": "glm-5.1",
+        "displayName": "GLM-5.1",
+        "supportsVision": false,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 200000,
+        "maxOutputTokens": 131072,
+        "cost": {
+          "input": 0.89637,
+          "output": 3.58548
         }
       },
       {
@@ -5799,21 +5991,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 200000,
         "maxOutputTokens": 131072,
         "cost": {
-          "input": 5,
-          "output": 22
-        }
-      },
-      {
-        "id": "glm-5.1",
-        "displayName": "GLM-5.1",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 200000,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 1.4,
-          "output": 4.4
+          "input": 0.74698,
+          "output": 3.28669
         }
       },
       {
@@ -5825,8 +6004,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 204800,
         "maxOutputTokens": 131072,
         "cost": {
-          "input": 1,
-          "output": 3.2
+          "input": 0.59758,
+          "output": 2.68911
         }
       },
       {
@@ -5838,8 +6017,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 200000,
         "maxOutputTokens": 131072,
         "cost": {
-          "input": 0.07,
-          "output": 0.4
+          "input": 0.0747,
+          "output": 0.44819
         }
       },
       {
@@ -5946,7 +6125,7 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
       {
         "id": "google/gemma-4-12B-it",
         "displayName": "Gemma 4 12B IT",
-        "supportsVision": false,
+        "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": false,
         "contextWindow": 262144,
@@ -5954,19 +6133,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "cost": {
           "input": 0.1,
           "output": 0.3
-        }
-      },
-      {
-        "id": "nex-agi/Nex-N2-Pro",
-        "displayName": "Nex-N2-Pro",
-        "supportsVision": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 262144,
-        "maxOutputTokens": 256000,
-        "cost": {
-          "input": 0.5,
-          "output": 2.5
         }
       },
       {
@@ -5983,19 +6149,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "deepseek-ai/DeepSeek-V4-Flash",
-        "displayName": "DeepSeek V4 Flash",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1000000,
-        "maxOutputTokens": 384000,
-        "cost": {
-          "input": 0.13,
-          "output": 0.28
-        }
-      },
-      {
         "id": "deepseek-ai/DeepSeek-V4-Pro",
         "displayName": "DeepSeek V4 Pro",
         "supportsVision": false,
@@ -6009,9 +6162,22 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
+        "id": "deepseek-ai/DeepSeek-V4-Flash",
+        "displayName": "DeepSeek V4 Flash",
+        "supportsVision": false,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 384000,
+        "cost": {
+          "input": 0.13,
+          "output": 0.28
+        }
+      },
+      {
         "id": "Qwen/Qwen3.6-27B",
         "displayName": "Qwen3.6 27B",
-        "supportsVision": false,
+        "supportsVision": true,
         "supportsTools": true,
         "supportsReasoning": false,
         "contextWindow": 262144,
@@ -6019,6 +6185,19 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "cost": {
           "input": 0.3,
           "output": 3.2
+        }
+      },
+      {
+        "id": "moonshotai/Kimi-K2.6",
+        "displayName": "moonshotai/Kimi-K2.6",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 262000,
+        "maxOutputTokens": 262000,
+        "cost": {
+          "input": 0.77,
+          "output": 3.4
         }
       }
     ]
@@ -6036,6 +6215,20 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
+        "id": "MiniMax-M3.1-Flash",
+        "displayName": "MiniMax-M3.1-Flash",
+        "supportsVision": true,
+        "supportsVideo": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 524288,
+        "cost": {
+          "input": 0.1494,
+          "output": 0.5976
+        }
+      },
+      {
         "id": "MiniMax-M3",
         "displayName": "MiniMax-M3",
         "supportsVision": true,
@@ -6043,62 +6236,10 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 1000000,
-        "maxOutputTokens": 512000,
+        "maxOutputTokens": 524288,
         "cost": {
-          "input": 0.3,
-          "output": 1.2
-        }
-      },
-      {
-        "id": "MiniMax-M2.7",
-        "displayName": "MiniMax-M2.7",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 204800,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 0.3,
-          "output": 1.2
-        }
-      },
-      {
-        "id": "MiniMax-M2.7-highspeed",
-        "displayName": "MiniMax-M2.7-highspeed",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 204800,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 0.6,
-          "output": 2.4
-        }
-      },
-      {
-        "id": "MiniMax-M2.5-highspeed",
-        "displayName": "MiniMax-M2.5-highspeed",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 204800,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 0.6,
-          "output": 2.4
-        }
-      },
-      {
-        "id": "MiniMax-M2.5",
-        "displayName": "MiniMax-M2.5",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 204800,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 0.3,
-          "output": 1.2
+          "input": 0.3137,
+          "output": 1.2549
         }
       }
     ]
@@ -6147,6 +6288,19 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "defaultEnvVar": "TENCENT_TOKENHUB_API_KEY",
     "hasLogo": true,
     "models": [
+      {
+        "id": "hy4",
+        "displayName": "Hy4",
+        "supportsVision": true,
+        "supportsTools": true,
+        "supportsReasoning": true,
+        "contextWindow": 1048576,
+        "maxOutputTokens": 65536,
+        "cost": {
+          "input": 0.834,
+          "output": 2.501
+        }
+      },
       {
         "id": "hy4-preview",
         "displayName": "Hy4 preview",
@@ -6199,35 +6353,7 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "supportsVideo": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "contextWindow": 256000,
-        "maxOutputTokens": 256000,
-        "cost": {
-          "input": 0.8906,
-          "output": 4.45301
-        }
-      },
-      {
-        "id": "doubao-seed-2-1-turbo-260628",
-        "displayName": "Seed 2.1 Turbo",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 256000,
-        "maxOutputTokens": 256000,
-        "cost": {
-          "input": 0.4453,
-          "output": 2.22651
-        }
-      },
-      {
-        "id": "doubao-seed-evolving",
-        "displayName": "Seed Evolving",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 256000,
+        "contextWindow": 1024000,
         "maxOutputTokens": 256000,
         "cost": {
           "input": 0.8906,
@@ -6249,35 +6375,31 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "doubao-seed-2-0-pro-260215",
-        "displayName": "Seed 2.0 Pro",
+        "id": "doubao-seed-evolving",
+        "displayName": "Seed Evolving",
         "supportsVision": true,
         "supportsVideo": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "thinkingLevelMap": {
-          "xhigh": null,
-          "max": null
-        },
-        "contextWindow": 256000,
-        "maxOutputTokens": 128000,
+        "contextWindow": 1024000,
+        "maxOutputTokens": 256000,
         "cost": {
-          "input": 0.47499,
-          "output": 2.37494
+          "input": 0.8906,
+          "output": 4.45301
         }
       },
       {
-        "id": "doubao-seed-2-0-lite-260428",
-        "displayName": "Seed 2.0 Lite",
+        "id": "doubao-seed-2-1-turbo-260628",
+        "displayName": "Seed 2.1 Turbo",
         "supportsVision": true,
         "supportsVideo": true,
         "supportsTools": true,
         "supportsReasoning": true,
         "contextWindow": 256000,
-        "maxOutputTokens": 131072,
+        "maxOutputTokens": 256000,
         "cost": {
-          "input": 0.08906,
-          "output": 0.53436
+          "input": 0.4453,
+          "output": 2.22651
         }
       },
       {
@@ -6295,21 +6417,17 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         }
       },
       {
-        "id": "doubao-seed-2-0-code-preview-260215",
-        "displayName": "Seed 2.0 Code",
+        "id": "doubao-seed-2-0-lite-260428",
+        "displayName": "Seed 2.0 Lite",
         "supportsVision": true,
         "supportsVideo": true,
         "supportsTools": true,
         "supportsReasoning": true,
-        "thinkingLevelMap": {
-          "xhigh": null,
-          "max": null
-        },
-        "contextWindow": 262144,
+        "contextWindow": 256000,
         "maxOutputTokens": 131072,
         "cost": {
-          "input": 0.47499,
-          "output": 2.37494
+          "input": 0.08906,
+          "output": 0.53436
         }
       }
     ]
@@ -6336,8 +6454,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 1000000,
         "maxOutputTokens": 65536,
         "cost": {
-          "input": 0.959,
-          "output": 2.741
+          "input": 1.04613,
+          "output": 2.98895
         }
       },
       {
@@ -6350,8 +6468,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 256000,
         "maxOutputTokens": 256000,
         "cost": {
-          "input": 0.185,
-          "output": 1.11
+          "input": 0.20175,
+          "output": 1.21052
         }
       },
       {
@@ -6363,8 +6481,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 256000,
         "maxOutputTokens": 256000,
         "cost": {
-          "input": 0.1,
-          "output": 0.3
+          "input": 0.10461,
+          "output": 0.31384
         }
       },
       {
@@ -6376,8 +6494,8 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "contextWindow": 256000,
         "maxOutputTokens": 256000,
         "cost": {
-          "input": 0.1,
-          "output": 0.3
+          "input": 0.10461,
+          "output": 0.31384
         }
       },
       {
@@ -6455,127 +6573,6 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
           "input": 4.35,
           "output": 8.7
         }
-      },
-      {
-        "id": "mimo-v2.5",
-        "displayName": "MiMo-V2.5",
-        "supportsVision": true,
-        "supportsVideo": true,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 0.14,
-          "output": 0.28
-        }
-      },
-      {
-        "id": "mimo-v2.5-pro",
-        "displayName": "MiMo-V2.5-Pro",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 131072,
-        "cost": {
-          "input": 0.435,
-          "output": 0.87
-        }
-      }
-    ]
-  },
-  {
-    "id": "zcode",
-    "displayName": "ZCode Coding Plan",
-    "group": "subscription",
-    "kind": "chat",
-    "protocol": "anthropic-messages",
-    "baseUrl": "https://zcode.z.ai/api/v1/zcode-plan/anthropic",
-    "apiKeyUrl": "https://zcode.z.ai",
-    "requiresApiKey": true,
-    "hasLogo": false,
-    "supportsOAuth": true,
-    "models": [
-      {
-        "id": "GLM-5.2",
-        "displayName": "GLM-5.2",
-        "supportsVision": false,
-        "supportsTools": true,
-        "supportsReasoning": true,
-        "contextWindow": 1048576,
-        "maxOutputTokens": 131072
-      }
-    ]
-  },
-  {
-    "id": "siliconflow-stt",
-    "displayName": "硅基流动 SenseVoice",
-    "group": "stt",
-    "kind": "stt",
-    "protocol": "openai-completions",
-    "baseUrl": "https://api.siliconflow.cn/v1",
-    "apiKeyUrl": "https://cloud.siliconflow.cn/account/ak",
-    "requiresApiKey": true,
-    "defaultEnvVar": "SILICONFLOW_API_KEY",
-    "hasLogo": true,
-    "models": [
-      {
-        "id": "FunAudioLLM/SenseVoiceSmall",
-        "displayName": "SenseVoice Small"
-      }
-    ]
-  },
-  {
-    "id": "local-stt",
-    "displayName": "本机语音识别",
-    "group": "stt",
-    "kind": "stt",
-    "protocol": "openai-completions",
-    "baseUrl": "http://127.0.0.1:7860",
-    "apiKeyUrl": "https://github.com/FunAudioLLM/SenseVoice",
-    "requiresApiKey": false,
-    "hasLogo": false,
-    "models": [
-      {
-        "id": "SenseVoiceSmall",
-        "displayName": "SenseVoice Small"
-      }
-    ]
-  },
-  {
-    "id": "local-tts",
-    "displayName": "本机语音合成",
-    "group": "tts",
-    "kind": "tts",
-    "protocol": "openai-completions",
-    "baseUrl": "http://127.0.0.1:8880/v1",
-    "apiKeyUrl": "https://github.com/remsky/Kokoro-FastAPI",
-    "requiresApiKey": false,
-    "hasLogo": false,
-    "models": [
-      {
-        "id": "kokoro",
-        "displayName": "Kokoro",
-        "ttsVoice": "zf_xiaobei"
-      }
-    ]
-  },
-  {
-    "id": "deepseek-search",
-    "displayName": "DeepSeek（网页检索）",
-    "group": "search",
-    "kind": "search",
-    "protocol": "openai-completions",
-    "baseUrl": "https://api.deepseek.com",
-    "apiKeyUrl": "https://platform.deepseek.com/api_keys",
-    "requiresApiKey": true,
-    "defaultEnvVar": "DEEPSEEK_API_KEY",
-    "hasLogo": true,
-    "models": [
-      {
-        "id": "search",
-        "displayName": "网页搜索（/v1/tools/search）"
       }
     ]
   },

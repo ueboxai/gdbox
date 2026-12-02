@@ -108,6 +108,14 @@ import {
 import { releaseAll, runWithLockOwner, teamRootOf } from './assetLock'
 import { ACCEPTANCE_JUDGES, isAuditorTool, type GoalVerdict } from './goalLoop'
 import { buildAcceptancePrompt, buildMemberFraming, buildProducerBrief } from './team/teamPrompt'
+import {
+  acceptanceCommitments,
+  createPmAskTool,
+  createPmBriefTool,
+  createPmReportTool,
+  gatePmTeamTools,
+  readPmContract
+} from './team/pmContract'
 import { memberFileBase, type TeamMember, type TeamModel, type TeamStore } from './team/teamStore'
 import { loadTeamModels, type TeamModels } from './team/teamModels'
 import type { TeamSnapshots } from './team/snapshots'
@@ -271,6 +279,12 @@ export interface SessionContext {
   /** 模型菜单里的「快速」（Codex 订阅的 priority 档），见 `supportsFastMode` */
   fastMode?: boolean
   modelRequest?: ModelRequest
+  /**
+   * `task` 子任务改用这个模型，主对话不变（工头一个模型、工人另一个）。
+   * 现在只有本机调试端点传（`/api/debug/agent` 的 `subAgentModel`），量混搭的成本和质量；
+   * 子 agent 自己不再派活，所以不往下传
+   */
+  subAgentModel?: TeamModel
   /** 向用户发起审批。省略则等同 yolo（无人值守场景，如定时任务） */
   requestApproval?: ApprovalDeps['request']
   /**
@@ -314,6 +328,16 @@ export interface SessionContext {
     snapshots?: TeamSnapshots
     /** 当场对话：谁在跑、插话、回执、后台派活（`core/team/teamLive.ts`） */
     live?: TeamLive
+    /**
+     * 项目经理模式（`/pm`）：多 `pm_brief` / `pm_report` 两个工具，招人派活过确认单的闸门，
+     * 验收按确认单逐条判。见 `core/team/pmContract.ts`
+     */
+    pm?: {
+      /** 最近一次验收结论，以及之后工程有没有再改过。交付（`pm_report` final）前要过 */
+      verdict: () => Promise<{ verdict: 'pass' | 'fail' | 'blocked' | null; stale: boolean }>
+      /** 确认单、阶段成果变了，推给界面 */
+      onChange?: () => void
+    }
   }
   /**
    * 这个子 agent 是工作室里的一个队员：人设进系统提示词，手上多一个任务板工具。
@@ -1322,6 +1346,8 @@ export async function runSubAgent(
   const subId = input.member
     ? `${parent.sessionId}:mate-${memberFileBase(input.member.name)}`
     : `${parent.sessionId}:sub-${++subAgentSeq}`
+  // 队员按自己的名册走，`subAgentModel` 只管 `task` 子任务
+  const pinned = input.model ?? (input.member ? undefined : parent.subAgentModel)
 
   const { agent, allTools, compactHistory } = await createUnrealAgent({
     ...parent,
@@ -1340,8 +1366,8 @@ export async function runSubAgent(
       // 钉了模型（队员的、MCP 调用方点名的）就用它（带图时仍按能力位换视觉模型，同主对话）。
       // 老名册的 `fast` 档走用户绑的对话模型；没绑会按角色回落链退回 agent 模型。
       // 会话钉住的是 agent 那一档，不能带过来 —— 带着的话钉子会顶掉 chat 的绑定
-      ...(input.model
-        ? { pin: input.model }
+      ...(pinned
+        ? { pin: pinned }
         : input.member?.tier === 'fast' && !input.member.model
           ? { role: 'chat' as const, pin: undefined }
           : {})
@@ -1633,9 +1659,14 @@ export function createTeamRunners(
       if (!team) throw new Error('不是团队，没有验收')
       // 验收员什么都不带：不看制作过程，只看交付说明和游戏本身。
       // 不给审批通道，理由同 `/goal` 的审计员：它的授权边界就是 `isAuditorTool`
+      // 项目经理模式按甲方确认过的承诺判，不按通用交付标准
+      const commitments = team.pm
+        ? acceptanceCommitments(await readPmContract(team.store.dirs.stateDir))
+        : undefined
       const result = await runSubAgent(ctx, {
         prompt: buildAcceptancePrompt({
           objective: team.objective,
+          ...(commitments ? { commitments } : {}),
           ...(team.latestRequest ? { latestRequest: team.latestRequest } : {}),
           report,
           howToPlay,
@@ -1682,7 +1713,7 @@ function teamToolsFor(
     .filter((ns) => ns !== 'core')
     .sort()
 
-  return createTeamTools({
+  const tools = createTeamTools({
     store: team.store,
     sessionId: ctx.sessionId,
     objective: team.objective,
@@ -1693,6 +1724,19 @@ function teamToolsFor(
     ...(team.snapshots ? { snapshots: team.snapshots, champion: championPort() } : {}),
     ...(team.live ? { live: team.live } : {})
   })
+  if (!team.pm) return tools
+  // 项目经理模式：招人派活过确认单的闸门，另加出确认单、交阶段成果、问甲方三个工具
+  const pmDeps = {
+    stateDir: team.store.dirs.stateDir,
+    verdict: team.pm.verdict,
+    ...(team.pm.onChange ? { onChange: team.pm.onChange } : {})
+  }
+  return [
+    ...gatePmTeamTools(tools, pmDeps.stateDir),
+    createPmBriefTool(pmDeps),
+    createPmReportTool(pmDeps),
+    createPmAskTool(pmDeps)
+  ] as unknown as UnrealAgentTool<never>[]
 }
 
 /**
@@ -2070,7 +2114,8 @@ export function buildSystemPrompt(
     (ctx.team && !ctx.isSubAgent
       ? buildProducerBrief({
           objective: ctx.team.objective,
-          workspaceDir: ctx.team.store.dirs.workspaceDir
+          workspaceDir: ctx.team.store.dirs.workspaceDir,
+          ...(ctx.team.pm ? { pm: true } : {})
         }) + '\n'
       : '') +
     `\n<environment>\n${environment.join('\n')}\n</environment>\n`

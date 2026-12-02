@@ -69,6 +69,14 @@ describe('filterSkills', () => {
     ])
     expect(filterSkills(SKILLS, { query: '灰盒', source: 'user' })).toEqual([])
   })
+
+  it('界面上显示的中文名和中文说明也能搜到', () => {
+    const localized = (skill: SkillEntry): string[] =>
+      skill.name === 'Blender-UE-Pipeline' ? ['Blender 互通', '精修后导回引擎'] : []
+    expect(
+      filterSkills(SKILLS, { query: '导回', source: 'all', localized }).map((s) => s.name)
+    ).toEqual(['Blender-UE-Pipeline'])
+  })
 })
 
 describe('countSkillsBySource', () => {

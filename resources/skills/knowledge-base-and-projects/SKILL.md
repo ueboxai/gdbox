@@ -3,132 +3,123 @@ name: knowledge-base-and-projects
 description: Read and add sources to the user's knowledge base, list the Godot projects registered in 我的项目, tidy that project list into collections and pins, bring assets from the box's library into a Godot project, and check or manage the box itself (its assistant's past conversations, stuck imports, skills, third-party MCP servers, backups). Use when the user wants researched material saved to a knowledge base, wants to recall material from the bound knowledge base, wants their projects grouped, sorted or pinned on the home screen ("按 Godot 版本把工程分个组"), wants assets from their library put into a Godot project, or asks about the box itself ("盒子里刚才那个对话", "导入卡住了", "关掉这个技能"). Do not use for a standalone note: notes are an internal knowledge-base source type and have no separate user-facing entrance.
 ---
 
-# Knowledge base and projects
+# 知识库与项目
 
-Nothing here needs the Godot editor running. Projects are folders on disk; the box keeps a list
-of them (我的项目) and a library of assets beside them.
+这里没有任何操作需要 Godot 编辑器在运行。项目就是磁盘上的文件夹；盒子维护一份项目列表
+（我的项目），旁边还有一个资产库。
 
-## Knowledge base
+## 知识库
 
-A text source is an implementation detail inside a knowledge base. Saving research belongs in a
-knowledge base, not in a note — `create_note` writes an asset's or folder's "detailed note", which
-is a different thing with a different entrance (the asset library's details panel).
+文本来源是知识库内部的实现细节。保存调研内容应该放进知识库，不是放进笔记——
+`create_note` 写的是资产或文件夹的"详细备注"，那是另一回事，入口也不同（资产库的详情面板）。
 
-Notes are the other half, and they are separate from knowledge bases:
+笔记是另一半，和知识库是分开的：
 
-- `search_notes` — search or list the user's notes.
-- `get_note` — read one in full.
+- `search_notes` —— 搜索或列出用户的笔记。
+- `get_note` —— 完整读取一条。
 
-Reach for these when the user refers to something they wrote down ("我之前记过"), rather than to
-research they collected. Searching the knowledge base for it will come back empty and read as
-"you never wrote that", which is worse than looking in the right place.
+用户提到自己写下的东西（"我之前记过"）时，用这两个，而不是用于他们收集的调研内容。
+去知识库里搜会搜不到，读起来就像"你从没写过这个"，这比去对的地方找要糟。
 
-Knowledge-base tools use the knowledge base currently bound to the conversation when one exists:
+存在已绑定对话的知识库时，知识库工具使用当前绑定的那个：
 
-- `search_notebook_sources` searches its existing sources.
-- `add_notebook_source` adds either a web page or a text source. If no knowledge base is bound, it
-  creates a new one so the result still has a real user-facing home.
+- `search_notebook_sources` 搜索其已有的来源。
+- `add_notebook_source` 添加网页或文本来源。没有绑定知识库时，它会
+  新建一个，让结果仍然有一个用户看得到的归宿。
 
-Outside the box (a client connected over MCP) there is no bound knowledge base. There
-`search_notebook_sources` searches every knowledge base unless you pass `notebook` with a title, and
-`add_notebook_source` saves into the knowledge base whose title matches `notebookTitle`, creating
-one only when none matches — pass it whenever the user said where the material goes.
+在盒子之外（通过 MCP 连接的客户端）没有绑定的知识库。此时
+`search_notebook_sources` 会搜索所有知识库，除非用 `notebook` 传入标题；
+`add_notebook_source` 保存到标题与 `notebookTitle` 匹配的知识库，
+没有匹配时才新建——用户说过资料放哪里，就一定要传它。
 
-Inside the box, if the user names an existing knowledge base but the conversation is not bound to
-it, tell them to type `/wiki` and choose that target before saving. Do not create a duplicate with the same name.
-Never fall back to a note, a local file, or the chat transcript.
+在盒子内部，如果用户指定了一个已有的知识库，但对话没有绑定它，
+告诉他们先输入 `/wiki` 并选择该目标再保存。不要新建同名的重复项。
+绝不要退而求其次改存成笔记、本地文件或聊天记录。
 
-For a web source, give `add_notebook_source` its URL and let the tool fetch the page. For a report
-you wrote, give it a clear title and Markdown content. Only say the material was saved after the
-tool succeeds, and name the knowledge base reported by the tool so the user knows exactly where
-to verify it.
+对网页来源，把 URL 交给 `add_notebook_source`，让工具自己抓取页面。对你写的
+报告，给它清晰的标题和 Markdown 内容。工具成功之后才能说资料已保存，
+并说出工具返回的知识库名称，让用户确切知道去哪里核对。
 
-## Projects
+## 项目
 
-Two tools, split by what they touch:
+两个工具，按动的东西分开：
 
-**`project_list`** (read-only, never asks) — every Godot project registered in 我的项目: its
-`projectKey`, name, Godot version, folder, whether the folder is still on disk, whether an editor is
-connected right now, plus the collections. Pass `keyword` to narrow by name or path.
+**`project_list`**（只读，从不询问）—— 我的项目里登记的每个 Godot 项目：
+`projectKey`、名称、Godot 版本、文件夹、文件夹是否还在磁盘上、此刻是否有编辑器连着，
+以及所有集合。传 `keyword` 可以按名称或路径缩小范围。
 
-**`project_organize`** (tidies the list, touches no project files) — `group_projects`,
-`ungroup_projects`, `pin_projects`, `update_collection`, `delete_collection`.
+**`project_organize`**（整理列表，不动任何工程文件）—— `group_projects`、
+`ungroup_projects`、`pin_projects`、`update_collection`、`delete_collection`。
 
-There is no tool that creates a project or opens one in the editor. When the user wants a new
-project, the folder plus a `project.godot` is a project — but ask before writing one, and tell them
-to open it from Godot (or add it to 我的项目 in the box) so it shows up on the home screen.
+没有创建项目或在编辑器里打开项目的工具。用户要新项目时，一个文件夹加一个 `project.godot`
+就是一个项目——但写之前先问，并告诉用户从 Godot 里打开它（或在盒子里把它加进我的项目），
+这样它才会出现在首页。
 
-### Tidying the project list
+### 整理项目列表
 
-"按 Godot 版本帮我把项目分个组" is `project_organize`, one call per group:
+"按 Godot 版本帮我把项目分个组"用 `project_organize`，每组一次调用：
 
 ```
-project_list()                      → godotVersion per project, plus collections
+project_list()                      → 每个项目的 godotVersion，以及所有集合
 project_organize(action: "group_projects", collection: "Godot 4.3", projects: [...])
 ```
 
-Read `project_list` first. It reports which collections exist (empty ones included) and which
-projects are in them, so you do not re-sort projects that are already grouped and do not create a
-second collection with a name that is taken.
+先读 `project_list`。它会报告有哪些集合（空的也算）以及每个集合里有哪些项目，
+这样不会重新整理已经分好组的项目，也不会新建一个与现有名称重复的集合。
 
-`group_projects` creates the collection when it does not exist yet and fills it in the same call.
+`group_projects` 在集合还不存在时会创建它，并在同一次调用里填入项目。
 
-**A project can sit in several collections at once.** Adding it to B does not take it out of A — the
-user can group by version and by purpose side by side. To take it out of one collection, use
-`ungroup_projects` naming that collection; without a collection it leaves all of them.
+**一个项目可以同时在多个集合里。** 把它加进 B 不会把它从 A 里移出——用户可以
+按版本和按用途并排分组。要把它从某个集合里拿出来，用 `ungroup_projects` 并指定那个集合；
+不指定集合时，它会离开所有集合。
 
-`delete_collection` dissolves the grouping only. Every project stays in the list. Deleting projects
-is not something this tool does.
+`delete_collection` 只解散分组。所有项目仍留在列表里。删除项目不是这个工具能做的。
 
-Collection colours, icons and descriptions are not exposed, because no screen renders them. If the
-user asks for a coloured collection, say it cannot be done rather than pretending.
+集合的颜色、图标和描述没有开放，因为没有任何界面渲染它们。用户要求带颜色的集合时，
+如实说做不到，不要假装做了。
 
-A project whose folder is no longer on disk shows up as such in `project_list`; say so instead of
-reporting it as a normal project.
+文件夹已不在磁盘上的项目，`project_list` 会如实标出；照实告诉用户，不要当成正常项目汇报。
 
-### Bringing library assets into a project
+### 把资产库的资产放进项目
 
-"把我素材库里那两把椅子放进工程" is a copy, not an import call:
+"把我素材库里那两把椅子放进工程"是复制，不是调用导入：
 
 ```
-search_assets(query: "chair")       → real_path for each hit
-project_list(keyword: "MyGame")     → the project's folder
+search_assets(query: "chair")       → 每条结果的 real_path
+project_list(keyword: "MyGame")     → 项目的文件夹
 run_shell_command: cp "<real_path>" "<project folder>/models/"
 ```
 
-Godot imports whatever lands inside the project folder — the editor does it on focus, and the next
-`godot_check` / `godot_run` does it too. Pick a folder that matches the project's existing layout
-(look with `list_local_dir` first) rather than inventing a new tree.
+落进项目文件夹的文件 Godot 会自己导入——编辑器获得焦点时会导入，下一次
+`godot_check` / `godot_run` 也会导入。按项目现有的目录结构选文件夹
+（先用 `list_local_dir` 看一眼），不要自己另起一套目录。
 
-- Only Godot-usable formats belong in a Godot project (images, `wav` / `ogg` / `mp3`, `glb` /
-  `gltf` / `obj` / `fbx`, `.tscn` / `.tres`). Leave out engine-private files from other engines and
-  say which ones you skipped.
-- When the asset is itself a Godot resource with a `.import` or `.uid` file beside it, copy those
-  too.
-- Without a shell (`run_shell_command` missing) you cannot copy binaries — give the user the
-  `real_path` list and tell them to drag the files into Godot's FileSystem panel.
-- Confirm afterwards: list the target folder, and if a scene now uses the asset, run
-  `godot_check`. A copy that "succeeded" into the wrong folder is not done.
+- Godot 项目里只放 Godot 能用的格式（图片、`wav` / `ogg` / `mp3`、`glb` /
+  `gltf` / `obj` / `fbx`、`.tscn` / `.tres`）。其他引擎的私有文件不要放，并说明跳过了哪些。
+- 资产本身是 Godot 资源、旁边带着 `.import` 或 `.uid` 文件时，把它们一起复制。
+- 没有 shell（缺少 `run_shell_command`）就没法复制二进制文件——把 `real_path` 列表给用户，
+  让他们把文件拖进 Godot 的文件系统面板。
+- 事后确认：列出目标文件夹；如果有场景用到了这个资产，跑一次 `godot_check`。
+  复制"成功"了却进错了文件夹，不算完成。
 
-## The box itself
+## 盒子本身
 
-`box_status` reads the box in one call: connected editors, import tasks (including stuck ones
-waiting for a decision), third-party MCP servers and whether they connect, skills and whether each is
-on, knowledge bases, backups. Pass `sections` when you only need one part.
+`box_status` 一次调用读取盒子的状态：已连接的编辑器、导入任务（包括卡住的、
+等待决定的）、第三方 MCP 服务器及其是否连通、技能及各自是否
+启用、知识库、备份。只需要其中一部分时传 `sections`。
 
-`box_sessions` reads the box assistant's own conversations — `list`, then `read` one. Use it when the
-user refers to work done in the box ("盒子里刚才让它做的那个") or you are picking up where it stopped.
-It shows what was said and which tools ran, not the result on disk: re-read the project files or
-the library before you tell the user what was changed.
+`box_sessions` 读取盒子助手自己的对话——先 `list`，再 `read` 其中一个。用户提到
+在盒子里做过的工作（"盒子里刚才让它做的那个"），或你要接着它停下的地方继续时用它。
+它显示说过什么、跑过哪些工具，不显示磁盘上的结果：
+告诉用户改了什么之前，先重新读项目文件或资产库。
 
-`box_manage` changes the box: `enable_skill` / `disable_skill`, `reconnect_mcp`, `remove_mcp_server`,
-`resume_import` / `abandon_import`, `reimport_asset` / `reimport_folder`, `backup_database`. Take the
-target from `box_status`, never guess it. `abandon_import` clears the server's staging area, so the
-import can no longer be resumed; say so before doing it. Restoring or deleting backups and changing
-the box's settings are not available — tell the user where to do it in the box.
+`box_manage` 修改盒子：`enable_skill` / `disable_skill`、`reconnect_mcp`、`remove_mcp_server`、
+`resume_import` / `abandon_import`、`reimport_asset` / `reimport_folder`、`backup_database`。
+目标取自 `box_status`，不要猜。`abandon_import` 会清空服务器的暂存区，
+导入之后就无法恢复；动手前要说明。恢复或删除备份、修改
+盒子的设置都做不了——告诉用户在盒子里哪里操作。
 
-## Pointing the user at a screen
+## 把用户指向某个界面
 
-There is no navigation tool. If the next step belongs in another part of the box — the asset
-library, the knowledge base, AI creation — say so in words and name the screen. The user clicks it
-themselves; you do not have a way to move them there.
+没有导航工具。如果下一步属于盒子的另一个部分——资产库、知识库、AI 创作——
+用文字说明并写出界面名称。用户自己去点；你没有办法把他们带过去。

@@ -106,6 +106,7 @@
         :model-choices="modelChoices"
         :models-loaded="modelsLoaded"
         :report-tabs="reportTabs"
+        :producer="producer"
         @select="select"
         @hover="hovered = $event"
         @reopen="emit('reopen', $event)"
@@ -146,6 +147,7 @@ import {
   type TeamActivity,
   type TeamModel,
   type TeamModelCandidate,
+  teamModelLabel,
   type TeamStateView,
   type TeamUsage,
   type TeamVerdict
@@ -159,7 +161,7 @@ import { officeStyle } from './teamOffice/officeStyle'
 import TeamQuestBoard from './teamQuest/TeamQuestBoard.vue'
 import { QUEST_VARS } from './teamQuest/questPalette'
 import { useTeamLabels } from './teamBoardLabels'
-import { buildBoardModel } from './teamBoardModel'
+import { buildBoardModel, producerMood, type ProducerView } from './teamBoardModel'
 import { teamUsageRows, usageCostIsPartial } from './teamUsage'
 import { formatTokenCount, formatUsageCost } from '../composables/tokenUsageFormat'
 
@@ -179,6 +181,8 @@ const props = defineProps<{
   sessionId?: string
   /** 队员最近的动态，旧的在前 */
   activity?: TeamActivity[]
+  /** 制作人用的模型，就是这条对话的模型。外部团队不知道，不传 */
+  producerModel?: TeamModel
 }>()
 const emit = defineEmits<{
   /** 用户点了摘要行：在右侧面板打开「团队任务」 */
@@ -212,6 +216,11 @@ onMounted(() => {
 const model = computed(() =>
   buildBoardModel(props.team, props.activity ?? [], { running: !!props.running, now: now.value })
 )
+
+const producer = computed<ProducerView>(() => ({
+  model: props.producerModel ? teamModelLabel(props.modelChoices ?? [], props.producerModel) : '',
+  ...producerMood(props.team, !!props.running)
+}))
 
 // ── 团队用量 ────────────────────────────────────────────────────────────
 
@@ -263,7 +272,7 @@ const phaseLabel = computed(() => {
 const summary = computed(() => {
   const m = model.value
   const parts = [
-    t('assistant.teamBoard.ui.people', { n: props.team.members.length }),
+    t('assistant.teamBoard.ui.people', { n: props.team.members.length + 1 }),
     phaseLabel.value
   ]
   if (m.round.length) {

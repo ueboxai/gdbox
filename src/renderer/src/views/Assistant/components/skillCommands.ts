@@ -29,10 +29,16 @@ export function parseSkillSlashQuery(value: string): string | null {
   return query
 }
 
-/** 名称精确/前缀命中排在描述命中前面，结果相同时保留发现顺序。 */
+/**
+ * 名称精确/前缀命中排在描述命中前面，结果相同时保留发现顺序。
+ *
+ * `localized` 给出界面上显示的中文名和中文说明，和描述同一档匹配 ——
+ * 原始 name/description 都是英文，不加这一路中文关键词搜不到内置技能。
+ */
 export function filterSkillCommands(
   skills: AgentV3SkillSummary[],
-  query: string
+  query: string,
+  localized?: (skill: AgentV3SkillSummary) => readonly string[]
 ): AgentV3SkillSummary[] {
   const normalized = query.trim().toLowerCase()
   if (!normalized) return skills
@@ -48,7 +54,8 @@ export function filterSkillCommands(
             ? 1
             : name.includes(normalized)
               ? 2
-              : description.includes(normalized)
+              : description.includes(normalized) ||
+                  (localized?.(skill) ?? []).some((text) => text.toLowerCase().includes(normalized))
                 ? 3
                 : Number.POSITIVE_INFINITY
       return { skill, index, score }

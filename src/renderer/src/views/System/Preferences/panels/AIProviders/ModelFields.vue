@@ -114,7 +114,7 @@ const thinkingFormat = computed<'auto' | 'adaptive' | 'budget'>({
     <div class="grid">
       <label class="field">
         <span class="field-label">{{ $t('aiProvider.model.id') }}</span>
-        <input v-model="model.id" type="text" class="field-input" placeholder="gpt-5.6" />
+        <input v-model="model.id" type="text" class="field-input" placeholder="gpt-6.2-sol" />
       </label>
 
       <label class="field">

@@ -11,7 +11,12 @@
     @contextmenu="handleContextMenu"
   >
     <div class="messages-container">
-      <div v-for="m in reversedMessages" :key="m.id" class="message-item-flipper">
+      <div
+        v-for="m in reversedMessages"
+        :key="m.id"
+        class="message-item-flipper"
+        :data-message-id="m.id"
+      >
         <div class="message-wrapper">
           <AIBubble
             v-if="m.role === 'assistant'"
@@ -438,9 +443,26 @@ function handleContextMenu(event: MouseEvent): void {
   })
 }
 
+/** 滚到某条消息并闪一下，给全局搜索跳转用。找不到返回 false */
+function scrollToMessage(messageId: string): boolean {
+  const scroller = scrollerRef.value
+  if (!scroller) return false
+  const item = Array.from(scroller.querySelectorAll<HTMLElement>('[data-message-id]')).find(
+    (el) => el.dataset.messageId === messageId
+  )
+  if (!item) return false
+  userHasScrolledAway.value = true
+  item.scrollIntoView({ block: 'center' })
+  item.classList.remove('is-search-target')
+  void item.offsetWidth
+  item.classList.add('is-search-target')
+  return true
+}
+
 // 暴露方法给父组件
 defineExpose({
   scrollToBottom,
+  scrollToMessage,
   stopAutoScroll,
   isNearBottom,
   getScrollElement,
@@ -450,6 +472,22 @@ defineExpose({
 </script>
 
 <style scoped lang="less">
+.message-item-flipper.is-search-target {
+  border-radius: var(--radius-md);
+  animation: search-target-flash 1.6s ease-out;
+}
+
+@keyframes search-target-flash {
+  0%,
+  40% {
+    background: var(--color-warning-bg);
+  }
+
+  100% {
+    background: transparent;
+  }
+}
+
 .chat-log {
   width: 100%;
   height: 100%;

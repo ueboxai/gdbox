@@ -180,7 +180,7 @@ export async function applyProviderLink(): Promise<string[]> {
     const apiKey = await saveLiteralKey(keyId, key)
     const models: ModelConfig[] = [...(existing?.models ?? [])]
     for (const id of group.models) {
-      const listed = preparedModels.get(id) ?? { id, supportsTools: true }
+      const listed = preparedModels.get(id) ?? { id, supportsTools: true, supportsVision: true }
       const at = models.findIndex((model) => model.id === id)
       if (at < 0) models.push(listed)
       else models[at] = mergeListedModel(models[at], listed)

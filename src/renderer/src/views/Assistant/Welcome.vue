@@ -201,6 +201,14 @@
           </button>
         </div>
         <!-- 工作室模式（/team）的任务板摘要。只有工作室对话才有，点开在右侧面板看全部 -->
+        <!-- 项目经理模式（/pm）：等你回应的确认单、阶段成果、交付，常驻输入框上方 -->
+        <PmClientDesk
+          v-if="teamBoard.team.value?.pm && browserSessionId"
+          :contract="teamBoard.team.value.pm"
+          :session-id="browserSessionId"
+          @send="sendPmMessage"
+          @draft="(text) => composerRef?.restoreText(text)"
+        />
         <TeamBoardPanel
           v-if="teamBoard.team.value"
           :team="teamBoard.team.value"
@@ -284,6 +292,7 @@
           :session-id="browserSessionId || ''"
           :activity="teamBoard.activity.value"
           :running="isGenerating"
+          :producer-model="sid ? chatStore.getModel(sid) : undefined"
           :model-choices="teamBoard.modelChoices.value"
           :models-loaded="teamBoard.modelsLoaded.value"
           @reopen="teamBoard.reopen"
@@ -372,6 +381,7 @@ import { useSessionBrowser } from './composables/useSessionBrowser'
 import { provideOpenInBrowser } from './composables/useOpenInBrowser'
 import { useChatSessionsStore, type BoundNotebook } from '../../store/modules/chatSessions'
 import TeamBoardPanel from './components/TeamBoardPanel.vue'
+import PmClientDesk from './components/PmClientDesk.vue'
 import TeamReportPane from './components/TeamReportPane.vue'
 import { useTeamBoard } from './composables/useTeamBoard'
 import { useTeamTab } from './composables/useTeamTab'
@@ -426,6 +436,7 @@ import {
 } from './composables/selfCheck'
 import { SESSION_PROJECT_KEY } from './composables/reviewOpenProject'
 import { captureChatAsPng } from './components/chatImageExport'
+import { pendingMessageJump } from '@renderer/utils/chatMessageJump'
 
 const chatStore = useChatSessionsStore()
 const tabsStore = useTabsStore()
@@ -595,6 +606,7 @@ const isChatMode = computed<boolean>(() => {
 const chatContainerRef = ref<HTMLElement | null>(null)
 const chatLogRef = ref<{
   scrollToBottom: (options?: { behavior?: ScrollBehavior }) => void
+  scrollToMessage: (messageId: string) => boolean
   stopAutoScroll: () => void
   isNearBottom: () => boolean
   getScrollElement: () => HTMLElement | null
@@ -1496,6 +1508,27 @@ const restoreSessionState = (targetSid: string): void => {
 }
 
 /**
+ * 从全局搜索点进来：等这条对话的消息读出来、切换对话的滚动恢复跑完，再滚到命中的那条。
+ * 消息已经不在了（被删、被分支截掉）就只打开对话。
+ */
+watch(
+  [pendingMessageJump, sid, () => messages.value.length],
+  () => {
+    const jump = pendingMessageJump.value
+    if (!jump || jump.sid !== sid.value || messages.value.length === 0) return
+    if (!messages.value.some((m) => m.id === jump.messageId)) {
+      pendingMessageJump.value = null
+      return
+    }
+    setTimeout(() => {
+      if (pendingMessageJump.value !== jump) return
+      if (chatLogRef.value?.scrollToMessage(jump.messageId)) pendingMessageJump.value = null
+    }, 200)
+  },
+  { immediate: true }
+)
+
+/**
  * 监听对话ID变化(URL)，恢复对应对话的Agent模式状态
  */
 watch(
@@ -1920,6 +1953,25 @@ async function handleComposerSteer(payload: {
   })
   // 没插进去：用户打的字和附件不能就这么没了（输入框为了不卡手，发出时先摘掉了）
   if (!steered) payload.restore?.()
+}
+
+/**
+ * 项目经理模式：甲方在「待你确认」上点了按钮，把同一件事告诉项目经理。
+ *
+ * 这一轮还在跑就插话，不排队：排到下一轮的话，交付闸在这一轮收尾时已经看到甲方确认过、
+ * 不再等甲方，会推项目经理「还没过验收」，而它还不知道甲方确认了（2026-11-22 真机）。
+ * 插不进去（这一轮刚好收尾）再按普通消息发。
+ */
+function sendPmMessage(text: string): void {
+  if (!isGenerating.value) {
+    composerRef.value?.submitText(text)
+    return
+  }
+  void handleComposerSteer({
+    text,
+    images: [],
+    restore: () => composerRef.value?.submitText(text)
+  })
 }
 
 /** 消息气泡上的操作按钮：报错后的「接着跑」、审查之后的「让它自证」「交给 AI 修」 */

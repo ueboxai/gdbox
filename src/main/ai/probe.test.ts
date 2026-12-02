@@ -201,8 +201,8 @@ describe('testProvider 的探测方式', () => {
       expect(result).toEqual({
         ok: true,
         models: [
-          { id: 'claude-a', supportsTools: true },
-          { id: 'claude-b', supportsTools: true }
+          { id: 'claude-a', supportsTools: true, supportsVision: true },
+          { id: 'claude-b', supportsTools: true, supportsVision: true }
         ]
       })
     }
@@ -212,7 +212,7 @@ describe('testProvider 的探测方式', () => {
     ])
   })
 
-  it('中转站带 box_spec 的模型按规格勾视觉、推理、填上下文；不带的只勾工具', async () => {
+  it('中转站带 box_spec 的模型按规格勾视觉、推理、填上下文；不带的勾工具和视觉', async () => {
     globalThis.fetch = (async () => ({
       ok: true,
       status: 200,
@@ -259,7 +259,7 @@ describe('testProvider 的探测方式', () => {
             max: 'max'
           }
         },
-        { id: 'plain-model', supportsTools: true }
+        { id: 'plain-model', supportsTools: true, supportsVision: true }
       ]
     })
   })

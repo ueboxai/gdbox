@@ -377,14 +377,14 @@ export async function listRemoteModels(
  * `/models` 里的一项 → 模型配置。id 是空的回 null。
  *
  * 中转站给对话模型带 `box_spec`（和 Box Plan 清单同一份规格：视觉、推理档位、上下文），
- * 带了就照它填。别的厂商不带，只勾上工具，其余由用户自己标。
+ * 带了就照它填。别的厂商不带，默认勾上工具和视觉，其余由用户自己标。
  */
 export function modelFromListItem(
   item: { id?: unknown; box_spec?: unknown } | null | undefined
 ): ModelConfig | null {
   const id = String(item?.id || '').trim()
   if (!id) return null
-  if (!isChatSpec(item?.box_spec)) return { id, supportsTools: true }
+  if (!isChatSpec(item?.box_spec)) return { id, supportsTools: true, supportsVision: true }
   const model: ModelConfig = { ...chatModel(item.box_spec), id }
   // 规格里的显示名就是模型名。不写：留空时界面本来就显示 id
   delete model.displayName

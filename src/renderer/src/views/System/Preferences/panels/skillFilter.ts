@@ -27,6 +27,11 @@ export interface SkillFilter {
   /** 关键词。两头空白会被去掉，空串等于不筛 */
   query: string
   source: SkillSourceFilter
+  /**
+   * 界面上实际显示的名字和说明（内置技能是语言包里的中文）。
+   * 原始 description 是写给模型的英文，只搜它的话中文关键词搜不到内置技能。
+   */
+  localized?: (skill: SkillEntry) => readonly string[]
 }
 
 /**
@@ -48,9 +53,8 @@ export function filterSkills(
   return skills.filter((skill) => {
     if (filter.source !== 'all' && skill.source !== filter.source) return false
     if (!keyword) return true
-    return (
-      skill.name.toLowerCase().includes(keyword) ||
-      skill.description.toLowerCase().includes(keyword)
+    return [skill.name, skill.description, ...(filter.localized?.(skill) ?? [])].some((text) =>
+      text.toLowerCase().includes(keyword)
     )
   })
 }
