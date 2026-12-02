@@ -1960,6 +1960,27 @@
       "snapshot": "2dc01cb2cd0556f4d3cb5a5d6b5bb336de94d5f1",
       "note": "远程控制本来就是 GDBox 先做（ebc60c94 起 #15 系列），UEBox 这条是从 GDBox 移过去的，GDBox 已有同等实现",
       "verification": "not-run"
+    },
+    "8c88cd166aa732dc51ec37ea2b91056293237d88": {
+      "status": "ported",
+      "local": "de7b4afcb3025232d48be2b267cd9ea89d3ba26a",
+      "snapshot": "8278b091636dcb585e8d113ff4f4f4eb14481a31",
+      "note": "迁入操作电脑主体（驱动、按程序审批、发送至、Esc、提示条、分发脚本）；产品名换 GDBox，提示词专用通道改 godot_*/editor_*；game-jam 技能段落（UE）改写进 godot-verify-changes",
+      "verification": "相关测试通过；VERIFY_BASE=HEAD verify:changed 仅 toolSearchCatalog 一项失败（computer 组无技能引用），补 godot-verify-changes 后该项与技能校验通过；GDBox 外对 WinForms 测试窗口实跑工具层通过；提示条与 Esc 未在应用内实测，Godot 导出版未实测"
+    },
+    "9f02ab70be2f657372f20c34fa2c7e8c09d4b6e3": {
+      "status": "ported",
+      "local": "de7b4afcb3025232d48be2b267cd9ea89d3ba26a",
+      "snapshot": "8278b091636dcb585e8d113ff4f4f4eb14481a31",
+      "note": "迁入 hold_inputs / mouse_move_relative；Epic 启动器说法改成通用的后台无响应先切前台",
+      "verification": "相关测试通过；VERIFY_BASE=HEAD verify:changed 仅 toolSearchCatalog 一项失败（computer 组无技能引用），补 godot-verify-changes 后该项与技能校验通过；GDBox 外对 WinForms 测试窗口实跑工具层通过；提示条与 Esc 未在应用内实测，Godot 导出版未实测"
+    },
+    "8278b091636dcb585e8d113ff4f4f4eb14481a31": {
+      "status": "ported",
+      "local": "de7b4afcb3025232d48be2b267cd9ea89d3ba26a",
+      "snapshot": "8278b091636dcb585e8d113ff4f4f4eb14481a31",
+      "note": "迁入提示条顶部居中、文字居中",
+      "verification": "相关测试通过；VERIFY_BASE=HEAD verify:changed 仅 toolSearchCatalog 一项失败（computer 组无技能引用），补 godot-verify-changes 后该项与技能校验通过；GDBox 外对 WinForms 测试窗口实跑工具层通过；提示条与 Esc 未在应用内实测，Godot 导出版未实测"
     }
   }
 }
