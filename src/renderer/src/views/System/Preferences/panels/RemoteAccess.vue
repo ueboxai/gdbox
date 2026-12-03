@@ -78,15 +78,17 @@ const errorText = computed(() => {
   return t('profile.remote.failed', { error })
 })
 
+/**
+ * 开关连同中转一起切，放在同一次 apply 里：分两次的话，第一次写回状态就会触发补配对码，
+ * 补码占着 busy，第二次切中转被挡掉，用户只得到局域网。
+ */
 async function toggle(enabled: boolean): Promise<void> {
-  const next = await apply(() => remoteAPI.setEnabled(enabled, port.value ?? undefined))
-  if (!next) return
-  if (enabled && !next.relay.enabled) {
+  await apply(async () => {
+    const next = await remoteAPI.setEnabled(enabled, port.value ?? undefined)
     // 顺带开中转，在外面也能连。没连 Box Plan 时中转先等着，连上后主进程自己连
-    await apply(() => remoteAPI.setRelay({ enabled: true }))
-  } else if (!enabled && next.relay.enabled) {
-    await apply(() => remoteAPI.setRelay({ enabled: false }))
-  }
+    if (enabled !== next.relay.enabled) return remoteAPI.setRelay({ enabled })
+    return next
+  })
 }
 
 /** 当前要显示的配对码：同一权限、还新鲜的里最新的一个 */

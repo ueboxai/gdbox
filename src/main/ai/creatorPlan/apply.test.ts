@@ -107,6 +107,20 @@ const base: AiProviderSettings = {
 }
 
 describe('planProviders', () => {
+  it('清单一个模型都没有（没订阅）：仍留一个对话来源，连接和外网中转的 Key 靠它', () => {
+    const empty: CreatorPlanManifest = {
+      ...manifest,
+      plan: { ...manifest.plan, status: 'none' },
+      roles: {}
+    }
+    expect(planProviders(empty, keyRef)).toEqual([
+      expect.objectContaining({ id: PLAN_PROVIDER_ID, kind: 'chat', apiKey: keyRef, models: [] })
+    ])
+    const applied = applyPlan(base, empty, keyRef, [])
+    expect(applied.providers.map((p) => p.id)).toEqual(['my-gateway', PLAN_PROVIDER_ID])
+    expect(applied.roles.chat).toEqual(base.roles.chat)
+  })
+
   it('对话模型装进一个来源，能力按清单写，共用套餐的 Key', () => {
     const [provider, ...rest] = planProviders(manifest, keyRef)
     expect(rest).toEqual([])

@@ -380,6 +380,15 @@ function slotIdOf(slots: Map<string, PlanSlot>, kind: ProviderKind, modelId: str
 /** 清单 → 套餐的来源。一类一个，没有模型的类不生成；`models` 里的可选模型一并列上 */
 export function planProviders(manifest: CreatorPlanManifest, apiKey: ApiKeyRef): ProviderConfig[] {
   const slots = planSlots(manifest)
+  // 清单里一个模型都没有（没订阅的账号）也留一个对话来源：连没连 Box Plan 就看有没有套餐来源，
+  // 外网中转的 Key 也从它取。一个都不生成的话，连上转头就算没连
+  if (slots.size === 0) {
+    slots.set(PLAN_PROVIDER_IDS.chat, {
+      kind: 'chat',
+      protocol: 'openai-completions',
+      models: new Map<string, ModelConfig>()
+    })
+  }
   const pricing: Record<string, { version: string }> = parsePlanPricing(manifest.route_pricing)
   const video = parseVideoPricing(manifest.video_pricing)
   if (video) pricing['uebox-video'] = video

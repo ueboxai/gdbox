@@ -185,7 +185,11 @@ function filesOf(value: unknown): { files?: RemoteChatFile[] } {
 }
 
 const IMAGE_FILE = /\.(png|jpe?g|webp|gif|bmp)$/i
-const ABSOLUTE = /^([A-Za-z]:[\\/]|\/)/
+/**
+ * 本机绝对路径。`//主机/共享`、`\\主机\共享` 不算：Windows 碰一下就会去连那台主机，
+ * 还可能带上本机登录凭据。
+ */
+const ABSOLUTE = /^([A-Za-z]:[\\/]|\/(?![\\/]))/
 
 function imagePath(value: unknown): string | null {
   return typeof value === 'string' && ABSOLUTE.test(value) && IMAGE_FILE.test(value) ? value : null
