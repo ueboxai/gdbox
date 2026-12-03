@@ -85,7 +85,7 @@
   },
   "dependencies": {
     "@antv/g6": "^5.1.1",
-    "@earendil-works/pi-agent-core": "1.5.2",
+    "@earendil-works/pi-agent-core": "1.6.1",
     "@earendil-works/pi-ai": "1.5.2",
     "@electron-toolkit/utils": "^4.0.0",
     "@firecrawl/anydoc": "^0.2.4",
