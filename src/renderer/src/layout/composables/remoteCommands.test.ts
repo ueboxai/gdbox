@@ -25,7 +25,8 @@ vi.mock('./remoteRewind', () => ({}))
 vi.mock('./remoteAttachments', () => ({}))
 vi.mock('@renderer/composables/useBridgeStatus', () => ({ useConnectedProjects: vi.fn() }))
 
-const { runRemoteCommand } = await import('./remoteCommands')
+const { runRemoteCommand, plainData } = await import('./remoteCommands')
+const { reactive } = await import('vue')
 type Deps = Parameters<typeof runRemoteCommand>[1]
 
 function deps(overrides: { busy?: boolean; queued?: string[] } = {}): Deps {
@@ -127,6 +128,19 @@ describe('runRemoteCommand', () => {
     expect(await runRemoteCommand({ type: 'getSettings', chatId: 'chat1' }, d)).toEqual({
       data: { approvalMode: 'ask' }
     })
+  })
+
+  it('查询结果转成纯数据：store 里的响应式对象也能经 IPC 发出去', () => {
+    const settings = {
+      approvalMode: 'ask',
+      contextUsage: reactive({ tokens: 1, contextWindow: 2 })
+    }
+    expect(() => structuredClone(settings)).toThrow()
+    expect(structuredClone(plainData(settings))).toEqual({
+      approvalMode: 'ask',
+      contextUsage: { tokens: 1, contextWindow: 2 }
+    })
+    expect(plainData(undefined)).toBeUndefined()
   })
 
   it('跑着的时候不让换模型，审批档位照改', async () => {

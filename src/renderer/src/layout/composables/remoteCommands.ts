@@ -53,6 +53,14 @@ export interface RemoteCommandDeps {
 
 const IDLE_WAIT_MS = 20_000
 
+/**
+ * 查询结果经 IPC 结构化克隆交给主进程，从 store 里拿出来的对象是 Vue 的响应式代理，克隆时抛
+ * 「An object could not be cloned」（如对话设置里的上下文用量）。最后反正是 HTTP 的 JSON，先转成纯数据
+ */
+export function plainData(data: unknown): unknown {
+  return data === undefined ? undefined : JSON.parse(JSON.stringify(data))
+}
+
 /** 办一件。回 null 表示办成了，字符串是给手机看的错误码，`{ data }` 是查询的结果 */
 export type RemoteOutcome = string | null | { data: unknown }
 
@@ -230,7 +238,7 @@ export function useRemoteCommands(): void {
     runRemoteCommand(command as RemoteCommand, deps)
       .then((outcome) => {
         if (outcome !== null && typeof outcome === 'object')
-          remoteAPI.reply(id, true, undefined, outcome.data)
+          remoteAPI.reply(id, true, undefined, plainData(outcome.data))
         else remoteAPI.reply(id, outcome === null, outcome ?? undefined)
       })
       .catch((error: unknown) =>
