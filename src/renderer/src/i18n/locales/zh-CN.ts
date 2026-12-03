@@ -3309,6 +3309,7 @@ export default {
       objectStorage: '对象存储',
       about: '关于'
     },
+    menuSearchNoMatch: '没有匹配的设置',
     menuGroup: {
       app: '应用',
       ai: 'AI',

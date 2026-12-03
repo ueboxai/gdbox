@@ -3423,6 +3423,7 @@ First work out why the install failed from the output above. If you can run comm
       objectStorage: 'Object storage',
       about: 'About'
     },
+    menuSearchNoMatch: 'No matching settings',
     menuGroup: {
       app: 'App',
       ai: 'AI',

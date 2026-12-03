@@ -28,12 +28,39 @@ describe('PreferencesSidebar', () => {
     expect(wrapper.emitted('change')?.[0]).toEqual(['project'])
   })
 
-  it('每组有组标题', () => {
+  it('分三组，组名只给读屏用、不显示', () => {
     const wrapper = mount(PreferencesSidebar, {
       props: { activeKey: 'general' }
     })
 
-    const titles = wrapper.findAll('.nav-group-title').map((node) => node.text())
-    expect(titles).toEqual(['应用', 'AI', '项目与资产'])
+    const groups = wrapper.findAll('.nav-group')
+    expect(groups.map((node) => node.attributes('aria-label'))).toEqual([
+      '应用',
+      'AI',
+      '项目与资产'
+    ])
+    expect(wrapper.text()).not.toContain('项目与资产')
+  })
+
+  it('搜索按页面名筛，空组不显示，回车打开第一个', async () => {
+    const wrapper = mount(PreferencesSidebar, {
+      props: { activeKey: 'general' }
+    })
+
+    const input = wrapper.find('input')
+    await input.setValue('库')
+    const labels = wrapper.findAll('.nav-item').map((node) => node.text())
+    expect(labels).toEqual(['经验库', '项目库', '资产库', '知识库'])
+    expect(wrapper.findAll('.nav-group')).toHaveLength(2)
+
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('change')?.[0]).toEqual(['experience'])
+
+    await input.setValue('不存在的页面')
+    expect(wrapper.findAll('.nav-item')).toHaveLength(0)
+    expect(wrapper.text()).toContain('没有匹配的设置')
+
+    await input.trigger('keydown', { key: 'Escape' })
+    expect(wrapper.findAll('.nav-group')).toHaveLength(3)
   })
 })

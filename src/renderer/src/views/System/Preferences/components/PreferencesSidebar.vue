@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 /**
  * 偏好设置侧边菜单组件
  * 原型风格：极简线条指示器 + 玻璃拟态 + 分组分割线
@@ -18,6 +20,7 @@ import {
   PhIdentificationCard,
   PhInfo,
   PhLightning,
+  PhMagnifyingGlass,
   PhMicrophone,
   PhPalette,
   PhPlugs,
@@ -46,6 +49,7 @@ interface Props {
 
 const props = defineProps<Props>()
 const emit = defineEmits<{ (e: 'change', key: string): void }>()
+const { t } = useI18n()
 
 /**
  * Agent V3 调试台是给开发这个 agent 的人用的内部工具（逐步执行、看原始事件、
@@ -205,6 +209,20 @@ const menuGroups: MenuGroup[] = [
   }
 ]
 
+const query = ref('')
+
+/** 按页面名筛，不分大小写；没有命中的组整组不显示，分割线也跟着少一条 */
+const visibleGroups = computed<MenuGroup[]>(() => {
+  const needle = query.value.trim().toLowerCase()
+  if (!needle) return menuGroups
+  return menuGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => t(item.labelKey).toLowerCase().includes(needle))
+    }))
+    .filter((group) => group.items.length > 0)
+})
+
 /**
  * 处理菜单点击
  * @param key 菜单项 Key
@@ -212,19 +230,38 @@ const menuGroups: MenuGroup[] = [
 function handleMenuClick(key: string): void {
   emit('change', key)
 }
+
+/** 回车打开第一个命中的页面 */
+function openFirstMatch(): void {
+  const first = visibleGroups.value[0]?.items[0]
+  if (first) handleMenuClick(first.key)
+}
 </script>
 
 <template>
   <aside class="preferences-sidebar">
-    <!-- 标题区域 -->
-    <div class="sidebar-header">
-      <h1 class="sidebar-title">{{ $t('common.preferences') }}</h1>
-    </div>
+    <label class="sidebar-search">
+      <PhMagnifyingGlass class="search-icon" />
+      <input
+        v-model="query"
+        type="search"
+        class="search-input"
+        :placeholder="$t('common.search')"
+        :aria-label="$t('common.search')"
+        @keydown.enter="openFirstMatch"
+        @keydown.esc="query = ''"
+      />
+    </label>
 
     <!-- 导航菜单 -->
     <nav class="sidebar-nav">
-      <template v-for="group in menuGroups" :key="group.key">
-        <h2 class="nav-group-title">{{ $t(group.titleKey) }}</h2>
+      <div
+        v-for="group in visibleGroups"
+        :key="group.key"
+        class="nav-group"
+        role="group"
+        :aria-label="$t(group.titleKey)"
+      >
         <button
           v-for="item in group.items"
           :key="item.key"
@@ -236,7 +273,10 @@ function handleMenuClick(key: string): void {
           <component :is="item.icon" class="nav-icon" />
           <span class="nav-label">{{ $t(item.labelKey) }}</span>
         </button>
-      </template>
+      </div>
+      <p v-if="visibleGroups.length === 0" class="nav-empty">
+        {{ $t('profile.menuSearchNoMatch') }}
+      </p>
     </nav>
   </aside>
 </template>
@@ -247,31 +287,56 @@ function handleMenuClick(key: string): void {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  padding: var(--space-4) 0;
+  padding: var(--space-4) var(--space-3);
   height: 100%;
   min-height: 0;
 }
 
-.sidebar-header {
+.sidebar-search {
   display: flex;
   align-items: center;
-  margin-bottom: var(--space-10);
-  padding: 0 var(--space-4);
+  gap: var(--space-2);
+  height: 32px;
+  margin-bottom: var(--space-4);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-sunken);
+  flex-shrink: 0;
+  cursor: text;
+
+  &:focus-within {
+    box-shadow: inset 0 0 0 1px var(--color-border-strong);
+  }
+}
+
+.search-icon {
+  font-size: 16px;
+  color: var(--color-text-muted);
   flex-shrink: 0;
 }
 
-.sidebar-title {
-  margin: 0;
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-medium);
+.search-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: var(--font-size-sm);
   color: var(--color-text-primary);
-  letter-spacing: 0.02em;
+
+  &::placeholder {
+    color: var(--color-text-muted);
+  }
+
+  &::-webkit-search-cancel-button {
+    display: none;
+  }
 }
 
 .sidebar-nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   flex: 1;
   min-height: 0;
   overflow-x: hidden;
@@ -282,61 +347,47 @@ function handleMenuClick(key: string): void {
   }
 }
 
-.nav-group-title {
-  margin: var(--space-4) 0 var(--space-1);
-  padding: 0 var(--space-4);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-medium);
-  color: var(--color-text-muted);
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 
-  &:first-child {
-    margin-top: 0;
+  /* 分割线两头各缩进一点，上下留同样的空 */
+  & + &::before {
+    content: '';
+    display: block;
+    height: 1px;
+    margin: var(--space-3) var(--space-3);
+    background: var(--color-separator);
   }
 }
 
 .nav-item {
-  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
   background: transparent;
   border: none;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
   text-align: left;
-  color: var(--color-text-muted);
-
-  /* 左侧指示条 */
-  &::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 50%;
-    transform: translateY(-50%) scaleY(0);
-    width: 3px;
-    height: 16px;
-    background-color: var(--color-accent-solid);
-    border-radius: 0 2px 2px 0;
-    transition: transform 0.2s ease;
-  }
+  color: var(--color-text-secondary);
 
   &:hover {
-    color: var(--color-text-secondary);
+    background: var(--color-bg-surface-hover);
+    color: var(--color-text-primary);
   }
 
   &.active {
-    color: var(--color-text-primary);
-    background: linear-gradient(to right, rgba(255, 255, 255, 0.03), transparent);
+    background: var(--color-bg-selected);
+    color: var(--color-text-selected);
 
-    &::before {
-      transform: translateY(-50%) scaleY(1);
-    }
-
-    .nav-icon,
-    .nav-label {
-      color: var(--color-text-primary);
+    .nav-icon {
+      color: var(--color-text-selected);
     }
   }
 }
@@ -351,5 +402,11 @@ function handleMenuClick(key: string): void {
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-normal);
   letter-spacing: 0.02em;
+}
+
+.nav-empty {
+  margin: var(--space-2) var(--space-3);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
 }
 </style>
