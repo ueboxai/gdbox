@@ -53,7 +53,10 @@ function toPiContent(items: OpenAIContentItem[]): PiContentItem[] {
 export function convertToPiMessages(messages: unknown[]): Message[] {
   return messages.flatMap((msg) => {
     const message = msg as { role?: string; content?: unknown }
-    // pi 的 Context 只收 user / assistant，系统提示词是 Context 上的独立字段
+    // pi 的 Context 只收 user / assistant，系统提示词由 extractSystemPrompt 放到
+    // Context.system。这里再转成 user 就重复了一遍：对话取名曾把自己的规则当成
+    // 「用户第一条消息」，标题全成了「对话标题生成规则」
+    if (message.role === 'system') return []
     const role = message.role === 'assistant' ? 'assistant' : 'user'
 
     if (typeof message.content === 'string') {

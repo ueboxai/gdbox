@@ -15,6 +15,10 @@ import {
 import { message } from '@renderer/utils/messageManager'
 import { useI18n } from '@renderer/hooks/useI18n'
 import ProviderLinkHost from '@renderer/views/System/Preferences/panels/AIProviders/ProviderLinkHost.vue'
+import { repairRuleEchoTitles } from '@renderer/composables/sessionTitleRepair'
+import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
+import { useChatMessagesStore } from '@renderer/store/modules/chatMessages'
+import { useTabsStore } from '@renderer/store/modules/tabs'
 // 导入样式系统。调色板必须在最前面 —— 后面每个文件都在引用它定义的语义变量。
 import '@renderer/assets/styles/palette.generated.css'
 import '@renderer/assets/styles/theme.css'
@@ -120,6 +124,21 @@ onMounted(async () => {
       message.error(resolveUpdateErrorMessage(error))
     }
   })
+
+  const chatStore = useChatSessionsStore()
+  const chatMsgStore = useChatMessagesStore()
+  const tabsStore = useTabsStore()
+  void repairRuleEchoTitles({
+    sessions: () => chatStore.sessions,
+    getMessages: (id) => chatMsgStore.getMessages(id),
+    getTitle: (id) => chatStore.sessionById(id)?.title,
+    applyTitle: (id, title, previousTitle) => {
+      chatStore.updateTitle(id, title)
+      for (const tab of tabsStore.historyTabs) {
+        if (tab.key.includes(id) && tab.title === previousTitle) tab.title = title
+      }
+    }
+  }).catch((error: unknown) => console.warn('[App] 修旧对话标题失败:', error))
 })
 
 onUnmounted(() => {
