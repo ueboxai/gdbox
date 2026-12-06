@@ -26,6 +26,7 @@ import { z } from 'zod'
 
 import { defineTool, type UnrealAgentTool } from '../defineTool'
 import { digestGodotLog, runGodot, type LogDigest } from '../../../godot/run'
+import { cursorClipGuard } from '../../../godot/cursorClipGuard'
 import { assertImportFinished, ensureImported, runImport } from '../../../godot/importState'
 import { godotResourcesDir } from '../../../godot/editorLinkAddon'
 import { requireGodot, resolveProjectDir } from './project'
@@ -436,12 +437,14 @@ export function createGodotRunTool(
           '--',
           `--gdbox-config=${configPath}`
         ]
+        if (shots.length) cursorClipGuard.warm()
         // 新写进来的图和声音要先导入，否则运行时加载不出来
         assertImportFinished(await ensureImported(godot, dir, signal))
         // 留给启动和加载场景的余量：资源多的场景光加载就要几十秒
         const ran = await runGodot(godot, runArgs, {
           timeoutMs: (config.seconds + STARTUP_ALLOWANCE_S) * 1000,
-          signal
+          signal,
+          guardCursor: shots.length > 0
         })
         const lines = ran.output.split(/\r?\n/)
         const fatal = lines.find((l) => l.startsWith('GDBOX_FATAL'))
@@ -533,9 +536,14 @@ export function createGodotScreenshotTool(
           String(frames)
         ]
         if (args.scene) runArgs.push(args.scene)
+        cursorClipGuard.warm()
         // 没导入的贴图截出来是空的（只剩代码画的 HUD）——先确认导入过
         assertImportFinished(await ensureImported(godot, dir, signal))
-        const ran = await runGodot(godot, runArgs, { timeoutMs: SCREENSHOT_TIMEOUT_MS, signal })
+        const ran = await runGodot(godot, runArgs, {
+          timeoutMs: SCREENSHOT_TIMEOUT_MS,
+          signal,
+          guardCursor: true
+        })
         const pngs = readdirSync(work)
           .filter((f) => f.endsWith('.png'))
           .sort()

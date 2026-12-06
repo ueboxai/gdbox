@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
+import { cursorClipGuard } from './cursorClipGuard'
 
 /**
  * GDBox 在后台起的 Godot（检查、截图、试玩）用一份独立的用户数据目录。
@@ -49,6 +50,8 @@ export function runGodot(
      * 回放回归每遍都给一个新的：上一遍写下的存档留到下一遍，两遍就跑不出同一个结果
      */
     userDataRoot?: string
+    /** 开窗跑（不是 --headless）时给 true：游戏锁鼠标留下的限制区由盒子撤掉，见 cursorClipGuard.ts */
+    guardCursor?: boolean
   }
 ): Promise<RunResult> {
   return new Promise((resolve, reject) => {
@@ -57,6 +60,7 @@ export function runGodot(
       windowsHide: true,
       env: isolatedGodotEnv(options.userDataRoot)
     })
+    const unwatch = options.guardCursor ? cursorClipGuard.watch(child.pid) : (): void => {}
     let output = ''
     let timedOut = false
     const onData = (chunk: Buffer): void => {
@@ -75,11 +79,13 @@ export function runGodot(
     }
     options.signal?.addEventListener('abort', onAbort, { once: true })
     child.on('error', (err) => {
+      unwatch()
       clearTimeout(timer)
       options.signal?.removeEventListener('abort', onAbort)
       reject(err)
     })
     child.on('close', (code) => {
+      unwatch()
       clearTimeout(timer)
       options.signal?.removeEventListener('abort', onAbort)
       resolve({ code, output, timedOut })
