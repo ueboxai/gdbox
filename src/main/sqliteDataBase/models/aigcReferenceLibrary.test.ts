@@ -12,8 +12,18 @@ function seed(): Database.Database {
     `INSERT INTO assetFolder (folderKey, fatherKey, type, folderName, fullPath, pathArray, depth, ancestorKeys, isDelete)
      VALUES ('ref', NULL, 'folder', '参考素材', '/', '[]', 0, '[]', 0)`
   ).run()
-  createAssetFolder(db, { folderKey: 'chars', fatherKey: 'ref', type: 'folder', folderName: '角色' })
-  createAssetFolder(db, { folderKey: 'hero', fatherKey: 'chars', type: 'folder', folderName: '主角' })
+  createAssetFolder(db, {
+    folderKey: 'chars',
+    fatherKey: 'ref',
+    type: 'folder',
+    folderName: '角色'
+  })
+  createAssetFolder(db, {
+    folderKey: 'hero',
+    fatherKey: 'chars',
+    type: 'folder',
+    folderName: '主角'
+  })
   createAssetFolder(db, { folderKey: 'empty', fatherKey: 'ref', type: 'folder', folderName: '空' })
   return db
 }
@@ -52,5 +62,28 @@ describe('listReferenceLibraryImages', () => {
     deleteAssetData(db, 'gone.png')
 
     expect(listReferenceLibraryImages(db, 'ref').assets).toEqual([])
+  })
+
+  it('同一秒导入的图按名字排，顺序稳定', () => {
+    const db = seed()
+    addAsset(db, 'b.png', 'hero', 'png')
+    addAsset(db, 'a.png', 'ref', 'png')
+    db.prepare("UPDATE assetData SET updated_at = '2026-12-01 10:00:00'").run()
+
+    expect(listReferenceLibraryImages(db, 'ref').assets.map((a) => a.assetKey)).toEqual([
+      'a.png',
+      'b.png'
+    ])
+  })
+
+  it('fatherKey 绕成环也能返回，图片不重复', () => {
+    const db = seed()
+    addAsset(db, 'hero.png', 'hero', 'png')
+    // 参考素材 → 角色 → 主角 → 参考素材 → …
+    db.prepare("UPDATE assetFolder SET fatherKey = 'hero' WHERE folderKey = 'ref'").run()
+
+    const result = listReferenceLibraryImages(db, 'ref')
+    expect(result.assets.map((a) => a.assetKey)).toEqual(['hero.png'])
+    expect(result.folders.map((f) => f.folderKey)).toEqual(['ref', 'chars', 'hero'])
   })
 })

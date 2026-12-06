@@ -54,6 +54,25 @@ export function runGodot(
     guardCursor?: boolean
   }
 ): Promise<RunResult> {
+  if (!options.guardCursor) return spawnGodot(godotPath, args, options)
+  // 先等盯梢的子进程就绪：一次截图可能比它编译 C# 还快，等它起来 Godot 已经退了
+  return cursorClipGuard
+    .whenReady(GUARD_READY_WAIT_MS)
+    .then(() =>
+      options.signal?.aborted
+        ? { code: null, output: '', timedOut: false }
+        : spawnGodot(godotPath, args, options)
+    )
+}
+
+/** 等盯梢子进程最多这么久；等不到就不带保护照跑 */
+const GUARD_READY_WAIT_MS = 10_000
+
+function spawnGodot(
+  godotPath: string,
+  args: string[],
+  options: Parameters<typeof runGodot>[2]
+): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(godotPath, args, {
       cwd: options.cwd,

@@ -26,6 +26,11 @@ import { usePromptOptimizer } from '../composables/usePromptOptimizer'
 import { setValueWithUndo } from '../composables/useUndoableInput'
 import { useImageStudioStore } from '../imageStore'
 import { openReferenceLibraryFolder } from '../referenceLibraryNavigation'
+import {
+  filterReferenceLibraryAssets,
+  referenceLibrarySubfolderPaths,
+  type ReferenceLibraryFolder
+} from '../referenceLibraryFolders'
 import { useVaultStore } from '@renderer/store/modules/vaultStore'
 import {
   getActiveSizeTier,
@@ -121,11 +126,6 @@ const initialSelectedModel = modelOptions.some((option) => option.model === stor
   ? storedModelSelection
   : GPT_IMAGE_MODEL
 
-interface ReferenceLibraryFolder {
-  folderKey: string
-  path: string
-}
-
 interface ReferenceLibraryAsset extends AssetData {
   filePath?: string
   originPath?: string
@@ -165,17 +165,21 @@ const referenceLibraryFolders = ref<ReferenceLibraryFolder[]>([])
 /** 选中的子目录（相对参考库根目录），空串是整个参考库 */
 const referenceLibraryFolderPath = ref('')
 const referenceLibrarySubfolders = computed(() =>
-  referenceLibraryFolders.value.filter((folder) => folder.path !== '')
+  referenceLibrarySubfolderPaths(referenceLibraryFolders.value)
 )
-const visibleReferenceLibraryAssets = computed(() => {
-  const selected = referenceLibraryFolderPath.value
-  if (!selected) return referenceLibraryAssets.value
-  const pathByKey = new Map(referenceLibraryFolders.value.map((f) => [f.folderKey, f.path]))
-  return referenceLibraryAssets.value.filter((asset) => {
-    const path = pathByKey.get(asset.folderKey) ?? ''
-    return path === selected || path.startsWith(`${selected}/`)
-  })
-})
+const visibleReferenceLibraryAssets = computed(() =>
+  filterReferenceLibraryAssets(
+    referenceLibraryAssets.value,
+    referenceLibraryFolders.value,
+    referenceLibraryFolderPath.value
+  )
+)
+
+/** 换子目录时清掉已选：选中的图不在眼前，确认时却会被加进去 */
+function selectReferenceLibraryFolder(path: string): void {
+  referenceLibraryFolderPath.value = path
+  selectedReferenceLibraryKeys.value = []
+}
 const selectedModelConfig = computed(() => getImageModelOption(selectedModel.value))
 const selectedLocalModel = computed(() =>
   localModelOptions.value.find((option) => option.id === selectedLocalModelId.value)
@@ -421,9 +425,7 @@ async function loadReferenceLibraryAssets(): Promise<void> {
 
     referenceLibraryAssets.value = Array.isArray(result.data?.assets) ? result.data.assets : []
     referenceLibraryFolders.value = Array.isArray(result.data?.folders) ? result.data.folders : []
-    if (
-      !referenceLibraryFolders.value.some((f) => f.path === referenceLibraryFolderPath.value)
-    ) {
+    if (!referenceLibraryFolders.value.some((f) => f.path === referenceLibraryFolderPath.value)) {
       referenceLibraryFolderPath.value = ''
     }
     referenceLibraryVaultPath.value = String(result.data?.vaultPath || '')
@@ -1124,20 +1126,20 @@ defineExpose({
             type="button"
             class="reference-library-folder"
             :class="{ active: referenceLibraryFolderPath === '' }"
-            @click="referenceLibraryFolderPath = ''"
+            @click="selectReferenceLibraryFolder('')"
           >
             {{ $t('assetLib.filter.all') }}
           </button>
           <button
-            v-for="folder in referenceLibrarySubfolders"
-            :key="folder.folderKey"
+            v-for="path in referenceLibrarySubfolders"
+            :key="path"
             type="button"
             class="reference-library-folder"
-            :class="{ active: referenceLibraryFolderPath === folder.path }"
-            :title="folder.path"
-            @click="referenceLibraryFolderPath = folder.path"
+            :class="{ active: referenceLibraryFolderPath === path }"
+            :title="path"
+            @click="selectReferenceLibraryFolder(path)"
           >
-            {{ folder.path }}
+            {{ path }}
           </button>
         </div>
 
@@ -1581,8 +1583,8 @@ defineExpose({
 .reference-library-folders {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 16px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
 }
 
 .reference-library-folder {
@@ -1591,8 +1593,8 @@ defineExpose({
   text-overflow: ellipsis;
   white-space: nowrap;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
-  padding: 4px 10px;
+  border-radius: var(--radius-md);
+  padding: var(--space-1) var(--space-3);
   background: transparent;
   color: var(--color-text-secondary);
   font-size: 12px;
