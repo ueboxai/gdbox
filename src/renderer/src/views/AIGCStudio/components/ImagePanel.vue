@@ -121,6 +121,11 @@ const initialSelectedModel = modelOptions.some((option) => option.model === stor
   ? storedModelSelection
   : GPT_IMAGE_MODEL
 
+interface ReferenceLibraryFolder {
+  folderKey: string
+  path: string
+}
+
 interface ReferenceLibraryAsset extends AssetData {
   filePath?: string
   originPath?: string
@@ -156,6 +161,21 @@ const referenceLibraryAssets = ref<ReferenceLibraryAsset[]>([])
 const selectedReferenceLibraryKeys = ref<string[]>([])
 const referenceLibraryVaultPath = ref('')
 const referenceLibraryFolderName = ref(AIGC_REFERENCE_LIBRARY_FOLDER_NAME)
+const referenceLibraryFolders = ref<ReferenceLibraryFolder[]>([])
+/** 选中的子目录（相对参考库根目录），空串是整个参考库 */
+const referenceLibraryFolderPath = ref('')
+const referenceLibrarySubfolders = computed(() =>
+  referenceLibraryFolders.value.filter((folder) => folder.path !== '')
+)
+const visibleReferenceLibraryAssets = computed(() => {
+  const selected = referenceLibraryFolderPath.value
+  if (!selected) return referenceLibraryAssets.value
+  const pathByKey = new Map(referenceLibraryFolders.value.map((f) => [f.folderKey, f.path]))
+  return referenceLibraryAssets.value.filter((asset) => {
+    const path = pathByKey.get(asset.folderKey) ?? ''
+    return path === selected || path.startsWith(`${selected}/`)
+  })
+})
 const selectedModelConfig = computed(() => getImageModelOption(selectedModel.value))
 const selectedLocalModel = computed(() =>
   localModelOptions.value.find((option) => option.id === selectedLocalModelId.value)
@@ -400,6 +420,12 @@ async function loadReferenceLibraryAssets(): Promise<void> {
     }
 
     referenceLibraryAssets.value = Array.isArray(result.data?.assets) ? result.data.assets : []
+    referenceLibraryFolders.value = Array.isArray(result.data?.folders) ? result.data.folders : []
+    if (
+      !referenceLibraryFolders.value.some((f) => f.path === referenceLibraryFolderPath.value)
+    ) {
+      referenceLibraryFolderPath.value = ''
+    }
     referenceLibraryVaultPath.value = String(result.data?.vaultPath || '')
     referenceLibraryFolderName.value = String(
       result.data?.folderName || AIGC_REFERENCE_LIBRARY_FOLDER_NAME
@@ -1093,10 +1119,32 @@ defineExpose({
           </button>
         </div>
 
+        <div v-if="referenceLibrarySubfolders.length > 0" class="reference-library-folders">
+          <button
+            type="button"
+            class="reference-library-folder"
+            :class="{ active: referenceLibraryFolderPath === '' }"
+            @click="referenceLibraryFolderPath = ''"
+          >
+            {{ $t('assetLib.filter.all') }}
+          </button>
+          <button
+            v-for="folder in referenceLibrarySubfolders"
+            :key="folder.folderKey"
+            type="button"
+            class="reference-library-folder"
+            :class="{ active: referenceLibraryFolderPath === folder.path }"
+            :title="folder.path"
+            @click="referenceLibraryFolderPath = folder.path"
+          >
+            {{ folder.path }}
+          </button>
+        </div>
+
         <AppSpin :spinning="referenceLibraryLoading || referenceLibrarySubmitting">
-          <div v-if="referenceLibraryAssets.length > 0" class="reference-library-grid">
+          <div v-if="visibleReferenceLibraryAssets.length > 0" class="reference-library-grid">
             <button
-              v-for="asset in referenceLibraryAssets"
+              v-for="asset in visibleReferenceLibraryAssets"
               :key="asset.assetKey"
               class="reference-library-card"
               :class="{ active: isReferenceLibrarySelected(asset.assetKey) }"
@@ -1528,6 +1576,37 @@ defineExpose({
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 16px;
+}
+
+.reference-library-folders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.reference-library-folder {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 4px 10px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.reference-library-folder:hover {
+  color: var(--color-text-primary);
+}
+
+.reference-library-folder.active {
+  border-color: var(--color-accent-solid);
+  color: var(--color-text-primary);
+  background: var(--color-bg-surface-hover);
 }
 
 .reference-library-tip {

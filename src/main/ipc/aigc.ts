@@ -4,7 +4,8 @@ import { join, extname, basename, dirname } from 'path'
 import { existsSync } from 'fs'
 import AdmZip from 'adm-zip'
 import { createAssetFolder, getAssetFolderByKey } from '../sqliteDataBase/models/assetFolder'
-import { createAssetData, getAssetDataByFolderKey } from '../sqliteDataBase/models/assetData'
+import { createAssetData } from '../sqliteDataBase/models/assetData'
+import { listReferenceLibraryImages } from '../sqliteDataBase/models/aigcReferenceLibrary'
 import {
   assertAIGCVaultLocalWritesAllowed,
   ensureAIGCDirectory,
@@ -126,18 +127,10 @@ export function registerAIGCIPC(): void {
           AIGC_REFERENCE_LIBRARY_FOLDER_NAME
         )
 
-        const assets = getAssetDataByFolderKey(
+        const { folders, assets } = listReferenceLibraryImages(
           db,
-          AIGC_REFERENCE_LIBRARY_FOLDER_KEY,
-          'modifiedTime',
-          'desc'
-        ).filter((asset) => {
-          const ext = String(asset.fileExtension || '')
-            .trim()
-            .toLowerCase()
-            .replace(/^\./, '')
-          return ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'svg', 'tga'].includes(ext)
-        })
+          AIGC_REFERENCE_LIBRARY_FOLDER_KEY
+        )
 
         return {
           success: true,
@@ -145,6 +138,7 @@ export function registerAIGCIPC(): void {
             vaultPath: vaultInfo.path,
             folderKey: AIGC_REFERENCE_LIBRARY_FOLDER_KEY,
             folderName: AIGC_REFERENCE_LIBRARY_FOLDER_NAME,
+            folders,
             assets
           }
         }
