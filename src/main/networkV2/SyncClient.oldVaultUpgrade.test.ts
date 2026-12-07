@@ -118,7 +118,8 @@ afterEach(() => {
   rmSync(tmpDir, { recursive: true, force: true })
 })
 
-describe('老保管库升级路径', () => {
+// 真 SQLite 落盘，CI 机器满载时单条跑过 26 秒（2026-12-06 gdbox main），本地 0.2 秒
+describe('老保管库升级路径', { timeout: 30_000 }, () => {
   it('缺 deletedAt 列时，建 SyncClient 不许抛 —— 抛了整个库就离线', () => {
     db = createOldVaultDb(tmpDir)
     expect(db.prepare('PRAGMA table_info(assetFolder)').all()).not.toContainEqual(
