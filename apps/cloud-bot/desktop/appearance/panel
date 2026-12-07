@@ -1,0 +1,70 @@
+Global {
+    edge=top
+    align=left
+    widthtype=percent
+    width=100
+    height=36
+    iconsize=21
+    transparent=1
+    tintcolor=#121c21
+    alpha=242
+    usefontcolor=1
+    fontcolor=#edf0ee
+    setdocktype=1
+    setpartialstrut=1
+}
+Plugin {
+    type=space
+    Config {
+        Size=10
+    }
+}
+Plugin {
+    type=menu
+    Config {
+        image=/opt/gdbox/appearance/gdbox.png
+        name=GDBox
+        system {
+        }
+        separator {
+        }
+        item {
+            command=run
+        }
+    }
+}
+Plugin {
+    type=space
+    Config {
+        Size=18
+    }
+}
+Plugin {
+    type=taskbar
+    expand=1
+    Config {
+        tooltips=1
+        IconsOnly=0
+        ShowIconified=1
+        ShowMapped=1
+        FlatButton=1
+        MaxTaskWidth=170
+        spacing=4
+    }
+}
+Plugin {
+    type=tray
+}
+Plugin {
+    type=dclock
+    Config {
+        ClockFmt=%m.%d   %H:%M
+        TooltipFmt=%Y-%m-%d %A
+    }
+}
+Plugin {
+    type=space
+    Config {
+        Size=12
+    }
+}

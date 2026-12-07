@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=GDBox
+Comment=Godot 开发工作台
+Exec=gdbox-app
+Icon=/opt/gdbox-app/resources/icon.png
+StartupWMClass=godot-box
+Categories=Development;

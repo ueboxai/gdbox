@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Blender 5.3
+Exec=blender --gpu-backend opengl %f
+Icon=/opt/blender/blender.svg
+MimeType=application/x-blender;
+StartupWMClass=blender
+Categories=Graphics;3DGraphics;

@@ -1,0 +1,6 @@
+{
+  "uuid": "desktop@gdbox.local",
+  "name": "GDBox Desktop",
+  "description": "Open the bot project and report open application windows to its local assistant.",
+  "shell-version": ["51"]
+}

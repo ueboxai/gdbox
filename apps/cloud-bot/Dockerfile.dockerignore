@@ -1,0 +1,10 @@
+**
+!apps/
+!apps/cloud-bot/
+!apps/cloud-bot/worker.py
+!resources/
+!resources/godot/
+!resources/godot/gdbox_run.gd
+!resources/godot/gdbox_load_check.gd
+
+!apps/cloud-bot/source_store.py

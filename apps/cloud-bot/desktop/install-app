@@ -1,0 +1,14 @@
+#!/usr/bin/python3
+"""Install one Debian repository package into this desktop."""
+import json
+import socket
+import sys
+
+if len(sys.argv) != 2:
+    sys.exit("用法：install-app 软件包名")
+with socket.socket(socket.AF_UNIX) as client:
+    client.connect("/run/gdbox-packages/install.sock")
+    client.sendall(json.dumps(sys.argv[1]).encode() + b"\n")
+    reply = json.loads(client.makefile("rb").readline(8192))
+    print(reply["message"], file=sys.stdout if reply["ok"] else sys.stderr)
+    sys.exit(0 if reply["ok"] else 1)

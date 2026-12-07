@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <title>项目工作台 · GDBox</title><link rel="stylesheet" href="/workbench.css" />
+  <main>
+    <header class="brand"><b>GDBox</b><a href="/workspaces">我的工作台</a><small id="syncState" role="status"></small></header>
+    <section class="heading"><div><h1 id="name">项目工作台</h1><p id="summary"></p></div></section>
+    <p id="error" role="alert"></p>
+    <form id="login" hidden>
+      <label>Bot 访问令牌<input id="key" type="password" autocomplete="off" required /></label>
+      <nav><button class="primary">连接 Bot</button></nav>
+    </form>
+    <div id="workbench" hidden>
+      <section id="computer" class="panel"><div class="desktopMark" aria-hidden="true"></div>
+        <h2>Linux 图形桌面</h2>
+        <iframe title="Bot 的实时 Linux 桌面" id="viewer" hidden referrerpolicy="no-referrer"></iframe>
+        <p id="connection" role="status">打开后可以操作 GDBox、Godot 和 Blender。</p>
+        <nav><button id="retry" type="button">连接桌面</button><button id="desktop" type="button" hidden>在新窗口打开 ↗</button></nav>
+        <details><summary>桌面管理</summary><button id="suspend" type="button">休眠桌面</button></details>
+      </section>
+      <div>
+        <form id="compose" class="panel" hidden>
+          <label class="sectionTitle" for="message">新任务</label
+          ><textarea
+            id="message"
+            maxlength="4000"
+            required
+            placeholder="输入任务，或选择下方操作"
+          ></textarea>
+          <nav>
+            <button type="button" data-cmd="/检查">检查工程</button>
+            <button type="button" data-cmd="/发布试玩">发布试玩</button>
+            <button type="button" data-cmd="/桌面截图">查看桌面截图</button>
+            <button id="send" class="primary">发送任务</button>
+          </nav>
+          <p class="secondary" id="modelHint"></p>
+          <details>
+            <summary>桌面键鼠操作</summary>
+            <label
+              >目标窗口
+              <select id="input-target">
+                <option>GDBox</option>
+                <option>Godot</option>
+                <option>Blender</option>
+                <option>文本编辑器</option>
+              </select></label
+            >
+            <nav>
+              <button type="button" data-input="按键">输入快捷键</button
+              ><button type="button" data-input="粘贴">粘贴文本</button>
+            </nav>
+            <small>先将目标窗口切到前台。点击位置可在桌面截图下选取。</small>
+          </details>
+          <details>
+            <summary>Godot 工程操作</summary>
+            <nav>
+              <button type="button" data-cmd="/截图">运行并截图</button
+              ><button type="button" data-cmd="/标题 ">改标题</button
+              ><button type="button" id="import">导入 ZIP</button
+              ><button type="button" data-cmd="/导出">导出工程</button>
+              <button type="button" data-cmd="/源码历史">源码历史</button>
+              <button type="button" data-cmd="/撤销源码">撤销源码</button>
+              <button type="button" data-cmd="/恢复源码 ">恢复指定源码版本</button>
+            </nav>
+          </details>
+          <input id="file" type="file" accept=".zip" hidden />
+        </form>
+
+        <section id="releases" aria-label="试玩版本"></section>
+        <h2 id="jobsTitle">任务记录</h2><section id="jobs" aria-label="任务记录"></section>
+      </div>
+    </div>
+  </main>
+  <script>
+    const scheme = matchMedia('(prefers-color-scheme: light)')
+    const theme = () => { document.documentElement.dataset.theme = scheme.matches ? 'light' : 'dark' }
+    theme(); scheme.addEventListener('change',theme)
+
+    const el = (id) => document.getElementById(id)
+    let token =
+      new URLSearchParams(location.hash.slice(1)).get('token') ||
+      sessionStorage.getItem('gdbox-token') ||
+      ''
+    if (location.hash) history.replaceState(null, '', location.pathname)
+    if (!token) location.replace('/workspaces')
+    let busy = false,
+      rows = new Map(),
+      lastRequest = null
+    const draftKey = 'gdbox-draft:' + token
+    let observedSleep
+    let submitting = false
+    function rememberDraft() {
+      sessionStorage.setItem(draftKey, JSON.stringify({ text: el('message').value, lastRequest }))
+    }
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(draftKey) || '{}')
+      el('message').value = saved.text || ''
+      lastRequest = saved.lastRequest || null
+    } catch {}
+    el('message').oninput = rememberDraft
+    const states = { queued: '排队中', running: '执行中', done: '已完成', failed: '失败' }
+    function setToken(value) {
+      token = value
+      sessionStorage.setItem('gdbox-token', value)
+      el('login').hidden = !!value
+      el('compose').hidden = !value
+
+      el('workbench').hidden = !value
+      if (!value) {
+        el('viewer').hidden = true
+        el('viewer').removeAttribute('src')
+      }
+    }
+    async function api(path, options = {}) {
+      const response = await fetch(path, {
+        ...options,
+        headers: { Authorization: 'Bearer ' + token, ...options.headers }
+      })
+      if (!response.ok) {
+        if (response.status === 401) {
+          setToken('')
+          location.replace('/workspaces#expired')
+        }
+        throw Error((await response.json()).error)
+      }
+      return response
+    }
+    function accessSettings(stable) {
+      const panel = document.createElement('details')
+      const heading = document.createElement('summary')
+      heading.textContent = '试玩访问设置'
+      const status = document.createElement('p')
+      status.setAttribute('role', 'status')
+      const actions = document.createElement('nav')
+      const secret = document.createElement('div')
+      panel.append(heading, status, secret, actions)
+      let pending = false
+      function button(parent, label, callback) {
+        const b = document.createElement('button')
+        b.type = 'button'
+        b.textContent = label
+        b.onclick = callback
+        parent.append(b)
+      }
+      async function load(action, revision) {
+        if (pending) return
+        if (action === 'public' && !confirm('恢复公开后，持有链接的人都可以试玩。继续？')) return
+        pending = true
+        actions.replaceChildren()
+        secret.replaceChildren()
+        status.textContent = '正在读取访问设置…'
+        try {
+          const options = action
+            ? {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action, revision })
+              }
+            : {}
+          const state = await (await api('/play-access', options)).json()
+          if (!panel.open) return
+          status.textContent = state.locked
+            ? '口令保护已开启，适用于全部试玩版本。'
+            : '公开试玩，持有链接即可打开。'
+          if (state.passcode) {
+            const label = document.createElement('label')
+            label.textContent = '新口令（仅显示这一次）'
+            const code = document.createElement('input')
+            code.readOnly = true
+            code.value = state.passcode
+            label.append(code)
+            secret.append(label)
+            button(secret, stable ? '复制链接和口令' : '复制口令', async () => {
+              try {
+                await navigator.clipboard.writeText(
+                  stable ? stable + '\n试玩口令 ' + code.value : code.value
+                )
+                status.textContent = stable ? '试玩链接和口令已复制。' : '试玩口令已复制。'
+              } catch {
+                code.select()
+              }
+            })
+          }
+          button(actions, state.locked ? '更换口令' : '生成内测口令', () => {
+            if (!state.locked || confirm('更换后，已进入的玩家也需要新口令。继续？'))
+              void load('generate', state.revision)
+          })
+          if (state.locked) button(actions, '恢复公开', () => load('public', state.revision))
+        } catch (err) {
+          status.textContent = err.message
+          button(actions, '重新读取', () => load())
+        } finally {
+          pending = false
+        }
+      }
+      panel.ontoggle = () => {
+        if (panel.open) void load()
+        else secret.replaceChildren()
+      }
+      return panel
+    }
+    let previousReleases = ''
+    function renderReleases(releases, cloudReady) {
+      const signature = JSON.stringify([releases, cloudReady])
+      if (signature === previousReleases) return
+      previousReleases = signature
+      const section = el('releases')
+      section.replaceChildren()
+      function link(label, url) {
+        const a = document.createElement('a')
+        a.textContent = label
+        a.href = url
+        a.target = '_blank'
+        a.rel = 'noopener noreferrer'
+        return a
+      }
+      const active = releases.find((r) => r.active)
+      if (!active) {
+        if (cloudReady) section.append(accessSettings())
+        return
+      }
+      const heading = document.createElement('h2')
+      heading.textContent = active.online ? '公网试玩' : '本机试玩'
+      section.append(heading, link('打开当前试玩 ↗', active.stable))
+      if (active.online) {
+        const copy = document.createElement('button')
+        copy.type = 'button'
+        copy.textContent = '复制试玩链接'
+        copy.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(active.stable)
+            copy.textContent = '已复制'
+          } catch {
+            const input = document.createElement('input')
+            input.readOnly = true
+            input.value = active.stable
+            input.setAttribute('aria-label', '试玩链接')
+            copy.replaceWith(input)
+            input.select()
+          }
+        }
+        section.append(copy)
+      }
+      if (cloudReady) section.append(accessSettings(active.online ? active.stable : null))
+      const history = document.createElement('details')
+      const summary = document.createElement('summary')
+      summary.textContent = '版本记录（' + releases.length + '）'
+      history.append(summary)
+      releases.forEach((r, i) => {
+        const line = document.createElement('nav')
+        line.append(link('版本 ' + (releases.length - i) + (r.active ? ' · 当前' : ''), r.url))
+        if (!r.active) {
+          const b = document.createElement('button')
+          b.type = 'button'
+          b.textContent = '回滚到此版本'
+          b.onclick = () => {
+            el('message').value = '/回滚 ' + r.id
+            el('compose').requestSubmit()
+          }
+          line.append(b)
+        }
+        history.append(line)
+      })
+      section.append(history)
+    }
+    // Fetch authorized image bytes only when the screenshot approaches the viewport.
+    const images = new IntersectionObserver(changes => {
+      for (const {target,isIntersecting} of changes) {
+        if (!isIntersecting) continue
+        images.unobserve(target)
+        const load = async () => {
+          try {
+            const blob = await (await api('/image/' + target.dataset.job)).blob()
+            const row = rows.get(target.dataset.job)
+            if (row?.image !== target) return
+            row.url = URL.createObjectURL(blob)
+            target.src = row.url
+            target.hidden = false
+          } catch {
+            if (!target.isConnected) return
+            target.hidden = true
+            const button = document.createElement('button')
+            button.textContent = '重新加载截图'
+            button.onclick = () => { button.remove(); void load() }
+            target.after(button)
+          }
+        }
+        void load()
+      }
+    }, {rootMargin:'300px'})
+    async function refresh() {
+      if (!token || busy) return
+      busy = true
+      try {
+        const data = await (await api('/jobs')).json()
+        el('syncState').textContent = '已连接'
+        document.title = data.name + ' · GDBox'
+        const sleep = data.jobs.find(j => j.message === '/休眠桌面' && j.status === 'done')?.id || null
+        if (observedSleep !== undefined && sleep && sleep !== observedSleep) {
+          el('viewer').removeAttribute('src')
+          el('viewer').hidden = true
+          el('desktop').hidden = true
+          el('retry').hidden = false
+          el('retry').textContent = '唤醒桌面'
+          el('connection').textContent = '桌面已休眠，已释放运行资源。'
+          el('workbench').classList.remove('viewing')
+        }
+        observedSleep = sleep
+        const count = data.jobs.filter(j => j.status === 'queued' || j.status === 'running').length
+        el('summary').textContent = count ? count + ' 个任务待完成' : '当前没有待执行任务'
+        el('modelHint').textContent = data.modelHint || (data.modelReady ? '已配置自然语言模型' : '可使用检查和发布等预设操作。')
+        el('name').textContent = data.name
+        renderReleases(data.releases || [], data.cloudReady)
+        const entries = []
+        for (const j of data.jobs) {
+          let item = rows.get(j.id)
+          if (!item || item.status !== j.status) {
+            const card = document.createElement('article'),
+              title = document.createElement('h2'),
+              date = document.createElement('small'),
+              answer = document.createElement('p')
+            date.textContent =
+              new Date(j.created * 1000).toLocaleString() + ' · ' + (j.cancelled ? '已撤回' : states[j.status])
+            title.textContent = j.message
+            answer.textContent = j.reply || ''
+            card.append(date, title, answer)
+            if (j.can_cancel) {
+              const cancel = document.createElement('button')
+              cancel.textContent = '撤回任务'
+              cancel.onclick = async () => {
+                cancel.disabled = true
+                try { await api('/jobs/' + j.id + '/cancel', {method:'POST'}); await refresh() }
+                catch(err) { el('error').textContent = err.message }
+                finally { cancel.disabled = false }
+              }
+              card.append(cancel)
+            }
+            let img = null
+            if (j.picture) {
+              img = document.createElement('img')
+              img.alt = 'Bot 执行任务时的实际画面'
+              img.dataset.job = j.id
+              images.observe(img)
+              card.append(img)
+              if (j.desktop_picture) {
+                const pick = document.createElement('button')
+                pick.type = 'button'
+                pick.textContent = '在截图上选点击位置'
+                pick.onclick = () => {
+                  img.style.cursor = 'crosshair'
+                  pick.textContent = '请点击截图里的目标'
+                  img.onclick = (event) => {
+                    const rect = img.getBoundingClientRect()
+                    const x = Math.floor(
+                      ((event.clientX - rect.left - img.clientLeft) * img.naturalWidth) /
+                        img.clientWidth
+                    )
+                    const y = Math.floor(
+                      ((event.clientY - rect.top - img.clientTop) * img.naturalHeight) /
+                        img.clientHeight
+                    )
+                    el('message').value = '/点击 ' + el('input-target').value + ' ' + x + ' ' + y
+                    img.onclick = null
+                    img.style.cursor = ''
+                    pick.textContent = '在截图上选点击位置'
+                    el('message').focus()
+                  }
+                }
+                card.append(pick)
+              }
+            }
+            if (j.download) {
+              const b = document.createElement('button')
+              b.textContent = '下载工程 ZIP'
+              b.onclick = async () => {
+                try {
+                  const url = URL.createObjectURL(await (await api('/project/' + j.id)).blob())
+                  const link = document.createElement('a')
+                  link.href = url
+                  link.download = 'godot-project.zip'
+                  link.click()
+                  setTimeout(() => URL.revokeObjectURL(url), 30000)
+                } catch (err) {
+                  el('error').textContent = err.message
+                }
+              }
+              card.append(b)
+            }
+            item = { card, status: j.status, image: img, url: null }
+            rows.set(j.id, item)
+          }
+          entries.push(item.card)
+        }
+        const keep = new Set(data.jobs.map((x) => x.id))
+        for (const [id, v] of rows) {
+          if (!keep.has(id)) {
+            if (v.image) images.unobserve(v.image)
+            if (v.url) URL.revokeObjectURL(v.url)
+            rows.delete(id)
+          }
+        }
+        if (!entries.length) {
+          if (!el('jobs').hasChildNodes() || rows.size === 0) el('jobs').textContent = '还没有任务。点「检查工程」即可运行一次 Godot 检查。'
+        } else if (entries.length !== el('jobs').children.length || entries.some((card, i) => card !== el('jobs').children[i])) {
+          el('jobs').replaceChildren(...entries)
+        }
+      } catch (err) {
+        el('syncState').textContent = '连接中断 · 自动重连中'
+      } finally {
+        busy = false
+      }
+    }
+    async function connectDesktop() {
+      el('retry').disabled = true
+      el('retry').hidden = true
+      el('connection').textContent = '正在连接桌面…'
+      try {
+        const { url } = await (await api('/desktop', { method: 'POST' })).json()
+        el('viewer').src = url
+        el('viewer').hidden = false
+        el('desktop').hidden = false
+        el('workbench').classList.add('viewing')
+        el('connection').textContent = ''
+      } catch (err) {
+        el('connection').textContent = err.message
+        el('retry').textContent = '重新连接'
+        el('retry').hidden = false
+      } finally { el('retry').disabled = false }
+    }
+    el('suspend').onclick = () => {
+      if (submitting || !confirm('请先保存桌面中正在编辑的内容。休眠会关闭当前应用并释放内存，继续？')) return
+      el('message').value = '/休眠桌面'
+      el('compose').requestSubmit()
+    }
+    el('retry').onclick = connectDesktop
+    el('desktop').onclick = async () => {
+      const tab = window.open('about:blank', '_blank')
+      if (tab) {
+        tab.opener = null
+        tab.document.title = 'GDBox'
+        tab.document.body.textContent = '正在连接 Bot 的电脑…'
+      }
+      try {
+        const { url } = await (await api('/desktop', { method: 'POST' })).json()
+        if (tab && !tab.closed) tab.location.replace(url)
+        else location.assign(url)
+      } catch (err) {
+        if (tab) tab.close()
+        el('error').textContent = err.message
+      }
+    }
+    el('login').onsubmit = (e) => {
+      e.preventDefault()
+      setToken(el('key').value.trim())
+      el('key').value = ''
+      el('error').textContent = ''
+      refresh()
+    }
+    el('compose').onsubmit = async (e) => {
+      e.preventDefault()
+      const message = el('message').value.trim()
+      if (!message || submitting) return
+      submitting = true
+      if (!lastRequest || lastRequest.message !== message)
+        lastRequest = { request: crypto.randomUUID(), message }
+      rememberDraft()
+      el('send').disabled = true
+      try {
+        await api('/jobs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(lastRequest)
+        })
+        lastRequest = null
+        if (el('message').value.trim() === message) el('message').value = ''
+        rememberDraft()
+        el('error').textContent = ''
+        await refresh()
+      } catch (err) {
+        el('error').textContent = err.message
+      } finally {
+        submitting = false
+        el('send').disabled = false
+      }
+    }
+    for (const b of document.querySelectorAll('[data-input]')) {
+      b.onclick = () => {
+        el('message').value = '/' + b.dataset.input + ' ' + el('input-target').value + ' '
+        el('message').focus()
+      }
+    }
+    for (const b of document.querySelectorAll('[data-cmd]'))
+      b.onclick = () => {
+        el('message').value = b.dataset.cmd
+        el('message').focus()
+        rememberDraft()
+        if (b.dataset.cmd === '/撤销源码' && !confirm('恢复到上一份已记录的源码？请先保存编辑器中的改动。')) return
+        if (!b.dataset.cmd.endsWith(' ')) el('compose').requestSubmit()
+      }
+    el('import').onclick = () => el('file').click()
+    el('file').onchange = async () => {
+      const file = el('file').files[0]
+      if (!file) return
+      try {
+        if (!file.size || file.size > 8 * 1024 ** 2) throw Error('工程 ZIP 须为 1 字节至 8 MiB。')
+        if (!confirm('验证通过后将以 ' + file.name + ' 替换当前工程，继续？')) return
+        await api('/import', {
+          method: 'POST',
+          headers: { 'X-Request-ID': crypto.randomUUID() },
+          body: file
+        })
+        await refresh()
+      } catch (err) {
+        el('error').textContent = err.message
+      } finally {
+        el('file').value = ''
+      }
+    }
+    setToken(token)
+    refresh()
+    setInterval(() => { if (!document.hidden) void refresh() }, 2200)
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh() })
+  </script>
+</html>

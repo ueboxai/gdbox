@@ -1,0 +1,14 @@
+FROM gdbox-cloud-desktop:dev
+RUN printf '%s\n' 'path-include /usr/share/locale/zh_CN/*' > /etc/dpkg/dpkg.cfg.d/zz-gdbox-language \
+    && apt-get -o Acquire::Retries=2 update \
+    && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=2 install -y --no-install-recommends \
+        plasma-desktop plasma-workspace kwin-x11 dolphin konsole breeze breeze-icon-theme \
+        plasma-integration libgl1-mesa-dri qml-module-org-kde-kirigami2 kio-extras \
+    && rm -rf /var/lib/apt/lists/*
+RUN apt-get -o Acquire::Retries=2 update \
+    && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=2 install -y --no-install-recommends \
+        qml-module-org-kde-kitemmodels qml-module-qt-labs-platform plasma-pa \
+    && rm -rf /var/lib/apt/lists/*
+COPY --chmod=0755 start-gdbox-plasma /usr/local/bin/start-gdbox-plasma
+COPY plasma-layout.js /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/gdbox-workstation.js
+ENV GDBOX_DESKTOP_SESSION=plasma LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software LP_NUM_THREADS=2

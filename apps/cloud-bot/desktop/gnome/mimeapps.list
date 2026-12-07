@@ -1,0 +1,7 @@
+[Default Applications]
+image/png=org.gnome.Loupe.desktop;
+image/jpeg=org.gnome.Loupe.desktop;
+image/webp=org.gnome.Loupe.desktop;
+image/jxl=org.gnome.Loupe.desktop;
+text/plain=org.gnome.TextEditor.desktop;
+inode/directory=org.gnome.Nautilus.desktop;

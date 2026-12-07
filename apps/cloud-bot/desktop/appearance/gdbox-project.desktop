@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Godot 工程
+Exec=pcmanfm /workspace/current
+Icon=/opt/gdbox/appearance/gdbox.png
+Categories=Development;

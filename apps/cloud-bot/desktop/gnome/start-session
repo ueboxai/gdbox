@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+export XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_TYPE=wayland
+dbus-update-activation-environment WAYLAND_DISPLAY=wayland-gdbox XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+if [ ! -e "$HOME/.config/gdbox/gnome-initialized" ]; then
+    mkdir -p "$HOME/.config/gdbox" "$HOME/.config/gtk-3.0" "$HOME/Downloads" "$HOME/Documents"
+    gsettings set org.gnome.desktop.session idle-delay 0
+    gsettings set org.gnome.desktop.screensaver lock-enabled false
+    gsettings set org.gnome.desktop.interface color-scheme prefer-light
+    gsettings set org.gnome.desktop.background picture-uri 'file:///usr/share/backgrounds/gnome/adwaita-l.jxl'
+    gsettings set org.gnome.shell welcome-dialog-last-shown-version '51.0'
+    gsettings set org.gnome.shell enabled-extensions "['desktop@gdbox.local']"
+    gsettings set org.gnome.shell favorite-apps "['org.gnome.Nautilus.desktop','firefox-esr.desktop','org.gnome.Console.desktop','org.gnome.TextEditor.desktop']"
+    printf '%s\n' 'file:///workspace/current GDBox 工程' >> "$HOME/.config/gtk-3.0/bookmarks"
+    touch "$HOME/.config/gdbox/gnome-initialized"
+fi
+if [ "${GDBOX_WORKSTATION:-}" = 1 ] && [ ! -f "$HOME/.config/gdbox/workstation-favorites" ]; then
+    python3 -c 'from gi.repository import Gio; s=Gio.Settings.new("org.gnome.shell"); apps=["gdbox.desktop","godot.desktop","blender.desktop"]; s.set_strv("favorite-apps",apps+[x for x in s.get_strv("favorite-apps") if x not in apps]); Gio.Settings.sync()'
+    touch "$HOME/.config/gdbox/workstation-favorites"
+fi
+exec gnome-shell --wayland --wayland-display=wayland-gdbox --devkit --devkit-args=--monitor-size=1280x800

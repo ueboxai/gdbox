@@ -1,0 +1,46 @@
+# Build from the repository root after the GNOME desktop and Godot worker images.
+ARG GDBOX_BUILD_IMAGE=builder
+FROM node:24.21.0-bookworm AS builder
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libgtk-3-0 libnss3 libgbm1 libasound2 libxss1 libxshmfence1 libatk-bridge2.0-0 \
+    && npm install -g pnpm@10.28.2
+WORKDIR /src
+COPY package.json pnpm-lock.yaml .npmrc ./
+COPY patches/ patches/
+COPY scripts/ scripts/
+RUN sed -i '/^use-node-version=/d' .npmrc
+RUN apt-get update && apt-get install -y --no-install-recommends clang-19
+ENV CC=clang-19 CXX=clang++-19
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile
+COPY src/ src/
+COPY packages/cli/ packages/cli/
+COPY build/ build/
+COPY resources/ resources/
+COPY licenses/ licenses/
+COPY electron.vite.config.ts electron-builder.yml tsconfig*.json LICENSE THIRD-PARTY-NOTICES.md ./
+RUN node scripts/fetch-blender-mcp.mjs --ensure \
+    && pnpm exec electron-vite build --mode production \
+    && pnpm run build:cli \
+    && pnpm exec electron-builder --linux --dir -c.linux.executableName=gdbox --publish never \
+    && node scripts/check-packaged-deps.mjs --asar dist/linux-unpacked/resources/app.asar
+
+FROM node:24.21.0-bookworm AS blender
+ADD --checksum=sha256:dacb8264197a3f7fda6001285a5a506fc97ee943881261c2c3bd63c882f22e05 https://download.blender.org/release/Blender5.3/blender-5.3.0-linux-x64.tar.xz /tmp/blender.tar.xz
+RUN mkdir -p /opt/blender && tar -xJf /tmp/blender.tar.xz -C /opt/blender --strip-components=1
+
+FROM ${GDBOX_BUILD_IMAGE} AS packaged-app
+FROM gdbox-cloud-desktop:gnome51
+COPY --from=packaged-app /src/dist/linux-unpacked/ /opt/gdbox-app/
+COPY --from=blender /opt/blender/ /opt/blender/
+COPY --from=gdbox-cloud-worker:dev /usr/local/bin/godot /usr/local/bin/godot
+COPY apps/cloud-bot/desktop/workstation/ /opt/gdbox/workstation/
+COPY apps/cloud-bot/desktop/apps.py /opt/gdbox/apps.py
+COPY apps/cloud-bot/desktop/session.py /opt/gdbox/desktop_session.py
+COPY apps/cloud-bot/desktop/gnome/extension/ /usr/share/gnome-shell/extensions/desktop@gdbox.local/
+COPY --chmod=0755 apps/cloud-bot/desktop/gnome/start-session /opt/gdbox/gnome/start-session
+RUN chmod 755 /opt/gdbox/workstation/launch-gdbox \
+    && ln -s /opt/blender/blender /usr/local/bin/blender \
+    && ln -s /opt/gdbox/workstation/launch-gdbox /usr/local/bin/gdbox-app \
+    && cp /opt/gdbox/workstation/*.desktop /usr/share/applications/
+ENV GDBOX_WORKSTATION=1 GODOT_PATH=/usr/local/bin/godot BLENDER_PATH=/usr/local/bin/blender

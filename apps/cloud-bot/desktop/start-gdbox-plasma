@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+export XDG_CURRENT_DESKTOP=KDE XDG_SESSION_DESKTOP=KDE XDG_SESSION_TYPE=x11 KDE_FULL_SESSION=true KDE_SESSION_VERSION=5
+export LP_NUM_THREADS=2
+if [ ! -f "$HOME/.config/gdbox/plasma-initialized" ]; then
+    mkdir -p "$HOME/.config/gdbox"
+    kwriteconfig5 --file startkderc --group General --key systemdBoot false
+    kwriteconfig5 --file kscreenlockerrc --group Daemon --key Autolock false
+    kwriteconfig5 --file kdeglobals --group KDE --key LookAndFeelPackage org.kde.breezedark.desktop
+    kwriteconfig5 --file kdeglobals --group General --key ColorScheme BreezeDark
+    kwriteconfig5 --file kdeglobals --group Icons --key Theme breeze-dark
+    kwriteconfig5 --file plasmarc --group Theme --key name breeze-dark
+    touch "$HOME/.config/gdbox/plasma-initialized"
+fi
+exec startplasma-x11

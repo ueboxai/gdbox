@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+install -d -m 1777 /tmp/.X11-unix
+install -d /run/dbus
+# Package installation creates an empty seats directory. This guest has no logind.
+if [ -d /run/systemd/seats ]; then rmdir /run/systemd/seats; fi
+dbus-uuidgen --ensure
+dbus-daemon --system --fork --nopidfile
+exec python3 /opt/gdbox/package_service.py

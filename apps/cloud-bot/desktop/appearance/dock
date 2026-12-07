@@ -1,0 +1,41 @@
+Global {
+    edge=bottom
+    align=center
+    widthtype=request
+    height=54
+    iconsize=32
+    transparent=1
+    tintcolor=#19242b
+    alpha=235
+    setdocktype=1
+    setpartialstrut=1
+}
+Plugin {
+    type=space
+    Config {
+        Size=12
+    }
+}
+Plugin {
+    type=launchbar
+    Config {
+        Button {
+            id=gdbox-project.desktop
+        }
+        Button {
+            id=pcmanfm.desktop
+        }
+        Button {
+            id=firefox-esr.desktop
+        }
+        Button {
+            id=lxterminal.desktop
+        }
+    }
+}
+Plugin {
+    type=space
+    Config {
+        Size=12
+    }
+}

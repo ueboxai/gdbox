@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>工作台目录 · GDBox</title><link rel="stylesheet" href="/workbench.css"></head>
+<body><main class="shell"><header class="brand"><b>GDBox</b><span>游戏开发工作台</span></header>
+<section class="heading"><div><h1>我的工作台</h1><p id="subtitle">打开这台电脑上的项目，继续开发。</p></div><button class="primary" id="create" hidden>＋ 新建工作台</button></section>
+<section class="panel" id="welcome" hidden><h2>连接这台电脑</h2><p>从 Windows 开始菜单打开「GDBox Bot 工作台」，或在 GDBox「设置 → 远程访问」点击「Bot 工作台」。</p><a class="action primary" href="gdbox-workbench://open">打开已安装的工作台 ↗</a>
+<details><summary>使用单个项目的访问令牌</summary><form id="tokenForm"><label for="token">项目访问令牌</label><input id="token" type="password" required autocomplete="off"><button>进入项目</button></form></details></section>
+<p role="alert" id="error" hidden></p><button id="retry" hidden>重新连接</button><div id="cards" aria-label="我的项目"></div>
+<details class="pair"><summary>连接 ReBox 手机</summary><p>手机和电脑连接同一 Wi-Fi。打开 GDBox「设置 → 远程访问」，授予操作权限，用 ReBox 扫码。打开对应的工作台会话即可发送 /检查 或 /桌面截图。</p></details>
+<dialog id="editor"><form id="editForm"><h2 id="dialogTitle">新建工作台</h2><label for="workspaceName">工作台名称</label><input id="workspaceName" required maxlength="60" autocomplete="off"><p id="formError" role="alert"></p><nav><button type="button" id="close">取消</button><button class="primary" id="save">保存</button></nav></form></dialog>
+</main><script>
+    const scheme = matchMedia('(prefers-color-scheme: light)')
+    const theme = () => { document.documentElement.dataset.theme = scheme.matches ? 'light' : 'dark' }
+    theme(); scheme.addEventListener('change',theme)
+
+const el = id => document.getElementById(id)
+let owner = new URLSearchParams(location.hash.slice(1)).get('owner') || sessionStorage.getItem('gdbox-library') || ''
+const expired = location.hash === '#expired'
+history.replaceState(null,'',location.pathname)
+if(owner)sessionStorage.setItem('gdbox-library',owner)
+let edit, saving=false
+async function api(data){
+  let res
+  try {res=await fetch('/api/workspaces',{method:data?'POST':'GET',headers:{Authorization:'Bearer '+owner,'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined,signal:AbortSignal.timeout(12000)})}
+  catch {throw Error('未连接到本机服务。请打开 GDBox Bot 工作台，然后重新连接。')}
+  if(res.status===401){owner='';sessionStorage.removeItem('gdbox-library');el('cards').replaceChildren();el('create').hidden=true;el('welcome').hidden=false}
+  const body=await res.json()
+  if(!res.ok)throw Error(body.error || '工作台服务暂时不可用')
+  return body
+}
+function error(message){el('error').textContent=message;el('error').hidden=!message;el('retry').hidden=!message||!owner}
+function editWorkspace(item){
+  edit={action:item?'rename':'create',id:item?.id||crypto.randomUUID()}
+  el('workspaceName').value=item?.name||'';el('dialogTitle').textContent=item?'重命名工作台':'新建工作台'
+  el('formError').textContent='';el('editor').showModal();el('workspaceName').focus()
+}
+function enter(token){location.assign('/#token='+encodeURIComponent(token))}
+function render(items){
+  const list=el('cards'); list.replaceChildren()
+  el('subtitle').textContent=items.length+' 个独立工作台'
+  for(const item of items){
+    const row=document.createElement('article'),left=document.createElement('div'),open=document.createElement('button'),meta=document.createElement('p'),rename=document.createElement('button')
+    row.className='project';open.className='projectLink';open.textContent=item.name;open.onclick=async()=>{open.disabled=true;try{enter((await api({action:'open',id:item.id})).token)}catch(err){error(err.message)}finally{open.disabled=false}}
+    meta.textContent=item.pending?item.pending+' 个任务待完成':item.latest?'最近任务 · '+new Date(item.latest*1000).toLocaleString():'还没有任务'
+    rename.textContent='重命名';rename.setAttribute('aria-label','重命名 '+item.name);rename.onclick=()=>editWorkspace(item)
+    left.append(open,meta);row.append(left,rename);list.append(row)
+  }
+}
+async function refresh(){el('welcome').hidden=!!owner; if(!owner)return
+  try{const data=await api();render(data.workspaces);el('create').hidden=false;error('')}catch(err){error(err.message)}}
+el('tokenForm').onsubmit=e=>{e.preventDefault();enter(el('token').value.trim())}
+el('editForm').onsubmit=async e=>{e.preventDefault();if(saving)return;saving=true;el('save').disabled=true;el('close').disabled=true
+  try{const data=await api({...edit,name:el('workspaceName').value});render(data.workspaces);el('editor').close();error('')}
+  catch(err){el('formError').textContent=err.message}finally{saving=false;el('save').disabled=false;el('close').disabled=false}}
+el('editor').oncancel=e=>{if(saving)e.preventDefault()}
+el('close').onclick=()=>el('editor').close();el('create').onclick=()=>editWorkspace();el('retry').onclick=refresh
+if(expired)error("项目凭据已失效，请从工作台目录重新进入。");refresh();window.addEventListener('pageshow',e=>{if(e.persisted)refresh()})
+</script></body></html>
