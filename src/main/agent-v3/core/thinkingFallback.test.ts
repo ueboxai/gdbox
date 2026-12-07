@@ -5,13 +5,14 @@ import { capThinkingLevel, rejectedBetween, thinkingFallbacks } from './thinking
 const ALL = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
 describe('thinkingFallbacks', () => {
-  it('先换格式，再一档一档往下，最后不思考', () => {
+  it('先原样再发一次，再换格式，再一档一档往下，最后不思考', () => {
     expect(
       thinkingFallbacks({ level: 'xhigh', supported: ALL, canFlipFormat: true }).map((a) => [
         a.level,
         a.flipFormat
       ])
     ).toEqual([
+      ['xhigh', false],
       ['xhigh', true],
       ['high', false],
       ['medium', false],
@@ -28,7 +29,7 @@ describe('thinkingFallbacks', () => {
         supported: ['off', 'high', 'max'],
         canFlipFormat: false
       }).map((a) => a.level)
-    ).toEqual(['high', 'off'])
+    ).toEqual(['max', 'high', 'off'])
   })
 
   it('记过被拒的档位跳过', () => {
@@ -39,7 +40,7 @@ describe('thinkingFallbacks', () => {
         canFlipFormat: false,
         rejected: ['xhigh', 'high']
       }).map((a) => a.level)
-    ).toEqual(['medium', 'low', 'minimal', 'off'])
+    ).toEqual(['max', 'medium', 'low', 'minimal', 'off'])
   })
 
   it('已经是不思考、或者不认识的档位：没得试', () => {

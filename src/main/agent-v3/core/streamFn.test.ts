@@ -734,13 +734,35 @@ describe('思考档位请求被拒', () => {
     resetModelLearnedForTest(await loadModelLearned(null))
   })
 
-  it('先换思考格式：通了档位不变，不提示', async () => {
+  it('原样重发一次就通了：不怪思考档位，不提示、不记', async () => {
     streamSimple.mockReturnValueOnce(rejected()).mockReturnValueOnce(accepted())
 
     await expect(run('max')).resolves.toMatchObject({ stopReason: 'stop' })
 
+    expect([sent(0), sent(1)]).toEqual([
+      ['max', true],
+      ['max', true]
+    ])
+    expect(downgraded).not.toHaveBeenCalled()
+
+    streamSimple.mockReset().mockReturnValueOnce(accepted())
+    await run('max')
     expect(sent(0)).toEqual(['max', true])
-    expect(sent(1)).toEqual(['max', false])
+  })
+
+  it('原样重发也被拒，换思考格式：通了档位不变，不提示', async () => {
+    streamSimple
+      .mockReturnValueOnce(rejected())
+      .mockReturnValueOnce(rejected())
+      .mockReturnValueOnce(accepted())
+
+    await expect(run('max')).resolves.toMatchObject({ stopReason: 'stop' })
+
+    expect([sent(0), sent(1), sent(2)]).toEqual([
+      ['max', true],
+      ['max', true],
+      ['max', false]
+    ])
     expect(downgraded).not.toHaveBeenCalled()
 
     // 记住了：下一次直接按试通的格式发，不再先撞一次
@@ -754,11 +776,13 @@ describe('思考档位请求被拒', () => {
     streamSimple
       .mockReturnValueOnce(rejected())
       .mockReturnValueOnce(rejected())
+      .mockReturnValueOnce(rejected())
       .mockReturnValueOnce(accepted())
 
     await expect(run('max')).resolves.toMatchObject({ stopReason: 'stop' })
 
-    expect([sent(0), sent(1), sent(2)]).toEqual([
+    expect([sent(0), sent(1), sent(2), sent(3)]).toEqual([
+      ['max', true],
       ['max', true],
       ['max', false],
       ['xhigh', true]
@@ -784,8 +808,8 @@ describe('思考档位请求被拒', () => {
 
     const first = await runtime.streamFn(CLAUDE as never, EMPTY_CONTEXT, undefined as never)
     await expect(first.result()).resolves.toMatchObject({ stopReason: 'error' })
-    // high → 换格式、medium、low、off
-    expect(streamSimple).toHaveBeenCalledTimes(5)
+    // high → 原样再发、换格式、medium、low、off
+    expect(streamSimple).toHaveBeenCalledTimes(6)
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     streamSimple.mockClear()

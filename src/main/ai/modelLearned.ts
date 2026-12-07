@@ -14,6 +14,13 @@ import { dirname, join } from 'path'
 /** 结论管多久。和体检通过的结论同一个量级（见 team/modelCheckups.ts） */
 export const LEARNED_TTL_MS = 30 * 24 * 60 * 60_000
 
+/**
+ * 记账规则的版本。规则改了，旧规则下记的结论不再算数。
+ * 2：被拒一次就记账改成原样重发一次对照（见 agent-v3/core/thinkingFallback.ts）。
+ * 1 下中转站偶尔一个无关的 400 就会被记成「这档被拒」，那些记录全部作废
+ */
+const RULE = 2
+
 export interface LearnedShape {
   /** Claude 的思考请求格式：试出来通的那种 */
   thinkingFormat?: 'adaptive' | 'budget'
@@ -29,6 +36,8 @@ export interface LearnedKey {
 
 interface StoredLearned extends LearnedKey, LearnedShape {
   at: number
+  /** 按哪一版规则记的（见 RULE），没有就是 1 */
+  rule?: number
 }
 
 export interface ModelLearned {
@@ -54,6 +63,9 @@ export async function loadModelLearned(
   }
   const same = (item: StoredLearned, key: LearnedKey): boolean =>
     item.providerId === key.providerId && item.modelId === key.modelId
+  /** 同一个地址、按现行规则记的，才算数 */
+  const valid = (item: StoredLearned | undefined, key: LearnedKey): item is StoredLearned =>
+    !!item && item.baseUrl === key.baseUrl && item.rule === RULE
   const save = async (): Promise<void> => {
     if (!file) return
     await fs.mkdir(dirname(file), { recursive: true })
@@ -65,7 +77,7 @@ export async function loadModelLearned(
   return {
     get: (key) => {
       const item = list.find((entry) => same(entry, key))
-      if (!item || item.baseUrl !== key.baseUrl || now() - item.at >= LEARNED_TTL_MS) {
+      if (!valid(item, key) || now() - item.at >= LEARNED_TTL_MS) {
         return undefined
       }
       return {
@@ -75,13 +87,14 @@ export async function loadModelLearned(
     },
     note: (key, shape) => {
       const previous = list.find((entry) => same(entry, key))
-      const fresh = previous && previous.baseUrl === key.baseUrl ? previous : undefined
+      const fresh = valid(previous, key) ? previous : undefined
       const rejected = [
         ...new Set([...(fresh?.rejectedLevels ?? []), ...(shape.rejectedLevels ?? [])])
       ]
       const next: StoredLearned = {
         ...key,
         at: now(),
+        rule: RULE,
         ...((shape.thinkingFormat ?? fresh?.thinkingFormat)
           ? { thinkingFormat: shape.thinkingFormat ?? fresh?.thinkingFormat }
           : {}),

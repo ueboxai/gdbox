@@ -2,11 +2,13 @@
  * 思考档位请求被拒时，接下来换哪几种发法试（纯函数，发请求的在 streamFn.ts）。
  *
  * 只在用户**明确选了一档思考**时才有的试：`auto` 不带思考字段，`off` 已经是最低。
- * 顺序按「对用户损失最小的先试」：
+ * 先原样再发一次：同一个请求第二次也被拒，才算是这一档发不出去。
+ * 有的中转站背后是一池账号，偶尔一个 400 和思考无关，不先对照就会把它记成「这档被拒」，
+ * 接下来一个月这个模型都不思考。确认被拒之后，按「对用户损失最小的先试」：
  *   1. 档位不变，只换 Claude 的思考请求格式（自适应 ↔ 预算）—— 通了什么都不丢
  *   2. 一档一档往下降
  *   3. 不思考
- * 哪一种通了就用哪一种，并记下来（见 ai/modelLearned.ts）。
+ * 哪一种通了就用哪一种，并记下来（见 ai/modelLearned.ts）。原样重发就通了的，什么都不记。
  *
  * 不读报错原文猜原因：各家措辞不一样。换着发、看哪种通，和 `ai/probe.ts` 的 probeChat 同一个办法。
  */
@@ -20,6 +22,8 @@ export interface ThinkingAttempt {
   level: string
   /** 换成另一种思考请求格式发 */
   flipFormat: boolean
+  /** 原样再发一次：通了说明刚才那次被拒和思考档位无关 */
+  repeat?: true
 }
 
 /** 这个档位记过被拒：改用它下面没被拒的最高一档，都被拒了就不思考 */
@@ -48,7 +52,7 @@ export function thinkingFallbacks(args: {
 }): ThinkingAttempt[] {
   const { level, supported, canFlipFormat, rejected = [] } = args
   if (level === 'off' || rank(level) < 0) return []
-  const attempts: ThinkingAttempt[] = []
+  const attempts: ThinkingAttempt[] = [{ level, flipFormat: false, repeat: true }]
   if (canFlipFormat) attempts.push({ level, flipFormat: true })
   const lower = supported
     .filter((item) => item !== 'off' && rank(item) >= 0 && rank(item) < rank(level))

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -56,6 +56,23 @@ describe('loadModelLearned', () => {
     expect(store.get(moved)).toBeUndefined()
     store.note(moved, { thinkingFormat: 'adaptive' })
     expect(store.get(moved)).toEqual({ thinkingFormat: 'adaptive' })
+  })
+
+  it('旧规则（被拒一次就记）下记的不算数', async () => {
+    await writeFile(
+      file,
+      JSON.stringify([{ ...KEY, at: Date.now(), rejectedLevels: ['medium', 'low', 'minimal'] }])
+    )
+    const store = await loadModelLearned(file)
+    expect(store.get(KEY)).toBeUndefined()
+
+    store.note(KEY, { rejectedLevels: ['max'] })
+    expect(store.get(KEY)).toEqual({ rejectedLevels: ['max'] })
+    // 等新的一笔落盘，否则 afterEach 删目录时撞上后台写盘
+    await expect
+      .poll(() => readFile(file, 'utf8').then((text) => text.includes('"rule"')))
+      .toBe(true)
+    expect((await loadModelLearned(file)).get(KEY)).toEqual({ rejectedLevels: ['max'] })
   })
 
   it('过期后回到用户想要的值重新试', async () => {

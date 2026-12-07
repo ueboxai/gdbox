@@ -665,7 +665,7 @@ export async function resolveAgentModel(
       models.streamSimple(attemptModel, outgoing, { ...optionsFor(attemptLevel), ...mediaPayload })
 
     /*
-     * 带着思考档位的请求被拒（400）：换着发几次看哪种通（顺序见 thinkingFallback.ts），
+     * 带着思考档位的请求被拒（400）：先原样重发一次对照，再换着发几次看哪种通（顺序见 thinkingFallback.ts），
      * 通了就记下来，下次直接照着发。只看第一个事件，所以这时还没有任何输出、也没执行过工具。
      * 多媒体链接拉不下来、上下文超长的 400 各有各的处理，不在这里试。
      * 这次运行里整条试完都不通过一次，就不再试：那不是思考档位的问题，重试只是白发请求。
@@ -698,7 +698,11 @@ export async function resolveAgentModel(
         (message) => {
           console.warn(
             `[streamFn] ${fallbackKey} 带 ${level} 思考的请求被拒（${message.slice(0, 120)}），` +
-              (attempt.flipFormat ? `换成 ${flipped} 格式重发` : `改用 ${attempt.level} 重发`)
+              (attempt.repeat
+                ? '原样重发一次'
+                : attempt.flipFormat
+                  ? `换成 ${flipped} 格式重发`
+                  : `改用 ${attempt.level} 重发`)
           )
           const next = start(
             attempt.flipFormat ? withThinkingFormat(model, flipped) : model,
@@ -707,6 +711,8 @@ export async function resolveAgentModel(
           whenSettled(
             next,
             () => {
+              // 原样重发就通了：刚才那次被拒不怪思考档位，什么都不记
+              if (attempt.repeat) return
               if (attempt.flipFormat) {
                 learned.note(learnedKey, { thinkingFormat: flipped })
                 return
