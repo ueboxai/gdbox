@@ -11,6 +11,7 @@ import {
   PhCloudArrowUp,
   PhDatabase,
   PhDeviceMobile,
+  PhCloud,
   PhTerminalWindow,
   PhFlask,
   PhFolders,
@@ -158,6 +159,11 @@ const menuGroups: MenuGroup[] = [
         key: 'remote',
         labelKey: 'profile.menu.remote',
         icon: PhDeviceMobile
+      },
+      {
+        key: 'workstation',
+        labelKey: 'profile.menu.workstation',
+        icon: PhCloud
       },
       {
         key: 'usage',

@@ -267,7 +267,9 @@
     v-model:open="importProjectVisible"
     :target-collection-name="activeCollection?.name || ''"
     @success="handleImportSuccess"
+    @create-on-workstation="openWorkstationCreate"
   />
+  <WorkstationCreateModal v-model:open="workstationCreateVisible" />
 
   <!-- 分组取名弹窗：新建和重命名共用一个 -->
   <CollectionNameModal
@@ -299,6 +301,9 @@ import { confirmDialog } from '@renderer/utils/dialog'
 import {
   PhArrowClockwise,
   PhChatCircleText,
+  PhCloud,
+  PhCloudArrowDown,
+  PhCloudArrowUp,
   PhCode,
   PhFolderMinus,
   PhFolderOpen,
@@ -324,6 +329,15 @@ import { useEngineVersionLabel } from '@renderer/hooks/useEngineVersionLabel'
 import { ContextMenu, type MenuItem } from '@renderer/components/ContextMenu'
 import RenameProjectModal from './RenameProjectModal.vue'
 import ImportProjectModal from './ImportProjectModal.vue'
+import WorkstationCreateModal from './WorkstationCreateModal.vue'
+import { workstationAPI } from '@renderer/api/workstation'
+import {
+  linkState,
+  refreshWorkstationProjects,
+  syncErrorMessage,
+  workstationOfProject,
+  type WorkstationLinkState
+} from './workstationProjects'
 import CollectionNameModal from './CollectionNameModal.vue'
 import DragOverlay from '@renderer/components/DragOverlay.vue'
 import { h, ref, onMounted, onUnmounted, computed, watch } from 'vue'
@@ -1303,7 +1317,8 @@ const buildMenuItems = (
   slnPath: string | null,
   editorLink: EditorLinkStatus | null,
   memberships: ProjectCollectionRecord[],
-  coverMode: ProjectCoverMode = 'auto'
+  coverMode: ProjectCoverMode = 'auto',
+  workstation: WorkstationLinkState = 'off'
 ): MenuItem[] => {
   const items: MenuItem[] = [
     // === 第一区：高频启动与访问 ===
@@ -1323,6 +1338,24 @@ const buildMenuItems = (
       label: t('page.home.project.menu.openLocation'),
       icon: PhFolderOpen
     },
+    // 云端工作台：没连服务器时整组不出现
+    ...(workstation === 'unlinked'
+      ? [
+          { type: 'divider' as const },
+          {
+            key: 'ws-hand-over',
+            label: t('workstationProject.menu.handOver'),
+            icon: PhCloudArrowUp
+          }
+        ]
+      : workstation === 'linked'
+        ? [
+            { type: 'divider' as const },
+            { key: 'ws-open', label: t('workstationProject.menu.open'), icon: PhCloud },
+            { key: 'ws-upload', label: t('workstationProject.menu.upload'), icon: PhCloudArrowUp },
+            { key: 'ws-merge', label: t('workstationProject.menu.merge'), icon: PhCloudArrowDown }
+          ]
+        : []),
     { type: 'divider' },
     // === 第二区：项目管理与整理 ===
     {
@@ -1401,8 +1434,16 @@ const handleProjectContextMenu = async (e: MouseEvent, item: ProjectRecord): Pro
   const memberships = collectionsOfProject(item.projectKey)
 
   // 先显示基础菜单（不含 sln 与插件选项）
-  menuItems.value = buildMenuItems(pinned, null, null, memberships, projectCoverMode(item))
+  menuItems.value = buildMenuItems(
+    pinned,
+    null,
+    null,
+    memberships,
+    projectCoverMode(item),
+    linkState(item.projectPath)
+  )
   contextMenuRef.value?.show(e.clientX, e.clientY)
+  await refreshWorkstationProjects()
 
   // 异步检测是否为 C++ 工程
   const projectDir = item.projectPath
@@ -1436,8 +1477,57 @@ const handleProjectContextMenu = async (e: MouseEvent, item: ProjectRecord): Pro
     activeSlnPath.value,
     activeEditorLinkStatus.value,
     memberships,
-    projectCoverMode(item)
+    projectCoverMode(item),
+    linkState(item.projectPath)
   )
+}
+
+const workstationCreateVisible = ref(false)
+function openWorkstationCreate(): void {
+  importProjectVisible.value = false
+  workstationCreateVisible.value = true
+}
+
+function syncError(code: string): string {
+  return syncErrorMessage(code, t)
+}
+
+/** 右键菜单里云端工作台那几项 */
+async function handleWorkstationMenu(key: string, project: ProjectRecord): Promise<void> {
+  const path = project.projectPath
+  if (!path) return
+  const openChat = (id: string): void => {
+    void router.push({ name: 'AssistantWelcome', query: { sid: `ws-${id}` } })
+  }
+  if (key === 'ws-open') {
+    const id = workstationOfProject(path)
+    if (id) openChat(id)
+    return
+  }
+  const hide = message.loading(t('workstationProject.messages.working'), 0)
+  try {
+    if (key === 'ws-hand-over') {
+      const result = await workstationAPI.handOver(path)
+      if (!result.ok) return void message.error(syncError(result.error))
+      await refreshWorkstationProjects()
+      message.success(t('workstationProject.messages.handedOver'))
+      openChat(result.data.workstation)
+    } else if (key === 'ws-upload') {
+      const result = await workstationAPI.upload(path)
+      if (!result.ok) return void message.error(syncError(result.error))
+      message.success(t('workstationProject.messages.uploaded'))
+    } else if (key === 'ws-merge') {
+      const result = await workstationAPI.merge(path)
+      if (!result.ok) return void message.error(syncError(result.error))
+      if (result.data.merged) message.success(t('workstationProject.messages.merged'))
+      else
+        message.warning(
+          t('workstationProject.messages.conflicts', { files: result.data.conflicts.join('、') })
+        )
+    }
+  } finally {
+    hide()
+  }
 }
 
 const importProjectVisible = ref(false)
@@ -1648,6 +1738,10 @@ const handlePlayGame = async (item: {
 
 const handleMenuClick = async (key: string) => {
   if (!activeProject.value) return
+  if (key.startsWith('ws-')) {
+    await handleWorkstationMenu(key, activeProject.value)
+    return
+  }
   if (key === 'rename') {
     renameInput.value = activeProject.value.projectName || ''
     renameVisible.value = true

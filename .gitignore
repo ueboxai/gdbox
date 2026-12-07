@@ -38,6 +38,9 @@ database/
 *.db
 *.sqlite
 *.sqlite3
+/.local/cloud-bot-dev/
+/.local/runner-e2e/
+/apps/cloud-bot/__pycache__/
 
 # AI IDE 私有配置：不进公开仓库
 .agent

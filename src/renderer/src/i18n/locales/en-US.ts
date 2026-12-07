@@ -3420,6 +3420,7 @@ First work out why the install failed from the output above. If you can run comm
       asset: 'Asset Library',
       cli: 'Command line',
       remote: 'Remote access',
+      workstation: 'Cloud workstations',
       objectStorage: 'Object storage',
       about: 'About'
     },
@@ -3963,6 +3964,35 @@ First work out why the install failed from the output above. If you can run comm
       removed: 'Deleted {count} files',
       removedPartly: 'Deleted {removed}; {failed} could not be deleted',
       removeFailed: 'Delete failed'
+    },
+    workstation: {
+      serverUrl: 'Server address',
+      invite: 'Invite code',
+      connect: 'Connect',
+      disconnect: 'Disconnect',
+      workstations: 'Workstations',
+      permission: 'Permission',
+      noApprovals: 'This workstation will not ask for approval',
+      remove: 'Delete',
+      removeTitle: 'Delete workstation "{name}"?',
+      removeContent:
+        'Its project and task history on the server will be deleted. This cannot be undone.',
+      devices: 'Signed-in devices',
+      thisDevice: 'This computer',
+      revoke: 'Revoke',
+      state: {
+        idle: 'Idle',
+        queued: 'Queued',
+        running: 'Running',
+        awaiting_approval: 'Waiting for approval'
+      },
+      errors: {
+        badUrl: 'Invalid server address. Public addresses need HTTPS',
+        badInvite: 'The invite code is invalid or has expired',
+        unreachable: 'Cannot reach the server',
+        loggedOut: 'Signed out. Connect again',
+        badPermission: 'Invalid permission level'
+      }
     },
     remote: {
       enable: 'Allow phone access',
@@ -4741,6 +4771,65 @@ First work out why the install failed from the output above. If you can run comm
       good: 'Good result. Keep it up',
       keepGoing: 'Room for improvement. Reviewing the docs is recommended',
       encourage: 'Knowledge builds over time. Review your mistakes and try again'
+    }
+  },
+  workstationProject: {
+    download: 'Download to this computer',
+    menu: {
+      handOver: 'Hand to a workstation',
+      open: 'Open workstation chat',
+      upload: 'Upload local changes',
+      merge: 'Review and merge cloud changes'
+    },
+    create: {
+      title: 'New on a workstation',
+      name: 'Name',
+      task: 'What to make',
+      placeholder: 'A side-scrolling platformer with three levels',
+      submit: 'Create'
+    },
+    messages: {
+      working: 'Syncing…',
+      handedOver: 'Handed to the workstation',
+      uploaded: 'Local changes uploaded',
+      merged: 'Cloud changes merged',
+      conflicts: 'Not merged, these files conflict: {files}',
+      downloaded: 'Downloaded to {path}',
+      downloadedNotImported: 'Downloaded to {path}, but it could not be added to My Projects'
+    },
+    errors: {
+      gitMissing: 'Git needs to be installed first',
+      notLinked: 'This project has not been handed to a workstation',
+      mainDiverged:
+        'The main branch on the server has changes from elsewhere. Merge cloud changes first, then upload',
+      insideAnotherRepo:
+        'This project is inside another Git repository ({top}). Only the repository root can be handed over'
+    }
+  },
+  workstationChat: {
+    placeholder: 'Give the workstation a task',
+    send: 'Send',
+    stop: 'Stop',
+    connect: 'Connect to a server',
+    approve: 'Approve',
+    always: 'Always allow',
+    reject: 'Reject',
+    status: {
+      queued: 'Queued',
+      running: 'Running',
+      stopping: 'Stopping',
+      failed: 'Failed',
+      stopped: 'Stopped'
+    },
+    state: {
+      awaiting_approval: 'Waiting for approval'
+    },
+    approval: {
+      approved: 'Approved',
+      always: 'Always allowed',
+      rejected: 'Rejected',
+      expired: 'Expired, treated as rejected',
+      stopped: 'Task stopped'
     }
   },
   externalTeams: {

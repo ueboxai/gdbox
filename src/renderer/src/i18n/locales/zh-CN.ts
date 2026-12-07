@@ -3306,6 +3306,7 @@ export default {
       asset: '资产库',
       cli: '命令行',
       remote: '远程控制',
+      workstation: '云端工作台',
       objectStorage: '对象存储',
       about: '关于'
     },
@@ -3761,6 +3762,34 @@ export default {
       removed: '已删除 {count} 个文件',
       removedPartly: '已删除 {removed} 个，{failed} 个删除失败',
       removeFailed: '删除失败'
+    },
+    workstation: {
+      serverUrl: '服务器地址',
+      invite: '邀请码',
+      connect: '连接',
+      disconnect: '断开连接',
+      workstations: '工作台',
+      permission: '权限',
+      noApprovals: '这个工作台不会请求批准',
+      remove: '删除',
+      removeTitle: '删除工作台「{name}」？',
+      removeContent: '服务器上的项目和任务记录会一起删除，无法恢复。',
+      devices: '已登录的设备',
+      thisDevice: '本机',
+      revoke: '吊销',
+      state: {
+        idle: '空闲',
+        queued: '排队中',
+        running: '运行中',
+        awaiting_approval: '待批准'
+      },
+      errors: {
+        badUrl: '服务器地址无效。公网地址需要 HTTPS',
+        badInvite: '邀请码无效或已过期',
+        unreachable: '连不上服务器',
+        loggedOut: '登录已失效，请重新连接',
+        badPermission: '权限档位无效'
+      }
     },
     remote: {
       enable: '允许手机连接',
@@ -4587,6 +4616,63 @@ export default {
       good: '表现良好，请继续保持',
       keepGoing: '仍有提升空间，建议查阅相关文档',
       encourage: '知识需要逐步积累，建议复习错题后再试'
+    }
+  },
+  workstationProject: {
+    download: '下载到本机',
+    menu: {
+      handOver: '交给工作台',
+      open: '打开工作台对话',
+      upload: '上传本地改动',
+      merge: '查看并合并云端改动'
+    },
+    create: {
+      title: '在工作台上新建',
+      name: '名称',
+      task: '要做什么',
+      placeholder: '做一个横版跳跃小游戏，三关',
+      submit: '新建'
+    },
+    messages: {
+      working: '正在同步…',
+      handedOver: '已交给工作台',
+      uploaded: '本地改动已上传',
+      merged: '云端改动已合并',
+      conflicts: '有冲突，没有合并：{files}',
+      downloaded: '已下载到 {path}',
+      downloadedNotImported: '已下载到 {path}，但没能加入我的项目'
+    },
+    errors: {
+      gitMissing: '需要先安装 Git',
+      notLinked: '这个项目还没交给工作台',
+      mainDiverged: '服务器上的主分支有别处上传的改动，先合并云端改动再上传',
+      insideAnotherRepo: '这个项目在另一个 Git 仓库里（{top}），只能交出整个仓库的根目录'
+    }
+  },
+  workstationChat: {
+    placeholder: '给工作台布置任务',
+    send: '发送',
+    stop: '停止',
+    connect: '连接服务器',
+    approve: '批准',
+    always: '始终允许',
+    reject: '拒绝',
+    status: {
+      queued: '排队中',
+      running: '运行中',
+      stopping: '正在停止',
+      failed: '失败',
+      stopped: '已停止'
+    },
+    state: {
+      awaiting_approval: '待批准'
+    },
+    approval: {
+      approved: '已批准',
+      always: '已始终允许',
+      rejected: '已拒绝',
+      expired: '已过期，按拒绝处理',
+      stopped: '任务已停止'
     }
   },
   externalTeams: {

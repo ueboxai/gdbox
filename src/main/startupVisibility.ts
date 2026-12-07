@@ -5,6 +5,7 @@ const PROCESS_START_ARGS_ARG = '--process-start-args'
 interface StartupVisibilityOptions {
   argv?: readonly string[]
   wasOpenedAtLogin?: boolean
+  env?: NodeJS.ProcessEnv
 }
 
 function stripWrappingQuotes(value: string): string {
@@ -53,7 +54,9 @@ export function hasStartHiddenArg(argv: readonly string[]): boolean {
 
 export function shouldStartHiddenAtLaunch({
   argv = process.argv,
-  wasOpenedAtLogin = false
+  wasOpenedAtLogin = false,
+  env = process.env
 }: StartupVisibilityOptions = {}): boolean {
-  return wasOpenedAtLogin || hasStartHiddenArg(argv)
+  // 云端工作台的 runner 没人看屏幕，见 remote/workstationRunner.ts
+  return wasOpenedAtLogin || hasStartHiddenArg(argv) || Boolean(env.GDBOX_RUNNER_TOKEN)
 }

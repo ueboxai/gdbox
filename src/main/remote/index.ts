@@ -151,8 +151,20 @@ async function renderImage(path: string, maxEdge: number): Promise<Buffer | null
   return out.toJPEG(82)
 }
 
-/** 转给主窗口渲染层办。没有主窗口、超时都算失败 */
 function sendCommand(command: RemoteCommand): Promise<RemoteCommandResult> {
+  return runRendererCommand(command)
+}
+
+/**
+ * 转给主窗口渲染层办。没有主窗口、超时都算失败。
+ *
+ * 云端工作台的 runner 也走这条：它发的消息和桌面上敲的同一条路。运行中发的消息
+ * 插不进这一轮时，渲染层会等这一轮收尾再发，可能远超默认的 15 秒，所以超时可调。
+ */
+export function runRendererCommand(
+  command: RemoteCommand,
+  timeoutMs = COMMAND_TIMEOUT_MS
+): Promise<RemoteCommandResult> {
   const window = findMainWindow()
   if (!window || window.isDestroyed()) {
     return Promise.resolve({ ok: false, error: 'noWindow' })
@@ -162,7 +174,7 @@ function sendCommand(command: RemoteCommand): Promise<RemoteCommandResult> {
     const timer = setTimeout(() => {
       pendingCommands.delete(id)
       resolve({ ok: false, error: 'timeout' })
-    }, COMMAND_TIMEOUT_MS)
+    }, timeoutMs)
     pendingCommands.set(id, { resolve, timer })
     window.webContents.send('remote:command', { id, ...command })
   })

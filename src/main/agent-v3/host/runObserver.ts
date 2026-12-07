@@ -59,6 +59,8 @@ export type AgentRunSignal =
       toolName: string
       risk: string
       allowAlways: boolean
+      /** 工具参数原样一份。云端工作台把它放进推到手机的批准卡，让人知道批的是什么 */
+      args?: unknown
     }
   /** 那一次审批有结果了（批了、拒了、超时、或整轮取消了） */
   | { type: 'approval-settled'; sessionId: string; toolCallId: string }

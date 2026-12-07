@@ -2139,6 +2139,36 @@ const api = {
     reply: (result: { id: string; ok: boolean; error?: string; data?: unknown }) =>
       ipcRenderer.send('remote:command-result', result)
   },
+  /** 云端工作台（设置页）。每个调用都回整份状态 */
+  workstation: {
+    state: () => ipcRenderer.invoke('workstation:state'),
+    connect: (serverUrl: string, invite: string) =>
+      ipcRenderer.invoke('workstation:connect', serverUrl, invite),
+    disconnect: () => ipcRenderer.invoke('workstation:disconnect'),
+    setPermission: (id: string, permission: string) =>
+      ipcRenderer.invoke('workstation:set-permission', id, permission),
+    remove: (id: string) => ipcRenderer.invoke('workstation:remove', id),
+    revokeDevice: (id: string) => ipcRenderer.invoke('workstation:revoke-device', id),
+    history: (id: string, before?: number) => ipcRenderer.invoke('workstation:history', id, before),
+    send: (id: string, text: string, steer: boolean) =>
+      ipcRenderer.invoke('workstation:send', id, text, steer),
+    stop: (task: string) => ipcRenderer.invoke('workstation:stop', task),
+    create: (name: string) => ipcRenderer.invoke('workstation:create', name),
+    links: () => ipcRenderer.invoke('workstation:links'),
+    handOver: (projectPath: string) => ipcRenderer.invoke('workstation:hand-over', projectPath),
+    upload: (projectPath: string) => ipcRenderer.invoke('workstation:upload', projectPath),
+    merge: (projectPath: string) => ipcRenderer.invoke('workstation:merge', projectPath),
+    download: (id: string, parentDir: string, name: string) =>
+      ipcRenderer.invoke('workstation:download', id, parentDir, name),
+    decide: (approval: string, verdict: string) =>
+      ipcRenderer.invoke('workstation:decide', approval, verdict),
+    /** 服务器事件。空数组表示连接状态变了，该重新读一遍 */
+    onEvents: (handler: (events: unknown[]) => void) => {
+      const listener = (_event: unknown, events: unknown[]): void => handler(events)
+      ipcRenderer.on('workstation:events', listener)
+      return () => ipcRenderer.removeListener('workstation:events', listener)
+    }
+  },
   /**
    * 实时语音连接。
    *

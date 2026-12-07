@@ -151,6 +151,15 @@
             <PhFolderPlus aria-hidden="true" />
             {{ t('page.home.project.importProjectModal.createEmpty') }}
           </button>
+          <button
+            type="button"
+            class="pick-file-btn"
+            :disabled="picking"
+            @click="emit('create-on-workstation')"
+          >
+            <PhCloud aria-hidden="true" />
+            {{ t('workstationProject.create.title') }}
+          </button>
           <button type="button" class="pick-file-btn" :disabled="picking" @click="handlePickFile">
             <PhFolderOpen aria-hidden="true" />
             {{ t('page.home.project.importProjectModal.pickFile') }}
@@ -168,6 +177,7 @@ import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   PhFolder,
+  PhCloud,
   PhFolderOpen,
   PhFolderPlus,
   PhMagnifyingGlass,
@@ -196,6 +206,8 @@ interface Emits {
   (e: 'update:open', v: boolean): void
   /** 带上这次新进库的工程和本来就在库里的工程，首页据此把它们放进当前分组 */
   (e: 'success', projectKeys: string[], existingKeys?: string[]): void
+  /** 在云端工作台上新建一个项目，由 AI 从头开发 */
+  (e: 'create-on-workstation'): void
 }
 
 const props = defineProps<Props>()

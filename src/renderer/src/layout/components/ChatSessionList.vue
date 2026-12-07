@@ -20,6 +20,7 @@ import {
   PhCheck,
   // 模板里一直在用它渲染「正在运行」，但从来没导入过 —— 那个转圈其实没渲染出来
   PhCircleNotch,
+  PhCloud,
   PhDotsThree,
   PhFolder,
   PhFolderMinus,
@@ -67,6 +68,11 @@ import AddProjectModal from './AddProjectModal.vue'
 import type { SidebarProject } from '@renderer/store/modules/chatSidebarStore'
 import { externalTeamChats } from '../composables/externalTeamChats'
 import { useExternalTeamChats } from '../composables/useExternalTeamChats'
+import {
+  useWorkstationChats,
+  workstationChatId,
+  workstationChats
+} from '../composables/useWorkstationChats'
 import { externalTeamStatus } from '@renderer/views/Assistant/composables/externalTeamStatus'
 
 interface Props {
@@ -125,8 +131,13 @@ const connectedProjects = computed(() => toConnectedRefs(connectedProjectsRaw.va
 
 const { teams: externalTeams } = useExternalTeamChats()
 const externalById = computed(() => new Map(externalTeams.value.map((team) => [team.id, team])))
+const { workstations } = useWorkstationChats()
+const workstationById = computed(
+  () => new Map(workstations.value.map((item) => [workstationChatId(item.id), item]))
+)
 const allSessions = computed<ChatSession[]>(() => [
   ...chatStore.displayableSessions,
+  ...workstationChats(workstations.value),
   ...externalTeamChats(externalTeams.value, [
     ...connectedProjects.value,
     ...manualProjects.value,
@@ -594,7 +605,12 @@ const hasSelection = computed<boolean>(() => selectedChatSids.value.length > 0)
 const visibleChatSids = computed<string[]>(() =>
   sections.value.flatMap((section) =>
     section.entries
-      .filter((entry) => entry.type === 'session' && !externalById.value.has(entry.key))
+      .filter(
+        (entry) =>
+          entry.type === 'session' &&
+          !externalById.value.has(entry.key) &&
+          !workstationById.value.has(entry.key)
+      )
       .map((entry) => entry.key)
   )
 )
@@ -1174,6 +1190,35 @@ function getChatInitial(title: string): string {
               </AppButton>
             </span>
           </div>
+
+          <!-- 云端工作台：管理动作在设置 → 云端工作台 -->
+          <button
+            v-else-if="workstationById.has(entry.session.id)"
+            type="button"
+            class="chat-item chat-item-external"
+            :class="{ active: entry.session.id === props.activeChatSid, indent: entry.indent }"
+            :title="entry.session.title"
+            :aria-current="entry.session.id === props.activeChatSid ? 'true' : undefined"
+            @click="openChat(entry.session.id)"
+          >
+            <span class="chat-item-title">{{ entry.session.title }}</span>
+            <PhQuestion
+              v-if="workstationById.get(entry.session.id)?.state === 'awaiting_approval'"
+              weight="bold"
+              class="chat-item-waiting"
+              :title="t('workstationChat.state.awaiting_approval')"
+            />
+            <PhCircleNotch
+              v-else-if="workstationById.get(entry.session.id)?.state === 'running'"
+              class="chat-item-running icon-spin"
+              :title="t('chatSidebar.running')"
+            />
+            <PhCloud
+              v-else
+              class="chat-item-external-icon"
+              :aria-label="t('profile.menu.workstation')"
+            />
+          </button>
 
           <!-- 外部驱动的对话使用同一列表与路由，管理动作仍由团队任务板提供。 -->
           <button

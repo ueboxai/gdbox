@@ -19,8 +19,15 @@ const REPLY_CHANNEL = 'agent-v3:approval-reply'
  *
  * 超时按**拒绝**处理，不是放行 —— 用户没在看屏幕时，默认不该让 agent
  * 自己批准一个需要人确认的操作。
+ *
+ * 云端工作台的 runner 会把它调长：那边的批准推到手机，等多久由服务器定，
+ * 服务器判过期后 runner 再回拒绝（见 `remote/workstationRunner.ts`）。
  */
-const APPROVAL_TIMEOUT_MS = 5 * 60_000
+let approvalTimeoutMs = 5 * 60_000
+
+export function setApprovalTimeoutMs(ms: number): void {
+  approvalTimeoutMs = ms
+}
 
 interface ReplyPayload {
   toolCallId: string
@@ -171,9 +178,9 @@ export function createApprovalRequester(
       const onAbort = (): void => finish('reject')
 
       const timer = setTimeout(() => {
-        console.warn(`[AgentV3] 审批超时（${APPROVAL_TIMEOUT_MS}ms），按拒绝处理: ${req.toolName}`)
+        console.warn(`[AgentV3] 审批超时（${approvalTimeoutMs}ms），按拒绝处理: ${req.toolName}`)
         finish('reject')
-      }, APPROVAL_TIMEOUT_MS)
+      }, approvalTimeoutMs)
 
       ipcMain.on(REPLY_CHANNEL, handler)
       signal?.addEventListener('abort', onAbort, { once: true })
@@ -207,7 +214,8 @@ export function createApprovalRequester(
         toolCallId: req.toolCallId,
         toolName: req.toolName,
         risk: req.risk,
-        allowAlways: req.allowAlways
+        allowAlways: req.allowAlways,
+        args: req.args
       })
     })
 }

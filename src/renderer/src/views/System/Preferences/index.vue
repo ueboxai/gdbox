@@ -26,6 +26,7 @@ import McpSettings from './panels/Mcp/McpSettings.vue'
 import ProfileProject from './panels/ProfileProject.vue'
 import ProfileCli from './panels/ProfileCli.vue'
 import RemoteAccess from './panels/RemoteAccess.vue'
+import CloudWorkstation from './panels/CloudWorkstation.vue'
 import ProfileObjectStorage from './panels/ProfileObjectStorage.vue'
 import ProfileAsset from './panels/ProfileAsset.vue'
 import ProfileNotebook from './panels/ProfileNotebook.vue'
@@ -226,6 +227,7 @@ function handleMenuChange(key: string): void {
             <McpSettings v-else-if="activeKey === 'mcp'" />
             <ProfileCli v-else-if="activeKey === 'cli'" />
             <RemoteAccess v-else-if="activeKey === 'remote'" />
+            <CloudWorkstation v-else-if="activeKey === 'workstation'" />
             <AgentV3DebugPanel v-else-if="activeKey === 'agentV3Debug'" />
 
             <!-- 项目设置 -->

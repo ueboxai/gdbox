@@ -14,6 +14,7 @@ import { useRoute } from 'vue-router'
 
 import Welcome from '@renderer/views/Assistant/Welcome.vue'
 import ExternalTeamChat from '@renderer/views/Assistant/components/ExternalTeamChat.vue'
+import WorkstationChat from '@renderer/views/Assistant/components/WorkstationChat.vue'
 import SensitiveActionConfirm from '@renderer/components/SensitiveActionConfirm.vue'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { followLocaleFromOtherWindows } from '@renderer/i18n'
@@ -107,6 +108,7 @@ const close = (): void => window.api.window.close()
 
     <main class="chat-window__body">
       <ExternalTeamChat v-if="sid.startsWith('ext-')" :team-id="sid" />
+      <WorkstationChat v-else-if="sid.startsWith('ws-')" :workstation-id="sid.slice(3)" />
       <Welcome v-else-if="sid" :chat-sid="sid" />
     </main>
 

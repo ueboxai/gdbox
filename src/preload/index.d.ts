@@ -1841,6 +1841,71 @@ declare global {
       ) => () => void
       reply: (result: { id: string; ok: boolean; error?: string; data?: unknown }) => void
     }
+    /** 云端工作台（设置页）。每个调用都回整份状态 */
+    workstation: {
+      state: () => Promise<import('../shared/workstation').WorkstationState>
+      connect: (
+        serverUrl: string,
+        invite: string
+      ) => Promise<import('../shared/workstation').WorkstationState>
+      disconnect: () => Promise<import('../shared/workstation').WorkstationState>
+      setPermission: (
+        id: string,
+        permission: import('../shared/workstation').WorkstationPermission
+      ) => Promise<import('../shared/workstation').WorkstationState>
+      remove: (id: string) => Promise<import('../shared/workstation').WorkstationState>
+      revokeDevice: (id: string) => Promise<import('../shared/workstation').WorkstationState>
+      history: (
+        id: string,
+        before?: number
+      ) => Promise<
+        import('../shared/workstation').WorkstationResult<{
+          events: import('../shared/workstation').WorkstationEvent[]
+          cursor: number
+        }>
+      >
+      send: (
+        id: string,
+        text: string,
+        steer: boolean
+      ) => Promise<import('../shared/workstation').WorkstationResult<{ id: string }>>
+      stop: (
+        task: string
+      ) => Promise<import('../shared/workstation').WorkstationResult<{ status: string }>>
+      create: (
+        name: string
+      ) => Promise<
+        import('../shared/workstation').WorkstationResult<
+          import('../shared/workstation').WorkstationView
+        >
+      >
+      links: () => Promise<Array<{ projectPath: string; workstation: string }>>
+      handOver: (
+        projectPath: string
+      ) => Promise<import('../shared/workstation').WorkstationResult<{ workstation: string }>>
+      upload: (
+        projectPath: string
+      ) => Promise<import('../shared/workstation').WorkstationResult<{ workstation: string }>>
+      merge: (
+        projectPath: string
+      ) => Promise<
+        import('../shared/workstation').WorkstationResult<{ merged: boolean; conflicts: string[] }>
+      >
+      download: (
+        id: string,
+        parentDir: string,
+        name: string
+      ) => Promise<import('../shared/workstation').WorkstationResult<{ path: string }>>
+      decide: (
+        approval: string,
+        verdict: 'approve' | 'always' | 'reject'
+      ) => Promise<
+        import('../shared/workstation').WorkstationResult<{ status: string; first: boolean }>
+      >
+      onEvents: (
+        handler: (events: import('../shared/workstation').WorkstationEvent[]) => void
+      ) => () => void
+    }
     /** 实时语音连接。密钥只在主进程，渲染层只负责麦克风与喇叭 */
     realtimeVoice: {
       /** 上行采样率。开会话之前问，麦克风要赶在连接之前开起来攒首字 */

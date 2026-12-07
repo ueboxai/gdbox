@@ -113,7 +113,8 @@ function createWindow(): void {
   // 获取保存的窗口状态
   const windowState = windowStateManager.getState()
 
-  // Create the browser window.
+  // Wayland needs a mapped surface to begin painting on first launch.
+  const showAtCreation = process.platform === 'linux' && !shouldStartHiddenAtLaunch()
   const mainWindow = new BrowserWindow({
     width: windowState.width,
     height: windowState.height,
@@ -121,7 +122,7 @@ function createWindow(): void {
     y: windowState.y,
     minWidth: 1024, // 打开界面最小宽
     minHeight: 640, // 打开界面最小高
-    show: false,
+    show: showAtCreation,
     title: MAIN_WINDOW_TITLE,
     ...mainWindowChrome(process.platform),
     ...(process.platform === 'darwin'
@@ -149,6 +150,7 @@ function createWindow(): void {
     }
   })
 
+  if (showAtCreation && windowState.isMaximized) mainWindow.maximize()
   keepWindowTitleFixed(mainWindow)
 
   mainWindow.on('ready-to-show', () => {
@@ -156,8 +158,8 @@ function createWindow(): void {
     if (!mainWindow.isVisible()) {
       // 检测是否为开机自启动（系统登录时以隐藏状态启动）
       // 方法1: 检查 Electron 的 wasOpenedAtLogin (仅 macOS 可靠)
-      const loginItemSettings = app.getLoginItemSettings()
-      const wasOpenedAtLogin = loginItemSettings.wasOpenedAtLogin
+      const wasOpenedAtLogin =
+        process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin
 
       // 方法2: 检查命令行参数 --hidden (Windows 下更可靠)
       // 我们在 setAutoLaunch 中设置了 args: ['--hidden']
@@ -675,6 +677,16 @@ appReady?.then(async () => {
 
     createWindow()
     logger.info('主窗口创建完成')
+
+    // 云端工作台：服务器上的调度器带着 runner 凭据启动的 GDBox，只替服务器干活
+    void import('./remote/workstationRunner')
+      .then(({ isRunnerMode, startWorkstationRunner }) => {
+        if (isRunnerMode()) {
+          return startWorkstationRunner(app.getPath('userData'), (code) => app.exit(code))
+        }
+        return undefined
+      })
+      .catch((e) => logger.warn('[工作台 runner] 启动失败:', e))
 
     // 初始化 Spotlight 聚焦窗口 / MiniChat 迷你对话窗口
     // （两者各自都会打一行「初始化完成」，这里不再复述）
