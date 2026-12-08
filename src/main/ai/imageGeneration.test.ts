@@ -630,17 +630,26 @@ describe('各家的官方适配器', () => {
     ])
   })
 
-  /** 方舟的张数不是 n，是 sequential_image_generation 那一对；单张要显式 disabled */
-  it('ark-images：张数走 sequential_image_generation，不发 n', async () => {
-    useModel('ark-images', 'doubao-seedream-5-0-260128')
+  /**
+   * 方舟没有 n；4.x 的组图开关 sequential_image_generation 发给 5.0 / 5.5 是 400，
+   * 哪怕值是 disabled。所以这个参数一律不发，要几张就并发几次。
+   */
+  it('ark-images：不发 n 和组图参数，几张就发几次', async () => {
+    useModel('ark-images', 'doubao-seedream-5-5-261028')
 
     await generateImages({ prompt: 'x' })
+    expect(sent).toHaveLength(1)
     expect(lastRequest().json).not.toHaveProperty('n')
-    expect(lastRequest().json.sequential_image_generation).toBe('disabled')
+    expect(lastRequest().json).not.toHaveProperty('sequential_image_generation')
 
-    await generateImages({ prompt: 'x', count: 3 })
-    expect(lastRequest().json.sequential_image_generation).toBe('auto')
-    expect(lastRequest().json.sequential_image_generation_options).toEqual({ max_images: 3 })
+    sent = []
+    const images = await generateImages({ prompt: 'x', count: 3 })
+    expect(sent).toHaveLength(3)
+    expect(images).toHaveLength(3)
+    for (const request of sent) {
+      expect(request.json).not.toHaveProperty('sequential_image_generation')
+      expect(request.json).not.toHaveProperty('sequential_image_generation_options')
+    }
   })
 
   /** 不传 watermark 时方舟给图盖 AI 生成水印，出来的素材直接没法用 */
@@ -655,16 +664,22 @@ describe('各家的官方适配器', () => {
    * 方舟每一代认的档位不一样（4.0 是 1K/2K/4K，5.0 lite 是 2K/3K），
    * 所以档位只当总像素预算，连着比例一起换算成像素尺寸再发。
    */
-  it('ark-images：界面的档位 + 比例换算成像素尺寸', async () => {
-    useModel('ark-images', 'doubao-seedream-5-0-260128')
+  it.each([
+    ['doubao-seedream-4-0-250828', 4096 * 4096],
+    ['doubao-seedream-5-5-261028', 2880 * 2880],
+    ['doubao-seedream-5-0-pro-260628', 4_624_220],
+    ['doubao-seedream-5-0-flash-260915', 4_624_220],
+    ['some-gateway/seedream-latest', 4_624_220]
+  ])('ark-images：%s 的档位 + 比例换算成像素尺寸，不超这一代的上限', async (modelId, max) => {
+    useModel('ark-images', modelId)
     await generateImages({ prompt: 'x', size: '4K', aspectRatio: '16:9' })
 
     const size = String(lastRequest().json.size)
     const [width, height] = size.split('x').map(Number)
     expect(size).toMatch(/^\d+x\d+$/)
-    // 16:9 的形状（取整误差 1% 以内），且落在方舟的总像素区间里
+    // 16:9 的形状（取整误差 1% 以内），且落在这一代的总像素区间里
     expect(width / height).toBeCloseTo(16 / 9, 1)
-    expect(width * height).toBeLessThanOrEqual(4096 * 4096)
+    expect(width * height).toBeLessThanOrEqual(max)
     expect(width * height).toBeGreaterThanOrEqual(2560 * 1440)
   })
 
@@ -1011,7 +1026,7 @@ describe('各家的官方适配器', () => {
     ],
     [
       'doubao-seedream-4-0-250828',
-      (json: Record<string, unknown>) => expect(json.sequential_image_generation).toBe('disabled')
+      (json: Record<string, unknown>) => expect(json.watermark).toBe(false)
     ]
   ])('存量配置里的 %s 没写 imageApi，也走对的那家适配器', async (modelId, assert) => {
     useModel(undefined, modelId)

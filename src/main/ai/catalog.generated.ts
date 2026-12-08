@@ -1318,8 +1318,18 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
     "hasLogo": true,
     "models": [
       {
-        "id": "doubao-seedream-5-0-260128",
-        "displayName": "Seedream 5.0",
+        "id": "doubao-seedream-5-5-261028",
+        "displayName": "Seedream 5.5",
+        "imageApi": "ark-images"
+      },
+      {
+        "id": "doubao-seedream-5-0-pro-260628",
+        "displayName": "Seedream 5.0 Pro",
+        "imageApi": "ark-images"
+      },
+      {
+        "id": "doubao-seedream-5-0-flash-260915",
+        "displayName": "Seedream 5.0 Flash",
         "imageApi": "ark-images"
       },
       {

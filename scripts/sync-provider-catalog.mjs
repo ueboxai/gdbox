@@ -1572,9 +1572,20 @@ const MANUAL_ENTRIES = {
     doc: 'https://www.volcengine.com/docs/82379/1541523',
     models: {
       // ark-images 而不是 openai-images：方舟没有 /images/edits，参考图内联在 image 里
-      'doubao-seedream-5-0-260128': imageModel(
-        'doubao-seedream-5-0-260128',
-        'Seedream 5.0',
+      // 5.0 lite（doubao-seedream-5-0-260128）方舟已标即将下线，换成 pro / flash
+      'doubao-seedream-5-5-261028': imageModel(
+        'doubao-seedream-5-5-261028',
+        'Seedream 5.5',
+        'ark-images'
+      ),
+      'doubao-seedream-5-0-pro-260628': imageModel(
+        'doubao-seedream-5-0-pro-260628',
+        'Seedream 5.0 Pro',
+        'ark-images'
+      ),
+      'doubao-seedream-5-0-flash-260915': imageModel(
+        'doubao-seedream-5-0-flash-260915',
+        'Seedream 5.0 Flash',
         'ark-images'
       ),
       'doubao-seedream-4-5-251128': imageModel(

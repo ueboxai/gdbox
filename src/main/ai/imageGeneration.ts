@@ -454,14 +454,24 @@ const ARK_TIER_PIXELS: Record<string, number> = {
 }
 
 /**
- * 方舟对 `宽x高` 的总像素区间。
+ * 方舟对 `宽x高` 的总像素下限。
  *
- * 下限取的是 4.5 / 5.0 那一档（2560x1440）而不是 4.0 的 1280x720：取严的那个，
- * 三代都能过。代价是界面上的「1K」在方舟这边实际是 ~1.9K —— 厂商压根不给更小的，
+ * 取的是 4.5 那一档（2560x1440）而不是 4.0 / 5.x 的 1280x720：取严的那个，
+ * 每一代都能过。代价是界面上的「1K」在方舟这边实际是 ~1.9K —— 厂商压根不给更小的，
  * 而超出区间换来的是一次彻底失败。
  */
 const ARK_MIN_PIXELS = 2560 * 1440
-const ARK_MAX_PIXELS = 4096 * 4096
+
+/**
+ * 方舟对 `宽x高` 的总像素上限，每一代不一样：4.x 是 4096x4096，5.5 是 2880x2880，
+ * 5.0 pro / flash / lite 是 2048x2048x1.1025。认不出代数的名字（网关别名）按最严的
+ * 5.0 算，哪一代都收。
+ */
+function arkMaxPixels(modelId: string): number {
+  if (/seedream-4/i.test(modelId)) return 4096 * 4096
+  if (/seedream-5[-.]5/i.test(modelId)) return 2880 * 2880
+  return 4_624_220
+}
 
 /** 边长取 16 的整数倍：方舟推荐的那几个尺寸（2048/2304/1728/2560/1440/3024/1296）全是 */
 function roundEdge(value: number): number {
@@ -483,7 +493,11 @@ function sidesOfRatio(ratio?: string): [number, number] {
  * 那个值在 4.5 / 5.0 上低于总像素下限，直接发过去是 400。这里按原比例
  * 把它拉进合法区间，比让整次生成失败强。
  */
-function arkSize(size?: string, ratio?: string): `${number}x${number}` | undefined {
+function arkSize(
+  modelId: string,
+  size?: string,
+  ratio?: string
+): `${number}x${number}` | undefined {
   const explicit = asSize(size)
   const shape = explicit
     ? (explicit.split('x').map(Number) as [number, number])
@@ -499,14 +513,15 @@ function arkSize(size?: string, ratio?: string): `${number}x${number}` | undefin
     : (tier ?? (asAspectRatio(ratio) ? ARK_TIER_PIXELS['2K'] : undefined))
   if (!budget) return undefined
 
-  const target = Math.min(Math.max(budget, ARK_MIN_PIXELS), ARK_MAX_PIXELS)
+  const maxPixels = arkMaxPixels(modelId)
+  const target = Math.min(Math.max(budget, ARK_MIN_PIXELS), maxPixels)
   const scale = Math.sqrt(target / (shape[0] * shape[1]))
   let width = roundEdge(shape[0] * scale)
   let height = roundEdge(shape[1] * scale)
 
   // 取整那一步会把总像素挪动一点，贴着上下限时正好挤出区间。把长边挪回来 ——
   // 比例因此差不到 1%，而超区间是一次 400
-  for (let guard = 0; guard < 64 && width * height > ARK_MAX_PIXELS; guard += 1) {
+  for (let guard = 0; guard < 64 && width * height > maxPixels; guard += 1) {
     if (width >= height) width -= 16
     else height -= 16
   }
@@ -1034,10 +1049,12 @@ const ADAPTERS: Record<ImageApi, ImageAdapter> = {
    * 三处与 OpenAI 不一样，每一处踩错都是一次彻底失败：
    *
    * 1. **只有 `/images/generations` 一个端点**，参考图内联在 `image` 里
-   *    （单张给字符串、多张给数组，最多 14 张）。按 OpenAI 那套打 `/images/edits`
+   *    （单张给字符串、多张给数组，5.x 最多 10 张）。按 OpenAI 那套打 `/images/edits`
    *    回的是一个空 body 的 404
-   * 2. 张数不是 `n`，是 `sequential_image_generation` 那一对；单张要显式 `disabled`
-   * 3. `size` 每一代认的档位不一样，所以换算成像素尺寸再发（见 arkSize）
+   * 2. 没有 `n`。4.x 的组图开关 `sequential_image_generation` 发给 5.0 / 5.5 是一次 400
+   *    （哪怕是 `disabled`），而且组图出几张由模型自己定。所以这个参数一律不发，
+   *    要几张就并发几次（onePerRequest）
+   * 3. `size` 每一代认的档位和像素上限都不一样，所以换算成像素尺寸再发（见 arkSize）
    *
    * 另外 `watermark` 不传就是带水印，见下。
    *
@@ -1045,8 +1062,9 @@ const ADAPTERS: Record<ImageApi, ImageAdapter> = {
    */
   'ark-images': {
     doc: 'https://docs.volcengine.com/docs/82379/1541523',
+    onePerRequest: true,
     async request(input) {
-      const size = arkSize(input.size, input.aspectRatio)
+      const size = arkSize(input.modelId, input.size, input.aspectRatio)
       const references = input.references.map(toDataUri)
       return {
         path: '/images/generations',
@@ -1062,13 +1080,7 @@ const ADAPTERS: Record<ImageApi, ImageAdapter> = {
           ...(typeof input.seed === 'number' ? { seed: input.seed } : {}),
           ...(references.length > 0
             ? { image: references.length === 1 ? references[0] : references }
-            : {}),
-          ...(input.count > 1
-            ? {
-                sequential_image_generation: 'auto',
-                sequential_image_generation_options: { max_images: input.count }
-              }
-            : { sequential_image_generation: 'disabled' })
+            : {})
         })
       }
     },

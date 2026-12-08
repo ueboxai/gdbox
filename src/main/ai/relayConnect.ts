@@ -95,7 +95,8 @@ export const RELAY_PREFERRED: Record<'chat' | 'image' | 'embedding', readonly st
   ],
   image: [
     'gpt-image-2',
-    'doubao-seedream-5-0-260128',
+    'doubao-seedream-5-5-261028',
+    'doubao-seedream-5-0-pro-260628',
     'gemini-3-pro-image',
     'gemini-3.1-flash-image'
   ],
