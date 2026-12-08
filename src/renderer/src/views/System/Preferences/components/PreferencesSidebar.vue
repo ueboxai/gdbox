@@ -32,6 +32,8 @@ import {
   PhVideoCamera
 } from '@phosphor-icons/vue'
 
+import { WORKSTATION_ENTRY_VISIBLE } from '@renderer/api/workstation'
+
 interface MenuItem {
   key: string
   labelKey: string
@@ -160,11 +162,15 @@ const menuGroups: MenuGroup[] = [
         labelKey: 'profile.menu.remote',
         icon: PhDeviceMobile
       },
-      {
-        key: 'workstation',
-        labelKey: 'profile.menu.workstation',
-        icon: PhCloud
-      },
+      ...(WORKSTATION_ENTRY_VISIBLE
+        ? [
+            {
+              key: 'workstation',
+              labelKey: 'profile.menu.workstation',
+              icon: PhCloud
+            }
+          ]
+        : []),
       {
         key: 'usage',
         labelKey: 'profile.menu.usage',

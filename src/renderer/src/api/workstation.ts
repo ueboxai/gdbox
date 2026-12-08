@@ -13,6 +13,12 @@ import type {
   WorkstationView
 } from '@core/shared/workstation'
 
+/**
+ * 官方服务器和自建部署文档还没有，正式包里先不露入口（设置页那一项、「在工作台上新建」），
+ * 只在开发环境显示。入口都藏了就连不上服务器，对话列表和项目右键菜单自然不出现。
+ */
+export const WORKSTATION_ENTRY_VISIBLE = import.meta.env.DEV
+
 export const workstationAPI = {
   state(): Promise<WorkstationState> {
     return window.api.workstation.state()

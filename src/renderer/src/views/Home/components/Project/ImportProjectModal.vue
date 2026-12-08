@@ -152,6 +152,7 @@
             {{ t('page.home.project.importProjectModal.createEmpty') }}
           </button>
           <button
+            v-if="WORKSTATION_ENTRY_VISIBLE"
             type="button"
             class="pick-file-btn"
             :disabled="picking"
@@ -187,6 +188,7 @@ import {
 import { message } from '@/utils/messageManager'
 import { toLocalResourceUrl } from '@renderer/utils/localResource'
 import { notifyPluginInstallFailure } from '@renderer/hooks/usePluginInstallNotice'
+import { WORKSTATION_ENTRY_VISIBLE } from '@renderer/api/workstation'
 
 /**
  * 把本机已有的 Godot 工程收进工程库，或新建一个空工程。
