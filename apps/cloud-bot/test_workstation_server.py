@@ -140,6 +140,57 @@ class Auth(ServerCase):
         self.runner(mine)
         self.assertEqual(call(self.base, "POST", "/runner/claim", runner)[0], 401, "reissue retires the old runner")
 
+    def test_an_open_claim_of_a_replaced_runner_takes_nothing(self):
+        _, alice = self.user("alice")
+        ws = self.workstation(alice)
+        old = self.runner(ws)
+        result = {}
+
+        def poll():
+            result["status"] = call(self.base, "POST", "/runner/claim?wait=10", old)[0]
+
+        waiter = threading.Thread(target=poll)
+        waiter.start()
+        time.sleep(0.5)
+        new = self.runner(ws)
+        _, sent = self.message(alice, ws, "做一个跳跃小游戏")
+        waiter.join(15)
+        self.assertEqual(result.get("status"), 401)
+        self.assertEqual(self.claim(new)["id"], sent["id"], "the new runner gets the task")
+
+
+class Plumbing(ServerCase):
+    def test_an_unread_request_body_does_not_spill_into_the_next_request(self):
+        import http.client
+        _, alice = self.user("alice")
+        runner = self.runner(self.workstation(alice))
+        conn = http.client.HTTPConnection(*self.server.server_address, timeout=10)
+        try:
+            conn.request("POST", "/runner/claim", body=b"{}",
+                         headers={"Authorization": "Bearer " + runner, "Content-Type": "application/json"})
+            first = conn.getresponse()
+            first.read()
+            self.assertEqual(first.status, 200)
+            conn.request("GET", "/health")
+            second = conn.getresponse()
+            second.read()
+            self.assertEqual(second.status, 200)
+        finally:
+            conn.close()
+
+    def test_a_write_that_changes_nothing_wakes_no_one(self):
+        woken = []
+        original = self.store.changed.notify_all
+        self.store.changed.notify_all = lambda: (woken.append(1), original())
+        account, _ = self.store.add_account("a")
+        ws = self.store.create_workstation(account, "w")["id"]
+        token = self.store.issue_runner(ws)
+        woken.clear()
+        self.assertIsNone(self.store.claim(ws, token))
+        self.assertEqual(woken, [])
+        self.store.send(account, ws, str(uuid.uuid4()), "go")
+        self.assertEqual(len(woken), 1)
+
 
 class Tasks(ServerCase):
     def test_resent_message_is_one_task(self):
@@ -514,11 +565,38 @@ class Scheduling(unittest.TestCase):
         env, process = self.launched[0]
         self.assertEqual(env["GDBOX_WORKSTATION"], busy)
         self.assertEqual(self.store.runner(env["GDBOX_RUNNER_TOKEN"])["id"], busy)
-        task = self.store.claim(busy)
+        task = self.store.claim(busy, env["GDBOX_RUNNER_TOKEN"])
         process.code = 1
         sched.tick()
         self.assertEqual(len(self.launched), 1, "backoff after a crash")
-        self.assertEqual(self.store.claim(busy)["id"], task["id"], "the crashed runner's task is resumed")
+        self.assertEqual(self.store.claim(busy, env["GDBOX_RUNNER_TOKEN"])["id"], task["id"],
+                         "the crashed runner's task is resumed")
+
+
+
+class Deletion(ServerCase):
+    def test_deleting_a_workstation_deletes_its_history(self):
+        _, alice = self.user("alice")
+        ws = self.workstation(alice)
+        keep = self.workstation(alice, "留着的")
+        self.message(alice, ws, "我的密码是 hunter2，帮我写进配置")
+        self.message(alice, keep, "别动这个")
+        self.assertEqual(call(self.base, "DELETE", f"/v1/workstations/{ws}", alice)[0], 204)
+        events = call(self.base, "GET", "/v1/events", alice)[1]["events"]
+        mine = [e for e in events if e["workstation"] == ws]
+        self.assertEqual([e["kind"] for e in mine], ["workstation.deleted"])
+        self.assertNotIn("hunter2", json.dumps(events, ensure_ascii=False))
+        self.assertTrue(any(e["workstation"] == keep for e in events))
+
+    def test_business_errors_carry_a_stable_code(self):
+        _, alice = self.user("alice")
+        ws = self.workstation(alice)
+        _, sent = self.message(alice, ws, "go")
+        self.claim(self.runner(ws))
+        status, body = call(self.base, "DELETE", f"/v1/workstations/{ws}", alice)
+        self.assertEqual((status, body["code"]), (409, "workstationBusy"))
+        status, body = call(self.base, "GET", "/v1/workstations/nope", alice)
+        self.assertEqual((status, body["code"]), (404, "workstationGone"))
 
 
 if __name__ == "__main__":

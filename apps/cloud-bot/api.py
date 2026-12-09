@@ -58,6 +58,7 @@ class Handler(BaseHTTPRequestHandler):
         if not 0 <= length <= MAX_BODY:
             raise model.Invalid("请求体过大")
         raw = self.rfile.read(length) if length else b"{}"
+        self.consumed = True
         try:
             data = json.loads(raw)
         except ValueError:
@@ -83,6 +84,30 @@ class Handler(BaseHTTPRequestHandler):
         return found
 
     def handle_any(self, method):
+        self.consumed = False
+        try:
+            return self.route(method)
+        finally:
+            self.drain()
+
+    def drain(self):
+        """Read a body the route didn't need. On a kept-alive HTTP/1.1 connection, unread bytes
+        would be parsed as the start of the next request."""
+        if self.consumed:
+            return
+        if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+            self.close_connection = True
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0") or 0)
+        except ValueError:
+            length = -1
+        if 0 < length <= MAX_BODY:
+            self.rfile.read(length)
+        elif length != 0:
+            self.close_connection = True
+
+    def route(self, method):
         url = urlsplit(self.path)
         self.query = {k: v[-1] for k, v in parse_qs(url.query).items()}
         parts = [p for p in url.path.split("/") if p]
@@ -96,14 +121,23 @@ class Handler(BaseHTTPRequestHandler):
             if parts == ["health"] and method == "GET":
                 return self.reply(200, {"ok": True})
             return self.reply(404, {"error": "未找到"})
-        except Unauthorized:
+        except (Unauthorized, model.Revoked):
             return self.reply(401, {"error": "登录已失效，请重新连接服务器"})
         except model.NotFound as err:
-            return self.reply(404, {"error": str(err)})
+            return self.reply(404, self.failure(err))
         except model.Conflict as err:
-            return self.reply(409, {"error": str(err)})
-        except (model.Invalid, ValueError, TypeError) as err:
+            return self.reply(409, self.failure(err))
+        except model.Invalid as err:
+            return self.reply(400, self.failure(err))
+        except (ValueError, TypeError) as err:
             return self.reply(400, {"error": str(err) or "请求无效"})
+
+    @staticmethod
+    def failure(err):
+        payload = {"error": str(err) or "请求无效"}
+        if err.code:
+            payload["code"] = err.code
+        return payload
 
     def do_GET(self):
         self.handle_any("GET")
@@ -208,6 +242,7 @@ class Handler(BaseHTTPRequestHandler):
     def raw_body(self):
         """Request body for git: plain or chunked (git sends large pushes chunked)."""
         if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+            self.consumed = True
             parts, total = [], 0
             while True:
                 size = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
@@ -223,6 +258,7 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0") or 0)
         if not 0 <= length <= MAX_GIT_BODY:
             raise model.Invalid("推送内容超过服务器上限")
+        self.consumed = True
         return self.rfile.read(length) if length else b""
 
     def git_route(self, method, workstation, rest, query):
@@ -256,7 +292,7 @@ class Handler(BaseHTTPRequestHandler):
         if p == ["claim"] and method == "POST":
             deadline = time.monotonic() + self.wait_seconds()
             while True:
-                task = s.claim(ws)
+                task = s.claim(ws, self.bearer())
                 if task or time.monotonic() >= deadline:
                     return self.reply(200, {"task": task})
                 s.wait(1)

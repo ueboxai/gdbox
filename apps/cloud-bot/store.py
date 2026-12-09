@@ -50,15 +50,28 @@ CREATE TABLE IF NOT EXISTS usage(account TEXT NOT NULL, day TEXT NOT NULL, model
 """
 
 
-class NotFound(Exception):
+class Failure(Exception):
+    """A business error. `code` is stable and the client translates it; the message is for logs
+    and for clients that don't know the code yet."""
+
+    def __init__(self, message="", code=None):
+        super().__init__(message)
+        self.code = code
+
+
+class NotFound(Failure):
     pass
 
 
-class Conflict(Exception):
+class Conflict(Failure):
     pass
 
 
-class Invalid(Exception):
+class Revoked(Exception):
+    """The runner credential was replaced while the request was open."""
+
+
+class Invalid(Failure):
     pass
 
 
@@ -96,14 +109,19 @@ class Store:
     def write(self):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
+            before = db.total_changes
             try:
                 yield db
                 db.execute("COMMIT")
             except BaseException:
                 db.execute("ROLLBACK")
                 raise
-        with self.changed:
-            self.changed.notify_all()
+            changed = db.total_changes != before
+        # Only wake long polls when something changed. An empty claim by one idle runner would
+        # otherwise wake the other, whose empty claim wakes the first, and so on.
+        if changed:
+            with self.changed:
+                self.changed.notify_all()
 
     def wait(self, seconds):
         with self.changed:
@@ -191,7 +209,7 @@ class Store:
     def _owned(self, db, account, workstation):
         row = db.execute("SELECT * FROM workstations WHERE id=? AND account=?", (workstation, account)).fetchone()
         if not row:
-            raise NotFound("工作台不存在")
+            raise NotFound("工作台不存在", "workstationGone")
         return row
 
     def create_workstation(self, account, name, permission="ask", local_copy=False):
@@ -255,8 +273,11 @@ class Store:
             self._owned(db, account, ident)
             if db.execute("SELECT 1 FROM tasks WHERE workstation=? AND status IN ('running','stopping')",
                           (ident,)).fetchone():
-                raise Conflict("工作台有正在执行的任务，先停止再删除")
-            for table, column in (("approvals", "workstation"), ("tasks", "workstation"), ("workstations", "id")):
+                raise Conflict("工作台有正在执行的任务，先停止再删除", "workstationBusy")
+            # Events hold the user's words, replies and approval arguments: they go too. Only the
+            # deletion notice stays, so other devices know to refresh.
+            for table, column in (("approvals", "workstation"), ("tasks", "workstation"),
+                                  ("events", "workstation"), ("workstations", "id")):
                 db.execute(f"DELETE FROM {table} WHERE {column}=?", (ident,))
             self._event(db, account, ident, None, "workstation.deleted", {})
 
@@ -272,7 +293,7 @@ class Store:
         with self.write() as db:
             row = self._owned(db, account, workstation)
             if row["archived"]:
-                raise Conflict("工作台已归档")
+                raise Conflict("工作台已归档", "workstationGone")
             prev = db.execute("SELECT id,text FROM tasks WHERE workstation=? AND request=?",
                               (workstation, request)).fetchone()
             if prev:
@@ -281,7 +302,7 @@ class Store:
                 return {"id": prev["id"], "duplicate": True}
             if db.execute("SELECT count(*) FROM tasks WHERE workstation=? AND status IN ('queued','running','stopping')",
                           (workstation,)).fetchone()[0] >= MAX_OPEN_TASKS:
-                raise Conflict("待执行的消息已满")
+                raise Conflict("待执行的消息已满", "queueFull")
             ident = str(uuid.uuid4())
             db.execute("INSERT INTO tasks(id,workstation,request,text,steer,status,created) VALUES(?,?,?,?,?,'queued',?)",
                        (ident, workstation, request, text, 1 if steer else 0, now()))
@@ -293,7 +314,7 @@ class Store:
             row = db.execute("""SELECT t.*, w.account FROM tasks t JOIN workstations w ON w.id=t.workstation
                 WHERE t.id=? AND w.account=?""", (task, account)).fetchone()
             if not row:
-                raise NotFound("任务不存在")
+                raise NotFound("任务不存在", "taskGone")
             if row["status"] in FINISHED or row["status"] == "stopping":
                 return {"status": row["status"]}
             self._reject_pending(db, account, row["workstation"], task, "stopped")
@@ -330,12 +351,12 @@ class Store:
             row = db.execute("""SELECT a.*, w.account FROM approvals a JOIN workstations w ON w.id=a.workstation
                 WHERE a.id=? AND w.account=?""", (approval, account)).fetchone()
             if not row:
-                raise NotFound("审批不存在")
+                raise NotFound("审批不存在", "approvalGone")
             if row["status"] != "pending":
                 # First answer wins; a late one learns what happened instead of overwriting it.
                 return {"status": row["status"], "first": False}
             if verdict == "always" and not row["allow_always"]:
-                raise Invalid("这项操作只能逐次批准")
+                raise Invalid("这项操作只能逐次批准", "approveEachTime")
             status = {"approve": "approved", "always": "always", "reject": "rejected"}[verdict]
             db.execute("UPDATE approvals SET status=?,device=? WHERE id=?", (status, device, approval))
             self._event(db, account, row["workstation"], row["task"], "approval.decided",
@@ -413,7 +434,7 @@ class Store:
         token = secrets.token_urlsafe(32)
         with self.write() as db:
             if not db.execute("UPDATE workstations SET runner=? WHERE id=?", (digest(token), workstation)).rowcount:
-                raise NotFound("工作台不存在")
+                raise NotFound("工作台不存在", "workstationGone")
         return token
 
     def runner(self, token):
@@ -424,10 +445,17 @@ class Store:
                              (digest(token),)).fetchone()
         return dict(row) if row else None
 
-    def claim(self, workstation):
-        """Next task for the runner, oldest first. A task cut off by a restart comes back first, resumed."""
+    def claim(self, workstation, token):
+        """Next task for the runner, oldest first. A task cut off by a restart comes back first, resumed.
+
+        The credential is checked again inside the transaction: a long poll opened by a runner that
+        has since been replaced must not take a task the new runner is waiting for.
+        """
         with self.write() as db:
-            ws = db.execute("SELECT account,permission,local_copy FROM workstations WHERE id=?", (workstation,)).fetchone()
+            ws = db.execute("SELECT account,permission,local_copy FROM workstations WHERE id=? AND runner=? AND archived=0",
+                            (workstation, digest(token or ""))).fetchone()
+            if not ws:
+                raise Revoked()
             if db.execute("SELECT 1 FROM tasks WHERE workstation=? AND status IN ('running','stopping')",
                           (workstation,)).fetchone():
                 return None
@@ -445,9 +473,9 @@ class Store:
         row = db.execute("""SELECT t.status, w.account FROM tasks t JOIN workstations w ON w.id=t.workstation
             WHERE t.id=? AND t.workstation=?""", (task, workstation)).fetchone()
         if not row:
-            raise NotFound("任务不存在")
+            raise NotFound("任务不存在", "taskGone")
         if row["status"] not in ("running", "stopping"):
-            raise Conflict("任务不在执行中")
+            raise Conflict("任务不在执行中", "taskNotRunning")
         return row
 
     def control(self, workstation, task):
@@ -462,7 +490,7 @@ class Store:
         with self.write() as db:
             row = self._running(db, workstation, task)
             if row["status"] == "stopping":
-                raise Conflict("任务正在停止")
+                raise Conflict("任务正在停止", "taskStopping")
             if not db.execute("""UPDATE tasks SET status='done',merged_into=?,finished=?,reply=''
                 WHERE id=? AND workstation=? AND status='queued' AND steer=1""",
                               (task, now(), steer, workstation)).rowcount:
@@ -490,7 +518,7 @@ class Store:
         with self.write() as db:
             row = self._running(db, workstation, task)
             if row["status"] == "stopping":
-                raise Conflict("任务正在停止")
+                raise Conflict("任务正在停止", "taskStopping")
             ident = str(uuid.uuid4())
             db.execute("INSERT INTO approvals VALUES(?,?,?,?,?,?,?,'pending',?,?,NULL)",
                        (ident, task, workstation, clean(tool, 200, "工具名"), clean(summary, 2000, "说明"),
@@ -506,7 +534,7 @@ class Store:
             row = db.execute("SELECT status FROM approvals WHERE id=? AND workstation=?",
                              (approval, workstation)).fetchone()
         if not row:
-            raise NotFound("审批不存在")
+            raise NotFound("审批不存在", "approvalGone")
         return row["status"]
 
     def finish(self, workstation, task, status, reply="", kept=(), external=()):
@@ -578,7 +606,7 @@ def clean(value, limit, label, allow_empty=False):
         raise Invalid(label + "无效")
     value = value.strip()
     if (not value and not allow_empty) or len(value) > limit:
-        raise Invalid(label + "为空或过长")
+        raise Invalid(label + "为空或过长", "badText")
     return value
 
 

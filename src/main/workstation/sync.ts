@@ -8,12 +8,13 @@
  * - 下载到本机：先告诉服务器「有本地副本了」（之后工作台不再自己动 `main`），再克隆。
  *
  * 服务器在本机仓库里的远端叫 `gdbox-workstation`，不动用户自己的 `origin`。
- * 哪个本地项目对应哪个工作台，记在 userData 的 workstation-projects.json。
+ * 哪个本地项目对应哪个工作台，记在 userData 的 workstation-projects.json，按服务器分开记：
+ * 换了服务器，旧服务器上的关联不算数。
  */
 
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 
 import type { WorkstationResult } from '../../shared/workstation'
 import type { WorkstationClient } from './client'
@@ -21,6 +22,7 @@ import {
   commitAll,
   conflictedFiles,
   ensureGodotIgnore,
+  findSecrets,
   git,
   GitMissing,
   head,
@@ -38,6 +40,10 @@ const FALLBACK_AUTHOR = { name: 'GDBox', email: 'gdbox@localhost.invalid' }
 export interface ProjectLink {
   projectPath: string
   workstation: string
+  /** 工作台所在的服务器。和当前连着的不是同一台就不算 */
+  server: string
+  /** 工作台建好了、第一次推送还没成功。再点「交给工作台」时接着推这一个，不再新建 */
+  pending?: boolean
 }
 
 export interface MergeOutcome {
@@ -46,9 +52,30 @@ export interface MergeOutcome {
   conflicts: string[]
 }
 
+export interface PushOptions {
+  /** 用户看过疑似凭据的文件、仍然要推 */
+  allowSecrets?: boolean
+}
+
 function key(path: string): string {
   const normalized = resolve(path).replace(/\\/g, '/').replace(/\/+$/, '')
   return process.platform === 'win32' ? normalized.toLowerCase() : normalized
+}
+
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i
+
+/**
+ * 工作台的名字 → 一个合法的单层目录名。名字是用户随手起的，可能带 `/`、`..`、
+ * Windows 不许的字符或保留名；原样 join 会落到用户选的目录外面，或者克隆失败
+ */
+export function folderName(name: string): string {
+  const cleaned = [...name]
+    .map((ch) => (ch.charCodeAt(0) < 32 || '\\/:*?"<>|'.includes(ch) ? '_' : ch))
+    .join('')
+    .trim()
+    .replace(/[. ]+$/, '')
+  if (!cleaned || /^\.+$/.test(cleaned)) return 'project'
+  return WINDOWS_RESERVED.test(cleaned) ? `${cleaned}_` : cleaned
 }
 
 export class ProjectSync {
@@ -57,13 +84,15 @@ export class ProjectSync {
     private readonly linksPath: string
   ) {}
 
-  async links(): Promise<ProjectLink[]> {
+  private async allLinks(): Promise<ProjectLink[]> {
     try {
       const raw = JSON.parse(await readFile(this.linksPath, 'utf8')) as unknown
       return Array.isArray(raw)
         ? raw.filter(
             (l): l is ProjectLink =>
-              typeof l?.projectPath === 'string' && typeof l?.workstation === 'string'
+              typeof l?.projectPath === 'string' &&
+              typeof l?.workstation === 'string' &&
+              typeof l?.server === 'string'
           )
         : []
     } catch {
@@ -71,18 +100,53 @@ export class ProjectSync {
     }
   }
 
-  async linkOf(projectPath: string): Promise<string | null> {
+  private async save(links: ProjectLink[]): Promise<void> {
+    await writeFile(this.linksPath, JSON.stringify(links, null, 2))
+  }
+
+  /** 当前服务器上已经交出去的项目（还没推上去的不算） */
+  async links(): Promise<ProjectLink[]> {
+    const server = await this.client.serverUrl()
+    if (!server) return []
+    return (await this.allLinks()).filter((l) => l.server === server && !l.pending)
+  }
+
+  private async entryOf(projectPath: string): Promise<ProjectLink | null> {
+    const server = await this.client.serverUrl()
+    if (!server) return null
     return (
-      (await this.links()).find((l) => key(l.projectPath) === key(projectPath))?.workstation ?? null
+      (await this.allLinks()).find(
+        (l) => l.server === server && key(l.projectPath) === key(projectPath)
+      ) ?? null
     )
   }
 
-  private async link(projectPath: string, workstation: string): Promise<void> {
-    const rest = (await this.links()).filter((l) => key(l.projectPath) !== key(projectPath))
-    await writeFile(
-      this.linksPath,
-      JSON.stringify([...rest, { projectPath, workstation }], null, 2)
+  async linkOf(projectPath: string): Promise<string | null> {
+    const entry = await this.entryOf(projectPath)
+    return entry && !entry.pending ? entry.workstation : null
+  }
+
+  private async link(
+    projectPath: string,
+    workstation: string,
+    server: string,
+    pending = false
+  ): Promise<void> {
+    const rest = (await this.allLinks()).filter(
+      (l) => !(l.server === server && key(l.projectPath) === key(projectPath))
     )
+    await this.save([
+      ...rest,
+      { projectPath, workstation, server, ...(pending ? { pending } : {}) }
+    ])
+  }
+
+  /** 工作台在服务器上删掉了：本机这边的关联一起去掉，项目重新可以「交给工作台」 */
+  async unlinkWorkstation(workstation: string): Promise<void> {
+    const server = await this.client.serverUrl()
+    const all = await this.allLinks()
+    const rest = all.filter((l) => !(l.server === server && l.workstation === workstation))
+    if (rest.length !== all.length) await this.save(rest)
   }
 
   /** 用户自己配了 git 署名就用他的，没配就署 GDBox，免得提交直接失败 */
@@ -91,7 +155,9 @@ export class ProjectSync {
     return email.code === 0 && email.stdout.trim() ? undefined : FALLBACK_AUTHOR
   }
 
-  private async access(workstation: string): Promise<{ url: string; token: string }> {
+  private async access(
+    workstation: string
+  ): Promise<{ url: string; token: string; server: string }> {
     const access = await this.client.repoAccess(workstation)
     if (!access) throw new Error('loggedOut')
     return access
@@ -121,15 +187,39 @@ export class ProjectSync {
     }
   }
 
-  private async pushMain(dir: string, workstation: string): Promise<void> {
-    const { url, token } = await this.access(workstation)
+  /** 远端指向这次连着的服务器。地址变了（换了服务器、被手改过）就改回来，免得令牌发到别处 */
+  private async pointRemote(dir: string, url: string): Promise<void> {
     const remotes = (await mustGit(dir, ['remote'])).split('\n')
     await mustGit(
       dir,
       remotes.includes(REMOTE) ? ['remote', 'set-url', REMOTE, url] : ['remote', 'add', REMOTE, url]
     )
+  }
+
+  /**
+   * 推之前扫一遍这次要传的全部提交（含历史）。发现疑似凭据就停下，把文件交给界面问用户；
+   * 用户看过还要推，再带 `allowSecrets` 来
+   */
+  private async checkSecrets(
+    dir: string,
+    options: PushOptions,
+    auth: { token: string; tokenUrl: string }
+  ): Promise<void> {
+    if (options.allowSecrets) return
+    // 远端上已有的不用再扫（用户上次已经看过、推过）：先取一下它现在有什么。
+    // 新建的空仓库取不到东西，不算错
+    await git(dir, ['fetch', '-q', REMOTE], auth)
+    const found = await findSecrets(dir, REMOTE)
+    if (found.length) throw new Error(`secretsFound:${found.join('\n')}`)
+  }
+
+  private async pushMain(dir: string, workstation: string, options: PushOptions): Promise<void> {
+    const { url, token } = await this.access(workstation)
+    await this.pointRemote(dir, url)
+    await this.checkSecrets(dir, options, { token, tokenUrl: url })
     const pushed = await git(dir, ['push', '-q', REMOTE, `HEAD:refs/heads/${MAIN_BRANCH}`], {
-      token
+      token,
+      tokenUrl: url
     })
     if (pushed.code !== 0) {
       throw new Error(
@@ -140,25 +230,39 @@ export class ProjectSync {
     }
   }
 
-  handOver(projectPath: string): Promise<WorkstationResult<{ workstation: string }>> {
+  handOver(
+    projectPath: string,
+    options: PushOptions = {}
+  ): Promise<WorkstationResult<{ workstation: string }>> {
     return this.run(async () => {
-      const existing = await this.linkOf(projectPath)
-      if (existing) return { workstation: existing }
+      const existing = await this.entryOf(projectPath)
+      if (existing && !existing.pending) return { workstation: existing.workstation }
       await this.snapshot(projectPath, '交给工作台')
-      const created = await this.client.create(basename(projectPath), true)
-      if (!created.ok) throw new Error(created.error)
-      await this.pushMain(projectPath, created.data.id)
-      await this.link(projectPath, created.data.id)
-      return { workstation: created.data.id }
+      let workstation = existing?.workstation
+      if (!workstation) {
+        const created = await this.client.create(basename(projectPath), true)
+        if (!created.ok) throw new Error(created.error)
+        workstation = created.data.id
+        // 先记下来：第一次推送失败时，下次接着推这个工作台，不再新建一个空的
+        const { server } = await this.access(workstation)
+        await this.link(projectPath, workstation, server, true)
+      }
+      await this.pushMain(projectPath, workstation, options)
+      const { server } = await this.access(workstation)
+      await this.link(projectPath, workstation, server)
+      return { workstation }
     })
   }
 
-  upload(projectPath: string): Promise<WorkstationResult<{ workstation: string }>> {
+  upload(
+    projectPath: string,
+    options: PushOptions = {}
+  ): Promise<WorkstationResult<{ workstation: string }>> {
     return this.run(async () => {
       const workstation = await this.linkOf(projectPath)
       if (!workstation) throw new Error('notLinked')
       await this.snapshot(projectPath, '上传到工作台')
-      await this.pushMain(projectPath, workstation)
+      await this.pushMain(projectPath, workstation, options)
       return { workstation }
     })
   }
@@ -169,9 +273,8 @@ export class ProjectSync {
       if (!workstation) throw new Error('notLinked')
       const { url, token } = await this.access(workstation)
       await this.snapshot(projectPath, '合并云端改动前的本地改动')
-      const remotes = (await mustGit(projectPath, ['remote'])).split('\n')
-      if (!remotes.includes(REMOTE)) await mustGit(projectPath, ['remote', 'add', REMOTE, url])
-      await mustGit(projectPath, ['fetch', '-q', REMOTE], { token })
+      await this.pointRemote(projectPath, url)
+      await mustGit(projectPath, ['fetch', '-q', REMOTE], { token, tokenUrl: url })
       const author = await this.author(projectPath)
       const merged = await git(
         projectPath,
@@ -196,12 +299,18 @@ export class ProjectSync {
     return this.run(async () => {
       const marked = await this.client.markLocalCopy(workstation)
       if (!marked.ok) throw new Error(marked.error)
-      const { url, token } = await this.access(workstation)
+      const { url, token, server } = await this.access(workstation)
       await mkdir(parentDir, { recursive: true })
-      let target = join(parentDir, name)
-      for (let n = 2; existsSync(target); n += 1) target = join(parentDir, `${name} (${n})`)
-      await mustGit(parentDir, ['clone', '-q', '-o', REMOTE, url, target], { token })
-      await this.link(target, workstation)
+      const folder = folderName(name)
+      let target = join(parentDir, folder)
+      for (let n = 2; existsSync(target); n += 1) target = join(parentDir, `${folder} (${n})`)
+      // 只许落在用户选的那个目录下面一层
+      if (key(dirname(target)) !== key(parentDir)) throw new Error('badFolderName')
+      await mustGit(parentDir, ['clone', '-q', '-o', REMOTE, url, target], {
+        token,
+        tokenUrl: url
+      })
+      await this.link(target, workstation, server)
       return { path: target }
     })
   }

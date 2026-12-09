@@ -1493,30 +1493,73 @@ function syncError(code: string): string {
 }
 
 /** 右键菜单里云端工作台那几项 */
+function openChat(id: string): void {
+  void router.push({ name: 'AssistantWelcome', query: { sid: `ws-${id}` } })
+}
+
+const SECRETS_FOUND = 'secretsFound:'
+const SECRETS_SHOWN = 10
+
+/**
+ * 交给工作台 / 上传本地改动。要推的内容里（含历史）有疑似密钥时主进程先停下，
+ * 这里列出文件问一次，用户点「仍然上传」才带 allowSecrets 再推
+ */
+async function pushToWorkstation(
+  key: 'ws-hand-over' | 'ws-upload',
+  path: string,
+  allowSecrets: boolean
+): Promise<void> {
+  const hide = message.loading(t('workstationProject.messages.working'), 0)
+  let result
+  try {
+    result =
+      key === 'ws-hand-over'
+        ? await workstationAPI.handOver(path, allowSecrets)
+        : await workstationAPI.upload(path, allowSecrets)
+  } finally {
+    hide()
+  }
+  if (!result.ok && result.error.startsWith(SECRETS_FOUND)) {
+    const files = result.error.slice(SECRETS_FOUND.length).split('\n')
+    const more = files.length - SECRETS_SHOWN
+    confirmDialog({
+      title: t('workstationProject.secrets.title'),
+      content: h('div', { style: 'white-space: pre-wrap; word-break: break-all' }, [
+        files.slice(0, SECRETS_SHOWN).join('\n'),
+        more > 0 ? `\n${t('workstationProject.secrets.more', { count: more })}` : ''
+      ]),
+      okText: t('workstationProject.secrets.push'),
+      cancelText: t('common.cancel'),
+      centered: true,
+      onOk: () => pushToWorkstation(key, path, true)
+    })
+    return
+  }
+  if (!result.ok) return void message.error(syncError(result.error))
+  if (key === 'ws-hand-over') {
+    await refreshWorkstationProjects()
+    message.success(t('workstationProject.messages.handedOver'))
+    openChat(result.data.workstation)
+  } else {
+    message.success(t('workstationProject.messages.uploaded'))
+  }
+}
+
 async function handleWorkstationMenu(key: string, project: ProjectRecord): Promise<void> {
   const path = project.projectPath
   if (!path) return
-  const openChat = (id: string): void => {
-    void router.push({ name: 'AssistantWelcome', query: { sid: `ws-${id}` } })
-  }
   if (key === 'ws-open') {
     const id = workstationOfProject(path)
     if (id) openChat(id)
     return
   }
+  if (key === 'ws-hand-over' || key === 'ws-upload') {
+    await pushToWorkstation(key, path, false)
+    return
+  }
   const hide = message.loading(t('workstationProject.messages.working'), 0)
   try {
-    if (key === 'ws-hand-over') {
-      const result = await workstationAPI.handOver(path)
-      if (!result.ok) return void message.error(syncError(result.error))
-      await refreshWorkstationProjects()
-      message.success(t('workstationProject.messages.handedOver'))
-      openChat(result.data.workstation)
-    } else if (key === 'ws-upload') {
-      const result = await workstationAPI.upload(path)
-      if (!result.ok) return void message.error(syncError(result.error))
-      message.success(t('workstationProject.messages.uploaded'))
-    } else if (key === 'ws-merge') {
+    if (key === 'ws-merge') {
       const result = await workstationAPI.merge(path)
       if (!result.ok) return void message.error(syncError(result.error))
       if (result.data.merged) message.success(t('workstationProject.messages.merged'))

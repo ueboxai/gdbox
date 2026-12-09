@@ -108,6 +108,30 @@ describe('RunnerRepo', { timeout: 60_000 }, () => {
     expect(await mustGit(dir, ['rev-parse', '--show-toplevel'])).toMatch(/bot$/)
   })
 
+  it('an unpushed commit that diverged from the server: no work, the commit is kept', async () => {
+    const repo = new RunnerRepo(join(root, 'bot'), bare, 'tok')
+    await repo.prepare()
+    writeFileSync(join(root, 'bot', 'a.txt'), 'x')
+    await repo.complete('第一次', 'done', true)
+    // 本地又提交了一个，没推上去
+    writeFileSync(join(root, 'bot', 'b.txt'), 'local')
+    await mustGit(join(root, 'bot'), ['add', '-A'])
+    await mustGit(join(root, 'bot'), ['commit', '-q', '-m', 'unpushed'], { author: ME })
+    const unpushed = (await mustGit(join(root, 'bot'), ['rev-parse', 'HEAD'])).slice(0, 12)
+    // 另一个 runner 把服务器上的工作分支推进了
+    const other = join(root, 'other')
+    await mustGit(root, ['clone', '-q', '-b', 'workstation', bare, other])
+    writeFileSync(join(other, 'c.txt'), 'other')
+    await mustGit(other, ['add', '-A'])
+    await mustGit(other, ['commit', '-q', '-m', 'other'], { author: ME })
+    await mustGit(other, ['push', '-q', 'origin', 'workstation'])
+
+    const problem = await repo.prepare()
+    expect(problem).toContain('分叉')
+    expect(problem).toContain(unpushed)
+    expect((await mustGit(join(root, 'bot'), ['rev-parse', 'HEAD'])).slice(0, 12)).toBe(unpushed)
+  })
+
   it('nothing changed: nothing to keep', async () => {
     const repo = new RunnerRepo(join(root, 'bot'), bare, 'tok')
     await repo.prepare()

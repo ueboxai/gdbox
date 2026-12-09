@@ -3788,7 +3788,16 @@ export default {
         badInvite: '邀请码无效或已过期',
         unreachable: '连不上服务器',
         loggedOut: '登录已失效，请重新连接',
-        badPermission: '权限档位无效'
+        badPermission: '权限档位无效',
+        workstationGone: '这个工作台已经不在了',
+        workstationBusy: '工作台有正在执行的任务，先停止再删除',
+        queueFull: '待执行的消息太多了，等前面的做完再发',
+        taskGone: '这个任务已经不在了',
+        taskNotRunning: '任务已经结束了',
+        taskStopping: '任务正在停止',
+        approvalGone: '这项批准已经不在了',
+        approveEachTime: '这项操作只能逐次批准',
+        badText: '内容为空或太长'
       }
     },
     remote: {
@@ -4646,7 +4655,13 @@ export default {
       gitMissing: '需要先安装 Git',
       notLinked: '这个项目还没交给工作台',
       mainDiverged: '服务器上的主分支有别处上传的改动，先合并云端改动再上传',
-      insideAnotherRepo: '这个项目在另一个 Git 仓库里（{top}），只能交出整个仓库的根目录'
+      insideAnotherRepo: '这个项目在另一个 Git 仓库里（{top}），只能交出整个仓库的根目录',
+      badFolderName: '这个名字不能用作文件夹名'
+    },
+    secrets: {
+      title: '这些文件里可能有密钥，仍要上传吗？',
+      more: '等另外 {count} 个',
+      push: '仍然上传'
     }
   },
   workstationChat: {
@@ -4673,7 +4688,10 @@ export default {
       rejected: '已拒绝',
       expired: '已过期，按拒绝处理',
       stopped: '任务已停止'
-    }
+    },
+    older: '更早的记录',
+    kept: '保留的提交：{commits}',
+    external: '已发生的外部动作：{actions}'
   },
   externalTeams: {
     title: '外部团队',

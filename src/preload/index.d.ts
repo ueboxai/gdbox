@@ -1881,10 +1881,12 @@ declare global {
       >
       links: () => Promise<Array<{ projectPath: string; workstation: string }>>
       handOver: (
-        projectPath: string
+        projectPath: string,
+        allowSecrets?: boolean
       ) => Promise<import('../shared/workstation').WorkstationResult<{ workstation: string }>>
       upload: (
-        projectPath: string
+        projectPath: string,
+        allowSecrets?: boolean
       ) => Promise<import('../shared/workstation').WorkstationResult<{ workstation: string }>>
       merge: (
         projectPath: string

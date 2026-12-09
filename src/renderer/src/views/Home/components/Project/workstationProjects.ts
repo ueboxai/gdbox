@@ -63,6 +63,7 @@ export function syncErrorKey(code: string): string {
     gitMissing: 'workstationProject.errors.gitMissing',
     notLinked: 'workstationProject.errors.notLinked',
     mainDiverged: 'workstationProject.errors.mainDiverged',
+    badFolderName: 'workstationProject.errors.badFolderName',
     loggedOut: 'profile.workstation.errors.loggedOut',
     unreachable: 'profile.workstation.errors.unreachable'
   }

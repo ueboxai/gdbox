@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { RemoteCommand, RemoteCommandResult } from '../../shared/remoteAccess'
 import type { AgentRunObserver, AgentRunSignal } from '../agent-v3/host/runObserver'
 import {
+  RequestRejected,
   RunnerRevoked,
   WorkstationRunner,
   httpRunnerServer,
@@ -388,7 +389,7 @@ describe('WorkstationRunner', () => {
   })
 
   it('prepares the repo before work and reports the kept commits', async () => {
-    const complete = vi.fn(async () => ({ kept: ['abc123'], note: '' }))
+    const complete = vi.fn(async () => ({ kept: ['abc123'], note: '', delivered: true }))
     const h = harness({
       onCommand: oneTurn(),
       repo: { prepare: async () => '', complete }
@@ -415,15 +416,124 @@ describe('WorkstationRunner', () => {
       onCommand: oneTurn(),
       repo: {
         prepare: async () => '',
-        complete: async () => ({ kept: [], note: '主分支已有别的改动' })
+        complete: async () => ({ kept: [], note: '主分支已有别的改动', delivered: true })
       }
     })
     await h.runner.run(task())
     expect(h.finished[0].reply).toBe('关卡做好了\n\n主分支已有别的改动')
   })
+
+  it('changes that never reached the server are not reported as done', async () => {
+    const h = harness({
+      onCommand: oneTurn(),
+      repo: {
+        prepare: async () => '',
+        complete: async () => ({ kept: ['abc123'], note: '没推到服务器', delivered: false })
+      }
+    })
+    await h.runner.run(task())
+    expect(h.finished[0].status).toBe('failed')
+    expect(vi.mocked(h.server.finish).mock.calls[0][1]).toMatchObject({ kept: ['abc123'] })
+  })
+
+  it('a stop that arrives before the start signal is processed waits for the agent to stop', async () => {
+    let release!: () => void
+    const startedProcessed = new Promise<void>((r) => (release = r))
+    const h = harness({
+      controls: [{ stop: true, steers: [] }],
+      // 归属要查一阵：「开始」信号还在排队时，停止已经到了
+      sessionLookupMisses: 3,
+      onCommand: (command, hh) => {
+        if (command.type === 'new')
+          setTimeout(() => hh.emit({ type: 'started', sessionId: SESSION }), 1)
+        if (command.type === 'stop') {
+          setTimeout(() => {
+            hh.emit({ type: 'stopped', sessionId: SESSION })
+            release()
+          }, 30)
+        }
+        return { ok: true }
+      }
+    })
+    await h.runner.run(task())
+    await startedProcessed
+    expect(h.commands.map((c) => c.type)).toContain('stop')
+    expect(h.finished).toEqual([{ task: 't1', status: 'stopped', reply: '' }])
+    // 报「已停止」的时候 agent 已经停了
+    const stopAt = vi.mocked(h.server.finish).mock.invocationCallOrder[0]
+    expect(stopAt).toBeGreaterThan(0)
+  })
+
+  it('a stop for a chat that is not running finishes at once', async () => {
+    const h = harness({
+      controls: [{ stop: true, steers: [] }],
+      sessionLookupMisses: 100,
+      onCommand: (command) =>
+        command.type === 'stop' ? { ok: false, error: 'notRunning' } : { ok: true }
+    })
+    await h.runner.run(task())
+    expect(h.finished.map((f) => f.status)).toEqual(['stopped'])
+  })
+
+  it('a finish the server refuses is given up, not retried forever', async () => {
+    const h = harness({ onCommand: oneTurn() })
+    let calls = 0
+    vi.mocked(h.server.finish).mockImplementation(async () => {
+      calls += 1
+      throw new RequestRejected('回复过长')
+    })
+    await h.runner.run(task())
+    expect(calls).toBe(1)
+  })
+
+  it('a very long reply is cut to what the server accepts', async () => {
+    const h = harness({
+      onCommand: (command, hh) => {
+        if (command.type === 'new') {
+          setTimeout(() => {
+            hh.emit({ type: 'started', sessionId: SESSION })
+            hh.emit({ type: 'text', sessionId: SESSION, text: '字'.repeat(80_000) })
+            hh.emit({ type: 'done', sessionId: SESSION })
+          }, 1)
+        }
+        return { ok: true }
+      }
+    })
+    await h.runner.run(task())
+    expect(h.finished[0].reply.length).toBeLessThanOrEqual(50_000)
+  })
 })
 
 describe('httpRunnerServer', () => {
+  it('a 4xx other than 401/404/409/408/429 is a refusal, a 5xx is retried', async () => {
+    const server400 = httpRunnerServer(
+      'http://server',
+      'tok',
+      (async () =>
+        new Response(JSON.stringify({ error: '回复过长' }), {
+          status: 400
+        })) as unknown as typeof fetch
+    )
+    await expect(
+      server400.finish('t1', { status: 'done', reply: 'x', kept: [], external: [] })
+    ).rejects.toBeInstanceOf(RequestRejected)
+    const server503 = httpRunnerServer(
+      'http://server',
+      'tok',
+      (async () => new Response('', { status: 503 })) as unknown as typeof fetch
+    )
+    const error = await server503.progress('t1', {}).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(Error)
+    expect(error).not.toBeInstanceOf(RequestRejected)
+  })
+
+  it('claim sends no body', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ task: null })))
+    const server = httpRunnerServer('http://server', 'tok', fetchImpl as unknown as typeof fetch)
+    await server.claim(0)
+    expect((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body).toBeUndefined()
+  })
+
   it('maps 401 to RunnerRevoked and sends the runner token', async () => {
     const fetchImpl = vi.fn(async () => new Response('{}', { status: 401 }))
     const server = httpRunnerServer('http://server/', 'tok', fetchImpl as unknown as typeof fetch)

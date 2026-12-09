@@ -56,11 +56,17 @@ export const workstationAPI = {
   links(): Promise<Array<{ projectPath: string; workstation: string }>> {
     return window.api.workstation.links()
   },
-  handOver(projectPath: string): Promise<WorkstationResult<{ workstation: string }>> {
-    return window.api.workstation.handOver(projectPath)
+  handOver(
+    projectPath: string,
+    allowSecrets = false
+  ): Promise<WorkstationResult<{ workstation: string }>> {
+    return window.api.workstation.handOver(projectPath, allowSecrets)
   },
-  upload(projectPath: string): Promise<WorkstationResult<{ workstation: string }>> {
-    return window.api.workstation.upload(projectPath)
+  upload(
+    projectPath: string,
+    allowSecrets = false
+  ): Promise<WorkstationResult<{ workstation: string }>> {
+    return window.api.workstation.upload(projectPath, allowSecrets)
   },
   merge(projectPath: string): Promise<WorkstationResult<{ merged: boolean; conflicts: string[] }>> {
     return window.api.workstation.merge(projectPath)

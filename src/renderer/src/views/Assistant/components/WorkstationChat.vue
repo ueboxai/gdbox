@@ -45,6 +45,13 @@ const failure = ref('')
 const draft = ref('')
 const sending = ref(false)
 const listRef = ref<HTMLElement | null>(null)
+/** 打开时那一页满了，往前可能还有 */
+const hasOlder = ref(false)
+const loadingOlder = ref(false)
+/** 每次 load 的代次：切到别的工作台后，慢回来的旧结果不能盖掉新的 */
+let generation = 0
+/** 一页多少条，和主进程 history() 的 limit 一致 */
+const PAGE = 500
 /** 这台电脑上有没有这个工作台的项目副本；没有就给「下载到本机」 */
 const localPath = ref<string | null>(null)
 const downloading = ref(false)
@@ -64,22 +71,48 @@ async function scrollToEnd(): Promise<void> {
 }
 
 async function load(): Promise<void> {
+  const mine = ++generation
+  const id = props.workstationId
+  // 换了工作台：上一个的记录先清掉，这期间推来的实时事件只会是这个工作台的
+  if (events.value.some((e) => e.workstation !== id)) events.value = []
   loading.value = true
   failure.value = ''
-  const [history, state] = await Promise.all([
-    workstationAPI.history(props.workstationId),
-    workstationAPI.state()
-  ])
-  loading.value = false
-  name.value = state.workstations.find((w) => w.id === props.workstationId)?.name ?? ''
+  const [history, state] = await Promise.all([workstationAPI.history(id), workstationAPI.state()])
   await refreshWorkstationProjects()
-  localPath.value = projectOfWorkstation(props.workstationId)
+  if (mine !== generation) return
+  loading.value = false
+  name.value = state.workstations.find((w) => w.id === id)?.name ?? ''
+  localPath.value = projectOfWorkstation(id)
   if (!history.ok) {
     failure.value = history.error
     return
   }
-  events.value = history.data.events
+  // 读历史的这段时间里推来的实时事件也要留着，按 seq 去重合并
+  events.value = mergeEvents(history.data.events, events.value)
+  hasOlder.value = history.data.events.length >= PAGE
   void scrollToEnd()
+}
+
+/** 往前翻一页，滚动位置留在原来看的地方 */
+async function loadOlder(): Promise<void> {
+  if (loadingOlder.value || !events.value.length) return
+  loadingOlder.value = true
+  const mine = generation
+  const id = props.workstationId
+  const before = events.value[0].seq
+  const page = await workstationAPI.history(id, before)
+  loadingOlder.value = false
+  if (mine !== generation) return
+  if (!page.ok) {
+    message.error(errorText(page.error))
+    return
+  }
+  const list = listRef.value
+  const fromBottom = list ? list.scrollHeight - list.scrollTop : 0
+  events.value = mergeEvents(page.data.events, events.value)
+  hasOlder.value = page.data.events.length >= PAGE
+  await nextTick()
+  if (list) list.scrollTop = list.scrollHeight - fromBottom
 }
 
 const offEvents = workstationAPI.onEvents((incoming) => {
@@ -206,6 +239,15 @@ function openSettings(): void {
       </header>
       <div ref="listRef" class="chat-list">
         <div class="chat-column">
+          <AppButton
+            v-if="hasOlder"
+            class="older"
+            size="small"
+            :disabled="loadingOlder"
+            @click="loadOlder"
+          >
+            {{ t('workstationChat.older') }}
+          </AppButton>
           <article v-for="task in tasks" :key="task.id" class="task">
             <div v-if="task.text" class="user-row">
               <div class="user-bubble">{{ task.text }}</div>
@@ -245,6 +287,12 @@ function openSettings(): void {
                 </div>
               </div>
               <MarkdownRenderer v-if="task.reply" class="reply" :content="task.reply" />
+              <div v-if="task.kept.length" class="receipt">
+                {{ t('workstationChat.kept', { commits: task.kept.join('、') }) }}
+              </div>
+              <div v-if="task.external.length" class="receipt">
+                {{ t('workstationChat.external', { actions: task.external.join('、') }) }}
+              </div>
             </template>
           </article>
         </div>
@@ -401,6 +449,16 @@ function openSettings(): void {
 
 .reply {
   color: var(--color-text-primary);
+}
+
+.receipt {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  user-select: text;
+}
+
+.older {
+  align-self: center;
 }
 
 .composer {

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { WorkstationClient } from './client'
 import { mustGit } from './git'
-import { REMOTE, ProjectSync } from './sync'
+import { folderName, REMOTE, ProjectSync } from './sync'
 
 let root: string
 let bare: string
@@ -13,7 +13,9 @@ let client: {
   create: ReturnType<typeof vi.fn>
   markLocalCopy: ReturnType<typeof vi.fn>
   repoAccess: ReturnType<typeof vi.fn>
+  serverUrl: ReturnType<typeof vi.fn>
 }
+let server: string
 let sync: ProjectSync
 
 const ws = { id: 'w1', name: 'game', permission: 'ask', archived: false, state: 'idle', created: 1 }
@@ -22,10 +24,12 @@ beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'ws-sync-'))
   bare = join(root, 'server.git')
   await mustGit(root, ['init', '-q', '--bare', '--initial-branch=main', bare])
+  server = 'https://ws.example'
   client = {
     create: vi.fn(async () => ({ ok: true, data: ws })),
     markLocalCopy: vi.fn(async () => ({ ok: true, data: ws })),
-    repoAccess: vi.fn(async () => ({ url: bare, token: 'tok' }))
+    repoAccess: vi.fn(async () => ({ url: bare, token: 'tok', server })),
+    serverUrl: vi.fn(async () => server)
   }
   sync = new ProjectSync(client as unknown as WorkstationClient, join(root, 'links.json'))
 })
@@ -139,5 +143,78 @@ describe('ProjectSync', { timeout: 60_000 }, () => {
 
   it('an unlinked project cannot upload', async () => {
     expect(await sync.upload(project())).toEqual({ ok: false, error: 'notLinked' })
+  })
+
+  it('a secret deleted long ago is still in history: asks before pushing, pushes when allowed', async () => {
+    const dir = project()
+    await mustGit(dir, ['init', '-q', '--initial-branch=main'])
+    writeFileSync(join(dir, '.env'), 'KEY=1\n')
+    // 运行时拼出来：源码里写成整串会被仓库自己的密钥扫描拦下
+    writeFileSync(join(dir, 'net.gd'), `var key = "${'sk-'}${'x'.repeat(32)}"\n`)
+    await mustGit(dir, ['add', '-A'])
+    await mustGit(dir, ['commit', '-q', '-m', 'oops'], { author: { name: 'u', email: 'u@u' } })
+    rmSync(join(dir, '.env'))
+    rmSync(join(dir, 'net.gd'))
+
+    const refused = await sync.handOver(dir)
+    expect(refused).toEqual({ ok: false, error: 'secretsFound:.env\nnet.gd' })
+    expect(await mustGit(root, ['--git-dir', bare, 'branch', '--list'])).toBe('')
+
+    expect(await sync.handOver(dir, { allowSecrets: true })).toEqual({
+      ok: true,
+      data: { workstation: 'w1' }
+    })
+    // 重试接着推第一次建的那个工作台，不再新建
+    expect(client.create).toHaveBeenCalledTimes(1)
+
+    // 已经推上去的历史，下次上传不再问
+    writeFileSync(join(dir, 'player.gd'), 'extends Node\n')
+    expect((await sync.upload(dir)).ok).toBe(true)
+  })
+
+  it('the remote is pointed back at the connected server before fetching', async () => {
+    const dir = project()
+    await sync.handOver(dir)
+    await workstationCommits('enemy.gd', 'extends Node\n')
+    await mustGit(dir, ['remote', 'set-url', REMOTE, join(root, 'elsewhere.git')])
+    expect(await sync.mergeChanges(dir)).toEqual({
+      ok: true,
+      data: { merged: true, conflicts: [] }
+    })
+    expect(await mustGit(dir, ['remote', 'get-url', REMOTE])).toBe(bare)
+  })
+
+  it('links belong to one server, and go away when the workstation is deleted', async () => {
+    const dir = project()
+    await sync.handOver(dir)
+    server = 'https://other.example'
+    expect(await sync.linkOf(dir)).toBeNull()
+    expect(await sync.links()).toEqual([])
+    server = 'https://ws.example'
+    expect(await sync.linkOf(dir)).toBe('w1')
+    await sync.unlinkWorkstation('w1')
+    expect(await sync.linkOf(dir)).toBeNull()
+  })
+
+  it('a workstation name cannot climb out of the chosen folder', async () => {
+    const dir = project()
+    await sync.handOver(dir)
+    const parent = join(root, 'downloads')
+    const result = await sync.download('w1', parent, '../../evil')
+    expect(result).toEqual({ ok: true, data: { path: join(parent, '.._.._evil') } })
+  })
+})
+
+describe('folderName', () => {
+  it.each([
+    ['game', 'game'],
+    ['a/b\\c', 'a_b_c'],
+    ['..', 'project'],
+    ['  ', 'project'],
+    ['CON', 'CON_'],
+    ['lpt1.txt', 'lpt1.txt_'],
+    ['name. ', 'name']
+  ])('%s → %s', (name, folder) => {
+    expect(folderName(name)).toBe(folder)
   })
 })

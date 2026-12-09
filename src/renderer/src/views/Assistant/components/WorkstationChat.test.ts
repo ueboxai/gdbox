@@ -121,3 +121,48 @@ it('when signed out there is no composer', async () => {
   expect(view.find('textarea').exists()).toBe(false)
   view.unmount()
 })
+
+it('an event pushed while the history is loading is kept', async () => {
+  type History = Awaited<ReturnType<typeof workstationAPI.history>>
+  let resolve!: (value: History) => void
+  vi.mocked(workstationAPI.history).mockReturnValue(new Promise<History>((r) => (resolve = r)))
+  const view = mount(WorkstationChat, { props: { workstationId: 'w1' } })
+  await flushPromises()
+  push?.([ev(5, 'task.queued', 't2', { text: '刚发的一句' })])
+  resolve({
+    ok: true,
+    data: { events: [ev(1, 'task.queued', 't1', { text: '旧的一句' })], cursor: 1 }
+  })
+  await flushPromises()
+  expect(view.text()).toContain('旧的一句')
+  expect(view.text()).toContain('刚发的一句')
+  view.unmount()
+})
+
+it('a stopped task lists the commits it kept', async () => {
+  const view = await open([
+    ev(1, 'task.queued', 't1', { text: '做一个关卡' }),
+    ev(2, 'task.started', 't1'),
+    ev(3, 'task.stopped', 't1', { reply: '', kept: ['abc123'], external: ['发布了试玩'] })
+  ])
+  expect(view.text()).toContain('abc123')
+  expect(view.text()).toContain('发布了试玩')
+  view.unmount()
+})
+
+it('a full first page offers earlier messages, and they load in front', async () => {
+  const page = Array.from({ length: 500 }, (_, i) =>
+    ev(i + 501, 'task.progress', 't9', { kind: 'tool', tool: `step${i}` })
+  )
+  const view = await open([ev(500, 'task.queued', 't9', { text: '长任务' }), ...page.slice(1)])
+  vi.mocked(workstationAPI.history).mockResolvedValue({
+    ok: true,
+    data: { events: [ev(10, 'task.queued', 't0', { text: '最早的一句' })], cursor: 10 }
+  })
+  await view.get('.older').trigger('click')
+  await flushPromises()
+  expect(workstationAPI.history).toHaveBeenLastCalledWith('w1', 500)
+  expect(view.text()).toContain('最早的一句')
+  expect(view.find('.older').exists()).toBe(false)
+  view.unmount()
+})

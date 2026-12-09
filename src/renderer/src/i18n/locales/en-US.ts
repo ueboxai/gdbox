@@ -3991,7 +3991,16 @@ First work out why the install failed from the output above. If you can run comm
         badInvite: 'The invite code is invalid or has expired',
         unreachable: 'Cannot reach the server',
         loggedOut: 'Signed out. Connect again',
-        badPermission: 'Invalid permission level'
+        badPermission: 'Invalid permission level',
+        workstationGone: 'This workstation no longer exists',
+        workstationBusy: 'This workstation is running a task. Stop it before deleting',
+        queueFull: 'Too many messages are waiting. Send more once earlier ones are done',
+        taskGone: 'This task no longer exists',
+        taskNotRunning: 'The task has already ended',
+        taskStopping: 'The task is stopping',
+        approvalGone: 'This approval no longer exists',
+        approveEachTime: 'This action can only be approved each time',
+        badText: 'The message is empty or too long'
       }
     },
     remote: {
@@ -4803,7 +4812,13 @@ First work out why the install failed from the output above. If you can run comm
       mainDiverged:
         'The main branch on the server has changes from elsewhere. Merge cloud changes first, then upload',
       insideAnotherRepo:
-        'This project is inside another Git repository ({top}). Only the repository root can be handed over'
+        'This project is inside another Git repository ({top}). Only the repository root can be handed over',
+      badFolderName: 'This name cannot be used as a folder name'
+    },
+    secrets: {
+      title: 'These files may contain secrets. Upload anyway?',
+      more: 'and {count} more',
+      push: 'Upload anyway'
     }
   },
   workstationChat: {
@@ -4830,7 +4845,10 @@ First work out why the install failed from the output above. If you can run comm
       rejected: 'Rejected',
       expired: 'Expired, treated as rejected',
       stopped: 'Task stopped'
-    }
+    },
+    older: 'Earlier messages',
+    kept: 'Commits kept: {commits}',
+    external: 'Actions already taken: {actions}'
   },
   externalTeams: {
     title: 'External Teams',

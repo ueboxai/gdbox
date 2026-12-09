@@ -74,7 +74,14 @@ export function registerWorkstationIPC(): void {
   ipcMain.handle('workstation:set-permission', (_event, id: unknown, permission: unknown) =>
     workstations().setPermission(String(id), permission as WorkstationPermission)
   )
-  ipcMain.handle('workstation:remove', (_event, id: unknown) => workstations().remove(String(id)))
+  ipcMain.handle('workstation:remove', async (_event, id: unknown) => {
+    const state = await workstations().remove(String(id))
+    // 删成功了（列表里没有它了），本机项目上的关联一起去掉
+    if (!state.error && !state.workstations.some((w) => w.id === String(id))) {
+      await projects().unlinkWorkstation(String(id))
+    }
+    return state
+  })
   ipcMain.handle('workstation:revoke-device', (_event, id: unknown) =>
     workstations().revokeDevice(String(id))
   )
@@ -89,11 +96,11 @@ export function registerWorkstationIPC(): void {
     workstations().create(String(name ?? '').trim(), false)
   )
   ipcMain.handle('workstation:links', () => projects().links())
-  ipcMain.handle('workstation:hand-over', (_event, projectPath: unknown) =>
-    projects().handOver(String(projectPath))
+  ipcMain.handle('workstation:hand-over', (_event, projectPath: unknown, allowSecrets: unknown) =>
+    projects().handOver(String(projectPath), { allowSecrets: allowSecrets === true })
   )
-  ipcMain.handle('workstation:upload', (_event, projectPath: unknown) =>
-    projects().upload(String(projectPath))
+  ipcMain.handle('workstation:upload', (_event, projectPath: unknown, allowSecrets: unknown) =>
+    projects().upload(String(projectPath), { allowSecrets: allowSecrets === true })
   )
   ipcMain.handle('workstation:merge', (_event, projectPath: unknown) =>
     projects().mergeChanges(String(projectPath))

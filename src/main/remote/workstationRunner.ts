@@ -43,6 +43,10 @@ const LONG_POLL_S = 25
 const RETRY_MS = 3_000
 /** 批准的过期由服务器判，本地只兜一个很长的底 */
 const LOCAL_APPROVAL_TIMEOUT_MS = 24 * 60 * 60_000
+/** 服务器收的回复上限（`store.py` 的 finish）。超了整次结束会被拒收 */
+const REPLY_LIMIT = 50_000
+/** 进度事件的上限（服务器是 64000 字节的 JSON）。中文一个字三字节，留足余量 */
+const PROGRESS_TEXT_LIMIT = 8_000
 const RESUME_PREFIX =
   '上一次执行被中断了（服务器重启或执行进程退出）。先检查项目当前的状态，再继续完成这件事：\n\n'
 
@@ -63,7 +67,7 @@ export interface RunnerRepoLike {
     taskText: string,
     status: FinishStatus,
     localCopy: boolean
-  ): Promise<{ kept: string[]; note: string }>
+  ): Promise<{ kept: string[]; note: string; delivered: boolean }>
 }
 
 export interface RunnerControl {
@@ -98,6 +102,16 @@ export class RunnerRevoked extends Error {
 }
 
 export class TaskGone extends Error {}
+
+/**
+ * 服务器明确拒收（400、403、413 这类）：同样的内容重发多少次都是同一个结果。
+ * 和网络错分开，不然 runner 会对着同一份内容无限重试，卡在这个任务上
+ */
+export class RequestRejected extends Error {}
+
+function clip(text: string, limit: number): string {
+  return text.length > limit ? `${text.slice(0, limit)}…（太长，后面截掉了）` : text
+}
 
 export interface RunnerDeps {
   server: RunnerServer
@@ -142,6 +156,8 @@ class TaskRun {
   skipRepo = false
   private active = false
   private started = false
+  /** 开头那句已经交给渲染层了。之后这一轮随时可能开始，停止要等 agent 确认停下 */
+  dispatched = false
   private inflight = 0
   private stopRequested = false
   private ended: AgentRunSignal | null = null
@@ -168,13 +184,19 @@ class TaskRun {
     this.deps.log?.(`[工作台 runner] ${message}`)
   }
 
-  /** 发到服务器，网络错就重试；401 和任务已结束原样抛出 */
+  /** 发到服务器，网络错就重试；401、任务已结束、服务器拒收原样抛出 */
   async reliably<T>(call: () => Promise<T>): Promise<T> {
     for (;;) {
       try {
         return await call()
       } catch (error) {
-        if (error instanceof RunnerRevoked || error instanceof TaskGone) throw error
+        if (
+          error instanceof RunnerRevoked ||
+          error instanceof TaskGone ||
+          error instanceof RequestRejected
+        ) {
+          throw error
+        }
         this.log(`服务器请求失败，稍后重试：${(error as Error).message}`)
         await this.sleep(RETRY_MS)
       }
@@ -234,7 +256,7 @@ class TaskRun {
           this.deps.server.progress(id, {
             kind: 'progress',
             tool: signal.toolName,
-            text: signal.text
+            text: clip(signal.text, PROGRESS_TEXT_LIMIT)
           })
         )
         return
@@ -243,7 +265,7 @@ class TaskRun {
           this.deps.server.progress(id, {
             kind: 'report',
             status: signal.status,
-            message: signal.message
+            message: clip(signal.message, PROGRESS_TEXT_LIMIT)
           })
         )
         return
@@ -362,17 +384,30 @@ class TaskRun {
     await this.settle()
   }
 
+  /**
+   * 停下这个任务。开头那句发出去之后，「开始」信号可能还在查归属、还没处理：这时 active
+   * 还是 false，但 agent 已经在跑了。所以只要发出去过就发停止，并且等 agent 那边确认
+   * 停下（结束信号到了）才向服务器报「已停止」。渲染层说这条对话根本没在跑，才直接结束
+   */
   async stop(): Promise<void> {
     if (this.stopRequested) return
     this.stopRequested = true
-    if (this.active) await this.deps.command({ type: 'stop', chatId: this.chatId })
+    if (this.active || this.dispatched) {
+      const result = await this.deps.command({ type: 'stop', chatId: this.chatId })
+      if (!this.active && !result.ok && result.error === 'notRunning') this.notRunning = true
+    }
     await this.settle()
   }
+
+  /** 停止时渲染层说这条对话没在跑：不用再等结束信号 */
+  private notRunning = false
 
   /** 该结束了就向服务器报结束，只报一次 */
   async settle(): Promise<void> {
     if (this.finished || this.active || this.inflight > 0) return
     if (!this.started && !this.stopRequested && !this.failedToStart) return
+    // 发出去了、还没收到开始，又要停：等 agent 确认停下，不能先报「已停止」
+    if (!this.started && this.dispatched && !this.notRunning && !this.failedToStart) return
     this.finished = true
     const reply = this.reply.join('').trim()
     let status: FinishStatus = 'done'
@@ -396,18 +431,28 @@ class TaskRun {
         )
         kept = outcome.kept
         if (outcome.note) text = [text, outcome.note].filter(Boolean).join('\n\n')
+        // 改动没推上服务器：用户下载、合并都拿不到，不能报完成。提交留在 runner 这边，下次再推
+        if (!outcome.delivered && status === 'done') status = 'failed'
       } catch (error) {
         text = [text, `改动没能提交到服务器：${(error as Error).message}`]
           .filter(Boolean)
           .join('\n\n')
+        if (status === 'done') status = 'failed'
       }
     }
     try {
       await this.reliably(() =>
-        this.deps.server.finish(this.task.id, { status, reply: text, kept, external: [] })
+        this.deps.server.finish(this.task.id, {
+          status,
+          reply: clip(text, REPLY_LIMIT - 100),
+          kept,
+          external: []
+        })
       )
     } catch (error) {
-      if (!(error instanceof TaskGone)) throw error
+      // 服务器拒收也只能到此为止：再发还是同一个结果，卡在这里就领不到下一个任务
+      if (error instanceof RequestRejected) this.log(`服务器拒收结束报告：${error.message}`)
+      else if (!(error instanceof TaskGone)) throw error
     } finally {
       this.resolveDone()
     }
@@ -469,7 +514,8 @@ export class WorkstationRunner {
     const unsubscribe = this.deps.observe(run.onSignal)
     try {
       const sent = await run.send(task.resumed ? RESUME_PREFIX + task.text : task.text, true)
-      if (!sent.ok) run.failedToStart = `无法在 GDBox 里开始这一轮：${sent.error ?? '未知原因'}`
+      if (sent.ok) run.dispatched = true
+      else run.failedToStart = `无法在 GDBox 里开始这一轮：${sent.error ?? '未知原因'}`
       await run.settle()
       await Promise.race([run.done, this.watch(run, task)])
       await run.done
@@ -494,7 +540,7 @@ export class WorkstationRunner {
       try {
         control = await run.reliably(() => this.deps.server.control(task.id, LONG_POLL_S))
       } catch (error) {
-        if (error instanceof TaskGone) return
+        if (error instanceof TaskGone || error instanceof RequestRejected) return
         throw error
       }
       if (finished) return
@@ -546,14 +592,23 @@ export function httpRunnerServer(
       const detail = (await response.json().catch(() => ({}))) as { error?: string }
       throw new TaskGone(detail.error ?? `HTTP ${response.status}`)
     }
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    if (!response.ok) {
+      const detail = (await response.json().catch(() => ({}))) as { error?: string }
+      const reason = detail.error ?? `HTTP ${response.status}`
+      // 4xx 里只有超时和限流值得重试，其余是内容本身不对
+      if (response.status < 500 && response.status !== 408 && response.status !== 429) {
+        throw new RequestRejected(reason)
+      }
+      throw new Error(reason)
+    }
     return (response.status === 204 ? undefined : await response.json()) as T
   }
   return {
     claim: async (wait) =>
-      (await call<{ task: RunnerTask | null }>('POST', `/claim?wait=${wait}`, {}, wait)).task,
+      (await call<{ task: RunnerTask | null }>('POST', `/claim?wait=${wait}`, undefined, wait))
+        .task,
     control: (task, wait) => call('GET', `/tasks/${task}/control?wait=${wait}`, undefined, wait),
-    takeSteer: (task, steer) => call('POST', `/tasks/${task}/steers/${steer}`, {}),
+    takeSteer: (task, steer) => call('POST', `/tasks/${task}/steers/${steer}`),
     progress: (task, data) => call('POST', `/tasks/${task}/progress`, { data }),
     checkpoint: (task, data) => call('PUT', `/tasks/${task}/checkpoint`, { data }),
     requestApproval: (task, request) => call('POST', `/tasks/${task}/approvals`, request),

@@ -30,6 +30,11 @@ export class GitMissing extends Error {
 
 export interface GitOptions {
   token?: string
+  /**
+   * 令牌只发给这个地址（`http.<url>.extraHeader`）。远端被改成别的地址、或者跳转到别处时，
+   * git 不会把令牌带过去。带了 token 就必须给
+   */
+  tokenUrl?: string
   /** 提交署名。runner 用「GDBox 工作台」，桌面端用用户自己的 git 配置（不传） */
   author?: { name: string; email: string }
 }
@@ -46,8 +51,9 @@ export function git(cwd: string, args: string[], options: GitOptions = {}): Prom
     GIT_CONFIG_VALUE_0: ''
   }
   if (options.token) {
+    if (!options.tokenUrl) throw new Error('tokenUrl is required with token')
     env.GIT_CONFIG_COUNT = '2'
-    env.GIT_CONFIG_KEY_1 = 'http.extraHeader'
+    env.GIT_CONFIG_KEY_1 = `http.${options.tokenUrl}.extraHeader`
     env.GIT_CONFIG_VALUE_1 = `Authorization: Bearer ${options.token}`
   }
   if (options.author) {
@@ -139,6 +145,65 @@ export async function ensureGodotIgnore(dir: string): Promise<void> {
 export async function isEmptyDir(dir: string): Promise<boolean> {
   if (!existsSync(dir)) return true
   return (await readdir(dir)).length === 0
+}
+
+/** 文件名一看就是凭据的 */
+const SECRET_NAMES = [
+  /(^|\/)\.env(\.[^/]*)?$/i,
+  /(^|\/)id_(rsa|dsa|ecdsa|ed25519)$/i,
+  /\.(pem|p12|pfx|keystore|jks)$/i,
+  /(^|\/)(credentials|secrets?)\.(json|ya?ml|toml|ini|cfg)$/i,
+  /(^|\/)export_credentials\.cfg$/i
+]
+
+/** 内容里的常见令牌格式。宁可漏报也不乱报：误报一多，用户就不看了 */
+const SECRET_CONTENT =
+  '-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|' +
+  'gh[pousr]_[A-Za-z0-9]{30,}|xox[abpr]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}'
+
+/**
+ * 这次要推送的内容里（含历史）疑似凭据的文件。
+ *
+ * `.gitignore` 管不了已经提交过的文件：用户早就删掉的密钥还在旧提交里，推上去照样传走。
+ * 所以扫的是 `remote` 上还没有的全部提交，而不只是当前文件（设计稿第 9 节「上传」）。
+ * 返回去重后的路径，没有就是空数组。
+ */
+export async function findSecrets(cwd: string, remote: string): Promise<string[]> {
+  const listed = await git(cwd, ['rev-list', 'HEAD', '--not', `--remotes=${remote}`])
+  const commits = listed.code === 0 ? listed.stdout.split('\n').filter(Boolean) : []
+  if (!commits.length) return []
+  const found = new Set<string>()
+
+  const names = await mustGit(cwd, [
+    'log',
+    '--name-only',
+    '--format=',
+    'HEAD',
+    '--not',
+    `--remotes=${remote}`
+  ])
+  for (const path of names.split('\n')) {
+    if (path && SECRET_NAMES.some((pattern) => pattern.test(path))) found.add(path)
+  }
+  // 一次给 git grep 的提交别太多，命令行有长度上限
+  for (let i = 0; i < commits.length; i += 100) {
+    const hits = await git(cwd, [
+      'grep',
+      '-I',
+      '-l',
+      '-E',
+      // 规则以 - 开头，不用 -e 会被当成选项
+      '-e',
+      SECRET_CONTENT,
+      ...commits.slice(i, i + 100)
+    ])
+    // 输出是「提交:路径」
+    for (const line of hits.stdout.split('\n')) {
+      const path = line.slice(line.indexOf(':') + 1)
+      if (line && path) found.add(path)
+    }
+  }
+  return [...found].sort()
 }
 
 /** 提交工作区里的全部改动；没有改动就什么都不做，返回 null */

@@ -184,6 +184,71 @@ describe('WorkstationClient chat', () => {
     expect(bodies[0]).toMatchObject({ text: '做一个关卡', steer: true })
   })
 
+  it('after a restart, sending the same words again reuses the saved request id', async () => {
+    let saved: unknown[] = []
+    const bodies: Array<Record<string, unknown>> = []
+    const deps = (fail: boolean): ConstructorParameters<typeof WorkstationClient>[0] => ({
+      ...connected().deps,
+      loadPending: async () => saved as never,
+      savePending: async (pending) => {
+        saved = pending
+      },
+      fetch: (async (_url: string, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)))
+        if (fail) throw new TypeError('fetch failed')
+        return json(202, { id: 't1', duplicate: true })
+      }) as unknown as typeof fetch
+    })
+    // 服务器可能已经收下了，但回执丢了：三次都没拿到回音
+    expect((await new WorkstationClient(deps(true)).send('w1', '做一个关卡', false)).ok).toBe(false)
+    expect(saved).toHaveLength(1)
+    // 重启应用（新的客户端）再发一次同样的话
+    expect((await new WorkstationClient(deps(false)).send('w1', '做一个关卡', false)).ok).toBe(true)
+    expect(new Set(bodies.map((b) => b.request)).size).toBe(1)
+    expect(saved).toEqual([])
+  }, 20_000)
+
+  it('the event long poll waits longer than the server does', async () => {
+    const timeouts: number[] = []
+    const realTimeout = AbortSignal.timeout
+    AbortSignal.timeout = ((ms: number) => {
+      timeouts.push(ms)
+      return realTimeout.call(AbortSignal, ms)
+    }) as typeof AbortSignal.timeout
+    try {
+      let polls = 0
+      const client = new WorkstationClient({
+        ...connected().deps,
+        fetch: (async (url: string) => {
+          if (url.includes('latest=1')) return json(200, { events: [], cursor: 1 })
+          polls += 1
+          return json(401, { error: 'x' })
+        }) as unknown as typeof fetch
+      })
+      await client.follow(
+        () => {},
+        new AbortController().signal,
+        async () => {}
+      )
+      expect(polls).toBe(1)
+      expect(Math.max(...timeouts)).toBeGreaterThan(25_000)
+    } finally {
+      AbortSignal.timeout = realTimeout
+    }
+  })
+
+  it('a business error comes back as its stable code, for the interface to translate', async () => {
+    const client = new WorkstationClient({
+      ...connected().deps,
+      fetch: (async () =>
+        json(409, {
+          error: '工作台有正在执行的任务，先停止再删除',
+          code: 'workstationBusy'
+        })) as unknown as typeof fetch
+    })
+    expect((await client.remove('w1')).error).toBe('workstationBusy')
+  })
+
   it('does not resend what the server refused', async () => {
     const fetchImpl = vi.fn(async () => json(409, { error: '待执行的消息已满' }))
     const client = new WorkstationClient({

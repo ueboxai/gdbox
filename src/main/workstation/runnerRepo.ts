@@ -29,6 +29,8 @@ const AUTHOR = { name: 'GDBox 工作台', email: 'workstation@gdbox.invalid' }
 export interface RepoOutcome {
   kept: string[]
   note: string
+  /** 改动推上服务器了（或者本来就没有改动）。没推上去时提交只留在 runner 这边 */
+  delivered: boolean
 }
 
 export class RunnerRepo {
@@ -40,7 +42,7 @@ export class RunnerRepo {
     private readonly url: string,
     token: string
   ) {
-    this.options = { token, author: AUTHOR }
+    this.options = { token, tokenUrl: url, author: AUTHOR }
   }
 
   /** 准备好这个任务的工作区。返回给人看的错误；没问题返回空串 */
@@ -70,7 +72,17 @@ export class RunnerRepo {
     if (await hasRef(this.dir, `refs/heads/${WORK_BRANCH}`)) {
       await mustGit(this.dir, ['checkout', '-q', WORK_BRANCH], o)
       if (await hasRef(this.dir, remoteWork)) {
-        await git(this.dir, ['merge', '-q', '--ff-only', remoteWork], o)
+        // 快进不了：上次推送失败留下的本地提交，和服务器上别人推进过的分支分叉了。
+        // 在过期的工作树上开工，最后只会推不上去。本地提交留着，不开工
+        const synced = await git(this.dir, ['merge', '-q', '--ff-only', remoteWork], o)
+        if (synced.code !== 0) {
+          const local = await mustGit(this.dir, ['rev-list', `${remoteWork}..${WORK_BRANCH}`], o)
+          const kept = local
+            .split('\n')
+            .filter(Boolean)
+            .map((sha) => sha.slice(0, 12))
+          return `工作台分支和服务器上的分叉了，没有开工。本地还留着没推上去的提交：${kept.join('、')}`
+        }
       }
     } else if (await hasRef(this.dir, remoteWork)) {
       await mustGit(this.dir, ['checkout', '-q', '-b', WORK_BRANCH, remoteWork], o)
@@ -105,18 +117,18 @@ export class RunnerRepo {
       status === 'done' ? title : `${title}（${status === 'stopped' ? '已停止' : '未完成'}）`
     await commitAll(this.dir, message, o)
     const now = await head(this.dir)
-    if (!now) return { kept: [], note: '' }
+    if (!now) return { kept: [], note: '', delivered: true }
     const range = this.startedAt ? `${this.startedAt}..${now}` : now
     const log = await mustGit(this.dir, ['rev-list', '--reverse', range], o)
     const kept = log ? log.split('\n').map((sha) => sha.slice(0, 12)) : []
     const notes: string[] = []
     const pushed = await git(this.dir, ['push', '-q', 'origin', `${WORK_BRANCH}:${WORK_BRANCH}`], o)
     if (pushed.code !== 0) {
-      notes.push(`改动已提交但没推到服务器：${pushed.stderr.trim()}`)
+      notes.push(`改动已提交但没推到服务器，下次推送时一起推：${pushed.stderr.trim()}`)
     } else if (status === 'done' && !localCopy) {
       const main = await git(this.dir, ['push', '-q', 'origin', `${WORK_BRANCH}:${MAIN_BRANCH}`], o)
       if (main.code !== 0) notes.push('主分支已有别的改动，结果留在工作台分支，没有合进主分支。')
     }
-    return { kept, note: notes.join('\n') }
+    return { kept, note: notes.join('\n'), delivered: pushed.code === 0 }
   }
 }

@@ -2155,8 +2155,10 @@ const api = {
     stop: (task: string) => ipcRenderer.invoke('workstation:stop', task),
     create: (name: string) => ipcRenderer.invoke('workstation:create', name),
     links: () => ipcRenderer.invoke('workstation:links'),
-    handOver: (projectPath: string) => ipcRenderer.invoke('workstation:hand-over', projectPath),
-    upload: (projectPath: string) => ipcRenderer.invoke('workstation:upload', projectPath),
+    handOver: (projectPath: string, allowSecrets?: boolean) =>
+      ipcRenderer.invoke('workstation:hand-over', projectPath, allowSecrets === true),
+    upload: (projectPath: string, allowSecrets?: boolean) =>
+      ipcRenderer.invoke('workstation:upload', projectPath, allowSecrets === true),
     merge: (projectPath: string) => ipcRenderer.invoke('workstation:merge', projectPath),
     download: (id: string, parentDir: string, name: string) =>
       ipcRenderer.invoke('workstation:download', id, parentDir, name),
