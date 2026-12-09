@@ -5,7 +5,7 @@ GDBox「发布试玩」的服务端：一个 Cloudflare Worker，D1 记元数据
 
 - 身份和套餐以 Box Plan（token.uebox.ai，new-api 改版）为准。GDBox 带用户自己的 Box Plan Key 调接口，
   Worker 拿它问 Box Plan 的 `GET /v1/playtest/account`；定时任务用服务密钥问 `GET /v1/playtest/accounts/{id}`。
-- 免费用户 1 个试玩、每个 50 MB；有套餐 10 个、每个 500 MB。每个试玩留最近 5 个版本。
+- 免费用户 1 个试玩、每个 100 MB；有套餐 10 个、每个 500 MB。每个试玩留最近 5 个版本。
 - 套餐到期：最近一次发布的那个照常能玩；其余立刻停，7 天内续订全部恢复，过了 7 天删除。
 - 文件按 SHA-256 去重存，同一份引擎文件所有人共用；所以每个文件都要校验哈希才登记。
 

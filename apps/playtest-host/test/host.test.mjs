@@ -281,10 +281,10 @@ describe('发布', () => {
 })
 
 describe('额度', () => {
-  it('免费用户 1 个、50 MB；有套餐 10 个、500 MB', async () => {
+  it('免费用户 1 个、100 MB；有套餐 10 个、500 MB', async () => {
     const free = await (await call('free-key', 'GET', '/v1/playtests')).json()
     expect(free.tier).toBe('free')
-    expect(free.limits).toEqual({ games: 1, bytes: 50 * 1024 * 1024 })
+    expect(free.limits).toEqual({ games: 1, bytes: 100 * 1024 * 1024 })
     const paid = await (await call('paid-key', 'GET', '/v1/playtests')).json()
     expect(paid.tier).toBe('paid')
     expect(paid.limits).toEqual({ games: 10, bytes: 500 * 1024 * 1024 })
@@ -312,12 +312,12 @@ describe('额度', () => {
       await call('free-key', 'POST', '/v1/playtests', { project_key: 'p', title: 't' })
     ).json()
     const files = build().map(({ name, size, sha256 }) => ({ name, size, sha256 }))
-    files[3].size = 60 * 1024 * 1024
+    files[3].size = 110 * 1024 * 1024
     const res = await call('free-key', 'POST', `/v1/playtests/${game.id}/versions`, { files })
     expect(res.status).toBe(413)
     const error = (await res.json()).error
     expect(error.code).toBe('too_large')
-    expect(error.limit).toBe(50 * 1024 * 1024)
+    expect(error.limit).toBe(100 * 1024 * 1024)
     expect(error.bytes).toBeGreaterThan(error.limit)
   })
 })
@@ -355,7 +355,7 @@ describe('套餐到期', () => {
     expect((await play(b.url)).status).toBe(200)
   })
 
-  it('过了 7 天没续订就删掉，留下的那个超过 50 MB 也照常能玩', async () => {
+  it('过了 7 天没续订就删掉，留下的那个超过 100 MB 也照常能玩', async () => {
     const [a, , c] = await paidWithThree()
     env.NOW = T0 + 200
     await runScheduled(env)

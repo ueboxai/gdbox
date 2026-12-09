@@ -18,9 +18,9 @@ API_HOST = "playtest.uebox.ai"
 PLAY_DOMAIN = "example-play.com"
 PLAN_ORIGIN = "https://token.uebox.ai"
 REPORT_EMAIL = ""
-# 额度，单位：个、字节。不填用默认（免费 1 个 50 MB，套餐 10 个 500 MB）
+# 额度，单位：个、字节。不填用默认（免费 1 个 100 MB，套餐 10 个 500 MB）
 # FREE_GAMES = "1"
-# FREE_BYTES = "52428800"
+# FREE_BYTES = "104857600"
 # PAID_GAMES = "10"
 # PAID_BYTES = "524288000"
 

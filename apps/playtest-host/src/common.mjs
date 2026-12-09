@@ -34,7 +34,7 @@ const num = (value, fallback) => {
 export function limitsFor(env, paid) {
   return paid
     ? { games: num(env.PAID_GAMES, 10), bytes: num(env.PAID_BYTES, 500 * MB) }
-    : { games: num(env.FREE_GAMES, 1), bytes: num(env.FREE_BYTES, 50 * MB) }
+    : { games: num(env.FREE_GAMES, 1), bytes: num(env.FREE_BYTES, 100 * MB) }
 }
 
 export const json = (data, status = 200) =>
