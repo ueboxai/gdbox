@@ -224,6 +224,7 @@ const buildMenuItems = (
     'PhChatCircleText',
     'PhCode',
     'PhFolderOpen',
+    'PhGlobe',
     'PhPushPin',
     'PhPencilSimple',
     'PhImage',
@@ -233,7 +234,7 @@ const buildMenuItems = (
     extract('buildMenuItems') + '; return buildMenuItems;'
   )(
     (key: string, params?: Record<string, string>) => (params ? `${key}:${params.name}` : key),
-    ...Array(11).fill(null)
+    ...Array(12).fill(null)
   )(false, null, null, memberships)
 
 describe('removing a project from a group', () => {

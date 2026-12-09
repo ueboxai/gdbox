@@ -43,6 +43,7 @@ import { registerContextMenuIPC } from './contextMenu'
 import { registerPlayGameIPC } from './playGame'
 import { registerGodotEnginesIPC } from './godotEngines'
 import { registerWorkstationIPC } from './workstation'
+import { registerPlaytestIPC } from './playtest'
 
 /**
  * 注册所有IPC处理函数
@@ -71,6 +72,7 @@ export function registerAllIPC(setAppIconTheme: SetAppIconTheme): void {
   registerPlayGameIPC()
   registerGodotEnginesIPC()
   registerWorkstationIPC()
+  registerPlaytestIPC()
 
   // 注册路径相关IPC
   registerPathIPC()

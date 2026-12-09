@@ -270,6 +270,11 @@
     @create-on-workstation="openWorkstationCreate"
   />
   <WorkstationCreateModal v-model:open="workstationCreateVisible" />
+  <PlaytestModal
+    v-model:open="playtestVisible"
+    :project-path="playtestProject.path"
+    :project-name="playtestProject.name"
+  />
 
   <!-- 分组取名弹窗：新建和重命名共用一个 -->
   <CollectionNameModal
@@ -313,6 +318,7 @@ import {
   PhPlayCircle,
   PhPlay,
   PhGameController,
+  PhGlobe,
   PhPlugs,
   PhPlus,
   PhSelectionSlash,
@@ -330,6 +336,7 @@ import { ContextMenu, type MenuItem } from '@renderer/components/ContextMenu'
 import RenameProjectModal from './RenameProjectModal.vue'
 import ImportProjectModal from './ImportProjectModal.vue'
 import WorkstationCreateModal from './WorkstationCreateModal.vue'
+import PlaytestModal from './PlaytestModal.vue'
 import { workstationAPI } from '@renderer/api/workstation'
 import {
   linkState,
@@ -1338,6 +1345,7 @@ const buildMenuItems = (
       label: t('page.home.project.menu.openLocation'),
       icon: PhFolderOpen
     },
+    { key: 'playtest', label: t('playtest.title'), icon: PhGlobe },
     // 云端工作台：没连服务器时整组不出现
     ...(workstation === 'unlinked'
       ? [
@@ -1483,6 +1491,8 @@ const handleProjectContextMenu = async (e: MouseEvent, item: ProjectRecord): Pro
 }
 
 const workstationCreateVisible = ref(false)
+const playtestVisible = ref(false)
+const playtestProject = ref<{ path: string | null; name: string }>({ path: null, name: '' })
 function openWorkstationCreate(): void {
   importProjectVisible.value = false
   workstationCreateVisible.value = true
@@ -1783,6 +1793,15 @@ const handleMenuClick = async (key: string) => {
   if (!activeProject.value) return
   if (key.startsWith('ws-')) {
     await handleWorkstationMenu(key, activeProject.value)
+    return
+  }
+  if (key === 'playtest') {
+    const project = activeProject.value
+    playtestProject.value = {
+      path: project.projectPath || project.originPath || null,
+      name: project.projectName || ''
+    }
+    playtestVisible.value = true
     return
   }
   if (key === 'rename') {

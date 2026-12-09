@@ -4627,6 +4627,50 @@ export default {
       encourage: '知识需要逐步积累，建议复习错题后再试'
     }
   },
+  playtest: {
+    title: '发布试玩',
+    needPlan: '需要先连接 Box Plan',
+    connect: '连接 Box Plan',
+    publish: '发布',
+    publishNew: '发布新版本',
+    published: '试玩已发布',
+    copy: '复制链接',
+    copied: '链接已复制',
+    more: '更多',
+    current: '当前版本',
+    rollback: '回滚',
+    rotate: '换链接',
+    rotateConfirm: '换链接？旧链接会立刻失效',
+    stop: '停止发布',
+    stopConfirm: '停止发布？链接失效，全部版本删除',
+    stage: {
+      template: '正在下载导出模板',
+      export: '正在导出',
+      check: '正在检查能否运行',
+      upload: '正在上传',
+      publish: '正在发布'
+    },
+    status: {
+      suspended: '套餐已到期，这个试玩已停止，{date} 删除。续订后恢复',
+      takenDown: '已被下架：{reason}'
+    },
+    errors: {
+      unauthorized: 'Box Plan 连接已失效，请重新连接',
+      unreachable: '连不上试玩服务',
+      no_godot: '没有找到 Godot 4。请在「设置 → 项目」里指定 Godot 的位置',
+      godot_too_old: 'Godot 4.3 及以上才能导出网页版',
+      csharp: 'C# 项目不能导出网页版',
+      gdextension: '用了 GDExtension 的项目不能导出网页版',
+      template_unavailable: '没有这个 Godot 版本的网页导出模板',
+      export_failed: '导出失败',
+      check_failed: '导出的网页版运行不起来',
+      gamesLimitFree: '免费用户只能发 {limit} 个试玩：停掉已有的那个，或开通套餐',
+      gamesLimit: '最多发 {limit} 个试玩，先停掉一个',
+      tooLarge: '这个版本 {size}，上限 {limit}',
+      busy: '这个项目正在发布',
+      unknown: '发布失败：{code}'
+    }
+  },
   workstationProject: {
     download: '下载到本机',
     menu: {

@@ -1,0 +1,42 @@
+# 复制成 wrangler.toml 再部署。D1 的 database_id 填 `wrangler d1 create gdbox-playtests` 给出的那个。
+name = "gdbox-playtests"
+main = "src/index.mjs"
+compatibility_date = "2026-05-01"
+workers_dev = false
+preview_urls = false
+
+# 分片上传完要把整个文件读回来算哈希，500 MB 的文件要几秒 CPU
+[limits]
+cpu_ms = 300000
+
+[triggers]
+crons = ["17 * * * *"]
+
+[vars]
+API_HOST = "playtest.uebox.ai"
+# 独立注册的试玩域名，不用 uebox.ai 的子域名
+PLAY_DOMAIN = "example-play.com"
+PLAN_ORIGIN = "https://token.uebox.ai"
+REPORT_EMAIL = ""
+# 额度，单位：个、字节。不填用默认（免费 1 个 50 MB，套餐 10 个 500 MB）
+# FREE_GAMES = "1"
+# FREE_BYTES = "52428800"
+# PAID_GAMES = "10"
+# PAID_BYTES = "524288000"
+
+# PLAN_SERVICE_SECRET 用 `wrangler secret put PLAN_SERVICE_SECRET` 设，和 new-api 的 BOX_PLAYTEST_SECRET 同一个值
+
+routes = [
+  { pattern = "playtest.uebox.ai", custom_domain = true },
+  { pattern = "example-play.com", custom_domain = true },
+  { pattern = "*.example-play.com/*", zone_name = "example-play.com" }
+]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "gdbox-playtests"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "gdbox-playtests"

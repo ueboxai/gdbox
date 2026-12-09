@@ -1841,6 +1841,37 @@ declare global {
       ) => () => void
       reply: (result: { id: string; ok: boolean; error?: string; data?: unknown }) => void
     }
+    /** 发布试玩（项目右键）。每个调用回 { ok, data | error } */
+    playtest: {
+      state: (
+        projectPath: string
+      ) => Promise<
+        import('../shared/playtest').PlaytestResult<import('../shared/playtest').PlaytestProjectState>
+      >
+      running: (projectPath: string) => Promise<boolean>
+      publish: (
+        projectPath: string,
+        title: string
+      ) => Promise<
+        import('../shared/playtest').PlaytestResult<import('../shared/playtest').PlaytestGame>
+      >
+      cancel: (projectPath: string) => Promise<void>
+      rollback: (
+        gameId: string,
+        versionId: string
+      ) => Promise<
+        import('../shared/playtest').PlaytestResult<import('../shared/playtest').PlaytestGame>
+      >
+      rotate: (
+        gameId: string
+      ) => Promise<
+        import('../shared/playtest').PlaytestResult<import('../shared/playtest').PlaytestGame>
+      >
+      stop: (gameId: string) => Promise<import('../shared/playtest').PlaytestResult<null>>
+      onProgress: (
+        handler: (progress: import('../shared/playtest').PlaytestProgress) => void
+      ) => () => void
+    }
     /** 云端工作台（设置页）。每个调用都回整份状态 */
     workstation: {
       state: () => Promise<import('../shared/workstation').WorkstationState>

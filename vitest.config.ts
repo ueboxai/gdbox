@@ -52,7 +52,9 @@ export default defineConfig({
       'tests/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}',
       // 独立子包（gdbox CLI）。不写这一行的话它的测试根本不会被跑到，
       // 而门禁会全绿 —— 见 docs/CLI设计.md §8
-      'packages/*/src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'
+      'packages/*/src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}',
+      // 试玩托管的 Worker（apps/playtest-host），同理
+      'apps/playtest-host/test/**/*.test.mjs'
     ],
 
     // 排除的文件

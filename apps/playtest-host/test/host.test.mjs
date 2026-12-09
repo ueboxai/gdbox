@@ -1,0 +1,456 @@
+// @vitest-environment node
+/* eslint-disable @typescript-eslint/explicit-function-return-type -- Plain JavaScript tests for the Worker. */
+import { deflateRawSync } from 'node:zlib'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { runScheduled } from '../src/cron.mjs'
+import { handle } from '../src/index.mjs'
+import { findEntry, releaseTag, serveTemplate } from '../src/templates.mjs'
+import { fakeD1, fakePlan, fakeR2, sha256 } from './fakes.mjs'
+
+const API = 'https://playtest.example'
+const PLAY = 'play.example'
+const DAY = 86400
+const T0 = 1_800_000_000
+
+let env
+let accounts
+
+function setup() {
+  accounts = new Map([
+    ['free-key', { userId: 1, paidUntil: 0 }],
+    ['paid-key', { userId: 2, paidUntil: T0 + 30 * DAY }]
+  ])
+  const plan = fakePlan(accounts)
+  env = {
+    DB: fakeD1(),
+    FILES: fakeR2(),
+    API_HOST: 'playtest.example',
+    PLAY_DOMAIN: PLAY,
+    PLAN_ORIGIN: 'https://plan.example',
+    PLAN_SERVICE_SECRET: 'service-secret',
+    NOW: T0,
+    PART: undefined,
+    fetch: plan.fetch
+  }
+}
+
+const call = (key, method, path, body, headers = {}) =>
+  handle(
+    new Request(API + path, {
+      method,
+      headers: {
+        Authorization: 'Bearer ' + key,
+        ...(body !== undefined && !(body instanceof Uint8Array)
+          ? { 'Content-Type': 'application/json' }
+          : {}),
+        ...(body instanceof Uint8Array ? { 'Content-Length': String(body.length) } : {}),
+        ...headers
+      },
+      body:
+        body === undefined ? undefined : body instanceof Uint8Array ? body : JSON.stringify(body)
+    }),
+    env,
+    {}
+  )
+
+const play = (url, headers = {}) => handle(new Request(url, { headers }), env, {})
+
+const text = (s) => new TextEncoder().encode(s)
+
+function build(tag = 'v1', extra = {}) {
+  const files = {
+    'index.html': text('<html>' + tag),
+    'index.js': text('engine js'),
+    'index.wasm': text('engine wasm'),
+    'index.pck': text('pck ' + tag),
+    ...extra
+  }
+  return Object.entries(files).map(([name, bytes]) => ({
+    name,
+    bytes,
+    size: bytes.length,
+    sha256: sha256(bytes)
+  }))
+}
+
+async function publish(key, projectKey, files) {
+  let res = await call(key, 'POST', '/v1/playtests', {
+    project_key: projectKey,
+    title: 'Game ' + projectKey
+  })
+  if (res.status >= 400) return { res }
+  const game = await res.json()
+  res = await call(key, 'POST', `/v1/playtests/${game.id}/versions`, {
+    files: files.map(({ name, size, sha256 }) => ({ name, size, sha256 }))
+  })
+  if (res.status >= 400) return { res, game }
+  const draft = await res.json()
+  for (const sha of draft.missing) {
+    const file = files.find((f) => f.sha256 === sha)
+    const put = await call(key, 'PUT', `/v1/blobs/${sha}`, file.bytes)
+    expect(put.status).toBe(204)
+  }
+  res = await call(key, 'POST', `/v1/playtests/${game.id}/versions/${draft.version.id}/publish`)
+  return { res, game: await res.json(), draft }
+}
+
+beforeEach(setup)
+
+describe('发布', () => {
+  it('发布后能按随机子域名打开，第二版只传变了的文件', async () => {
+    const first = await publish('free-key', 'p1', build('v1'))
+    expect(first.res.status).toBe(200)
+    expect(first.draft.missing).toHaveLength(4)
+    expect(first.game.status).toBe('live')
+    expect(first.game.url).toMatch(/^https:\/\/[a-z2-7]{26}\.play\.example\/$/)
+
+    const page = await play(first.game.url)
+    expect(page.status).toBe(200)
+    expect(await page.text()).toBe('<html>v1')
+    expect(page.headers.get('X-Robots-Tag')).toContain('noindex')
+    const wasm = await play(first.game.url + 'index.wasm')
+    expect(wasm.headers.get('Content-Type')).toBe('application/wasm')
+    const again = await play(first.game.url + 'index.wasm', {
+      'If-None-Match': wasm.headers.get('ETag')
+    })
+    expect(again.status).toBe(304)
+
+    const second = await publish('free-key', 'p1', build('v2'))
+    expect(second.draft.missing).toHaveLength(2)
+    expect(second.game.versions).toHaveLength(2)
+    expect(await (await play(first.game.url)).text()).toBe('<html>v2')
+  })
+
+  it('内容和登记的哈希对不上就拒收', async () => {
+    const files = build()
+    const game = await (
+      await call('free-key', 'POST', '/v1/playtests', { project_key: 'p', title: 't' })
+    ).json()
+    await call('free-key', 'POST', `/v1/playtests/${game.id}/versions`, {
+      files: files.map(({ name, size, sha256 }) => ({ name, size, sha256 }))
+    })
+    const html = files[0]
+    const forged = new Uint8Array(html.bytes.length).fill(65)
+    const res = await call('free-key', 'PUT', `/v1/blobs/${html.sha256}`, forged)
+    expect(res.status).toBe(422)
+    expect((await res.json()).error.code).toBe('blob_mismatch')
+  })
+
+  it('不许传自己草稿里没登记的文件', async () => {
+    const bytes = text('random data')
+    const res = await call('free-key', 'PUT', `/v1/blobs/${sha256(bytes)}`, bytes)
+    expect(res.status).toBe(404)
+  })
+
+  it('缺文件不许发布', async () => {
+    const files = build()
+    const game = await (
+      await call('free-key', 'POST', '/v1/playtests', { project_key: 'p', title: 't' })
+    ).json()
+    const draft = await (
+      await call('free-key', 'POST', `/v1/playtests/${game.id}/versions`, {
+        files: files.map(({ name, size, sha256 }) => ({ name, size, sha256 }))
+      })
+    ).json()
+    const res = await call(
+      'free-key',
+      'POST',
+      `/v1/playtests/${game.id}/versions/${draft.version.id}/publish`
+    )
+    expect(res.status).toBe(409)
+    expect((await res.json()).error.names).toContain('index.html')
+  })
+
+  it('只收网页导出的文件名，四个必需文件缺一不可', async () => {
+    const game = await (
+      await call('free-key', 'POST', '/v1/playtests', { project_key: 'p', title: 't' })
+    ).json()
+    const bad = await call('free-key', 'POST', `/v1/playtests/${game.id}/versions`, {
+      files: [...build(), { name: 'evil.exe', size: 1, sha256: 'a'.repeat(64) }].map(
+        ({ name, size, sha256 }) => ({ name, size, sha256 })
+      )
+    })
+    expect(bad.status).toBe(400)
+    const missing = await call('free-key', 'POST', `/v1/playtests/${game.id}/versions`, {
+      files: build()
+        .slice(1)
+        .map(({ name, size, sha256 }) => ({ name, size, sha256 }))
+    })
+    expect((await missing.json()).error.missing).toEqual(['index.html'])
+  })
+
+  it('大文件分片上传，传完读回来校验', async () => {
+    const big = new Uint8Array(1000).map((_, i) => i % 251)
+    const files = build('v1', { 'index.pck': big })
+    const pck = files.find((f) => f.name === 'index.pck')
+    const game = await (
+      await call('free-key', 'POST', '/v1/playtests', { project_key: 'p', title: 't' })
+    ).json()
+    await call('free-key', 'POST', `/v1/playtests/${game.id}/versions`, {
+      files: files.map(({ name, size, sha256 }) => ({ name, size, sha256 }))
+    })
+    const start = await (await call('free-key', 'POST', `/v1/blobs/${pck.sha256}/uploads`)).json()
+    const parts = []
+    for (const [i, chunk] of [big.slice(0, 600), big.slice(600)].entries()) {
+      const res = await call(
+        'free-key',
+        'PUT',
+        `/v1/blobs/${pck.sha256}/uploads/${start.upload_id}/${i + 1}`,
+        chunk
+      )
+      parts.push(await res.json())
+    }
+    const done = await call(
+      'free-key',
+      'POST',
+      `/v1/blobs/${pck.sha256}/uploads/${start.upload_id}/complete`,
+      { parts }
+    )
+    expect(done.status).toBe(204)
+    expect(
+      env.DB.raw.prepare('SELECT COUNT(*) AS n FROM blobs WHERE sha256 = ?').get(pck.sha256).n
+    ).toBe(1)
+    expect(env.DB.raw.prepare('SELECT COUNT(*) AS n FROM pending_uploads').get().n).toBe(0)
+  })
+
+  it('分片拼出来的内容不对就删掉，不登记', async () => {
+    const big = new Uint8Array(1000).fill(7)
+    const files = build('v1', { 'index.pck': big })
+    const pck = files.find((f) => f.name === 'index.pck')
+    const game = await (
+      await call('free-key', 'POST', '/v1/playtests', { project_key: 'p', title: 't' })
+    ).json()
+    await call('free-key', 'POST', `/v1/playtests/${game.id}/versions`, {
+      files: files.map(({ name, size, sha256 }) => ({ name, size, sha256 }))
+    })
+    const start = await (await call('free-key', 'POST', `/v1/blobs/${pck.sha256}/uploads`)).json()
+    const part = await (
+      await call(
+        'free-key',
+        'PUT',
+        `/v1/blobs/${pck.sha256}/uploads/${start.upload_id}/1`,
+        new Uint8Array(1000).fill(8)
+      )
+    ).json()
+    const done = await call(
+      'free-key',
+      'POST',
+      `/v1/blobs/${pck.sha256}/uploads/${start.upload_id}/complete`,
+      { parts: [part] }
+    )
+    expect(done.status).toBe(422)
+    expect(env.DB.raw.prepare('SELECT COUNT(*) AS n FROM blobs').get().n).toBe(0)
+    expect([...env.FILES.objects.keys()]).toEqual([])
+  })
+
+  it('每个试玩只留最近 5 个版本，可以回滚', async () => {
+    let last
+    for (let i = 1; i <= 7; i++) {
+      env.NOW = T0 + i
+      last = await publish('free-key', 'p', build('v' + i))
+    }
+    expect(last.game.versions).toHaveLength(5)
+    const oldest = last.game.versions.at(-1)
+    const res = await call('free-key', 'POST', `/v1/playtests/${last.game.id}/rollback`, {
+      version: oldest.id
+    })
+    expect((await res.json()).live_version).toBe(oldest.id)
+    expect(await (await play(last.game.url)).text()).toBe('<html>v3')
+  })
+
+  it('换链接后旧链接打不开；停止发布后新链接也打不开', async () => {
+    const { game } = await publish('free-key', 'p', build())
+    const rotated = await (await call('free-key', 'POST', `/v1/playtests/${game.id}/rotate`)).json()
+    expect(rotated.url).not.toBe(game.url)
+    expect((await play(game.url)).status).toBe(404)
+    expect((await play(rotated.url)).status).toBe(200)
+    expect((await call('free-key', 'DELETE', `/v1/playtests/${game.id}`)).status).toBe(204)
+    expect((await play(rotated.url)).status).toBe(404)
+  })
+
+  it('别人的试玩改不了', async () => {
+    const { game } = await publish('free-key', 'p', build())
+    expect((await call('paid-key', 'POST', `/v1/playtests/${game.id}/rotate`)).status).toBe(404)
+    expect((await call('paid-key', 'DELETE', `/v1/playtests/${game.id}`)).status).toBe(404)
+  })
+
+  it('Key 无效回 401', async () => {
+    const res = await call('nope', 'GET', '/v1/playtests')
+    expect(res.status).toBe(401)
+  })
+})
+
+describe('额度', () => {
+  it('免费用户 1 个、50 MB；有套餐 10 个、500 MB', async () => {
+    const free = await (await call('free-key', 'GET', '/v1/playtests')).json()
+    expect(free.tier).toBe('free')
+    expect(free.limits).toEqual({ games: 1, bytes: 50 * 1024 * 1024 })
+    const paid = await (await call('paid-key', 'GET', '/v1/playtests')).json()
+    expect(paid.tier).toBe('paid')
+    expect(paid.limits).toEqual({ games: 10, bytes: 500 * 1024 * 1024 })
+
+    await publish('free-key', 'a', build())
+    const second = await call('free-key', 'POST', '/v1/playtests', { project_key: 'b', title: 'b' })
+    expect(second.status).toBe(403)
+    expect((await second.json()).error).toEqual({ code: 'games_limit', limit: 1 })
+    // 同一个项目再发是新版本，不算新试玩
+    expect((await publish('free-key', 'a', build('v2'))).res.status).toBe(200)
+
+    for (let i = 0; i < 10; i++) {
+      expect(
+        (await call('paid-key', 'POST', '/v1/playtests', { project_key: 'g' + i, title: 'g' }))
+          .status
+      ).toBe(201)
+    }
+    expect(
+      (await call('paid-key', 'POST', '/v1/playtests', { project_key: 'g10', title: 'g' })).status
+    ).toBe(403)
+  })
+
+  it('超过单个试玩的大小上限，上传前就拒，并写明超了多少', async () => {
+    const game = await (
+      await call('free-key', 'POST', '/v1/playtests', { project_key: 'p', title: 't' })
+    ).json()
+    const files = build().map(({ name, size, sha256 }) => ({ name, size, sha256 }))
+    files[3].size = 60 * 1024 * 1024
+    const res = await call('free-key', 'POST', `/v1/playtests/${game.id}/versions`, { files })
+    expect(res.status).toBe(413)
+    const error = (await res.json()).error
+    expect(error.code).toBe('too_large')
+    expect(error.limit).toBe(50 * 1024 * 1024)
+    expect(error.bytes).toBeGreaterThan(error.limit)
+  })
+})
+
+describe('套餐到期', () => {
+  // 套餐在 T0+100 到期（Worker 存下的到期时间到了，定时任务才会去复查）
+  async function paidWithThree() {
+    accounts.get('paid-key').paidUntil = T0 + 100
+    const games = []
+    for (const [i, key] of ['a', 'b', 'c'].entries()) {
+      env.NOW = T0 + i
+      games.push((await publish('paid-key', key, build(key))).game)
+    }
+    return games
+  }
+
+  it('只留最近一次发布的那个，其余立刻停、7 天内续订全部恢复', async () => {
+    const [a, b, c] = await paidWithThree()
+    env.NOW = T0 + 200
+    await runScheduled(env)
+    expect((await play(c.url)).status).toBe(200)
+    expect((await play(a.url)).status).toBe(410)
+    expect((await play(b.url)).status).toBe(410)
+    env.NOW = T0 + 200 + 1000
+    const list = await (await call('paid-key', 'GET', '/v1/playtests')).json()
+    expect(list.tier).toBe('free')
+    expect(list.games.filter((g) => g.status === 'suspended')).toHaveLength(2)
+    expect(list.games.find((g) => g.id === a.id).delete_after).toBe(T0 + 200 + 7 * DAY)
+
+    // 续订了但没打开 GDBox：定时任务主动问到，恢复
+    accounts.get('paid-key').paidUntil = T0 + 60 * DAY
+    env.NOW = T0 + 3 * DAY
+    await runScheduled(env)
+    expect((await play(a.url)).status).toBe(200)
+    expect((await play(b.url)).status).toBe(200)
+  })
+
+  it('过了 7 天没续订就删掉，留下的那个超过 50 MB 也照常能玩', async () => {
+    const [a, , c] = await paidWithThree()
+    env.NOW = T0 + 200
+    await runScheduled(env)
+    env.NOW = T0 + 200 + 7 * DAY + 1
+    await runScheduled(env)
+    expect((await play(a.url)).status).toBe(404)
+    expect((await play(c.url)).status).toBe(200)
+    // 文件一天后按引用回收
+    env.NOW += 2 * DAY
+    await runScheduled(env)
+    const left = env.DB.raw.prepare('SELECT COUNT(*) AS n FROM blobs').get().n
+    expect(left).toBe(4)
+  })
+
+  it('停掉的试玩不能发新版本', async () => {
+    const [a] = await paidWithThree()
+    env.NOW = T0 + 200
+    await runScheduled(env)
+    env.NOW += 1000
+    const res = await call('paid-key', 'POST', `/v1/playtests/${a.id}/versions`, {
+      files: build().map(({ name, size, sha256 }) => ({ name, size, sha256 }))
+    })
+    expect(res.status).toBe(403)
+    expect((await res.json()).error.code).toBe('suspended')
+  })
+})
+
+describe('导出模板镜像', () => {
+  it('版本号换成 GitHub 标签；4.3 以前没有单线程模板', () => {
+    expect(releaseTag('4.6.1.stable')).toBe('4.6.1-stable')
+    expect(releaseTag('4.6.stable')).toBe('4.6-stable')
+    expect(releaseTag('4.7.beta2')).toBe('4.7-beta2')
+    expect(releaseTag('4.2.2.stable')).toBeNull()
+    expect(releaseTag('../x')).toBeNull()
+  })
+
+  function zip(entries) {
+    const enc = new TextEncoder()
+    const locals = []
+    const centrals = []
+    let offset = 0
+    for (const [name, content] of entries) {
+      const data = deflateRawSync(content)
+      const n = enc.encode(name)
+      const local = Buffer.alloc(30)
+      local.writeUInt32LE(0x04034b50, 0)
+      local.writeUInt16LE(8, 8)
+      local.writeUInt32LE(data.length, 18)
+      local.writeUInt32LE(content.length, 22)
+      local.writeUInt16LE(n.length, 26)
+      locals.push(local, n, data)
+      const central = Buffer.alloc(46)
+      central.writeUInt32LE(0x02014b50, 0)
+      central.writeUInt16LE(8, 10)
+      central.writeUInt32LE(data.length, 20)
+      central.writeUInt32LE(content.length, 24)
+      central.writeUInt16LE(n.length, 28)
+      central.writeUInt32LE(offset, 42)
+      centrals.push(central, n)
+      offset += 30 + n.length + data.length
+    }
+    const cd = Buffer.concat(centrals)
+    const eocd = Buffer.alloc(22)
+    eocd.writeUInt32LE(0x06054b50, 0)
+    eocd.writeUInt32LE(cd.length, 12)
+    eocd.writeUInt32LE(offset, 16)
+    return new Uint8Array(Buffer.concat([...locals, cd, eocd]))
+  }
+
+  it('按 Range 只取 tpz 里那一个文件，存进 R2', async () => {
+    const wanted = Buffer.from('web nothreads template '.repeat(50))
+    const tpz = zip([
+      ['templates/version.txt', Buffer.from('4.6.1.stable')],
+      ['templates/web_nothreads_release.zip', wanted]
+    ])
+    const requested = []
+    env.fetch = async (url, init) => {
+      requested.push(init.headers.Range)
+      const spec = init.headers.Range.replace('bytes=', '')
+      if (spec.startsWith('-')) return new Response(null, { status: 501 })
+      const [start, end] = spec.split('-').map(Number)
+      return new Response(tpz.slice(start, end + 1), {
+        status: 206,
+        headers: { 'Content-Range': `bytes ${start}-${end}/${tpz.length}` }
+      })
+    }
+    const res = await serveTemplate(env, '4.6.1.stable')
+    expect(Buffer.from(await res.arrayBuffer()).equals(wanted)).toBe(true)
+    expect(env.FILES.objects.has('templates/4.6.1-stable/web_nothreads_release.zip')).toBe(true)
+    const count = requested.length
+    await serveTemplate(env, '4.6.1.stable')
+    expect(requested.length).toBe(count)
+  })
+
+  it('目录里没有这一项时返回 null', () => {
+    expect(findEntry(new Uint8Array(0), 'x')).toBeNull()
+  })
+})

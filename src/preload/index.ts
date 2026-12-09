@@ -2171,6 +2171,23 @@ const api = {
       return () => ipcRenderer.removeListener('workstation:events', listener)
     }
   },
+  /** 发布试玩（项目右键）。每个调用回 { ok, data | error } */
+  playtest: {
+    state: (projectPath: string) => ipcRenderer.invoke('playtest:state', projectPath),
+    running: (projectPath: string) => ipcRenderer.invoke('playtest:running', projectPath),
+    publish: (projectPath: string, title: string) =>
+      ipcRenderer.invoke('playtest:publish', projectPath, title),
+    cancel: (projectPath: string) => ipcRenderer.invoke('playtest:cancel', projectPath),
+    rollback: (gameId: string, versionId: string) =>
+      ipcRenderer.invoke('playtest:rollback', gameId, versionId),
+    rotate: (gameId: string) => ipcRenderer.invoke('playtest:rotate', gameId),
+    stop: (gameId: string) => ipcRenderer.invoke('playtest:stop', gameId),
+    onProgress: (handler: (progress: unknown) => void) => {
+      const listener = (_event: unknown, progress: unknown): void => handler(progress)
+      ipcRenderer.on('playtest:progress', listener)
+      return () => ipcRenderer.removeListener('playtest:progress', listener)
+    }
+  },
   /**
    * 实时语音连接。
    *

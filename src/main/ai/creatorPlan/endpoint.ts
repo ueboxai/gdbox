@@ -24,3 +24,12 @@ export const CREATOR_PLAN_KEYS_URL = `${CREATOR_PLAN_ORIGIN}/keys`
 export const REBOX_RELAY_ORIGINS: string[] = process.env.UEBOX_CREATOR_PLAN_URL
   ? [CREATOR_PLAN_ORIGIN]
   : [CREATOR_PLAN_ORIGIN, 'https://relay.ue5box.com']
+
+/**
+ * 试玩托管（apps/playtest-host）。只有连了 Box Plan、用户在项目右键点「发布试玩」时才会用到。
+ * 试玩页面在另一个独立域名下，地址由服务端在返回值里给，这里不写。
+ * 开发联调用 GDBOX_PLAYTEST_URL 指到本机的 wrangler dev。
+ */
+export const PLAYTEST_API_ORIGIN = (
+  process.env.GDBOX_PLAYTEST_URL || 'https://playtest.uebox.ai'
+).replace(/\/+$/, '')

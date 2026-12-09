@@ -4782,6 +4782,50 @@ First work out why the install failed from the output above. If you can run comm
       encourage: 'Knowledge builds over time. Review your mistakes and try again'
     }
   },
+  playtest: {
+    title: 'Publish playtest',
+    needPlan: 'Connect Box Plan first',
+    connect: 'Connect Box Plan',
+    publish: 'Publish',
+    publishNew: 'Publish new version',
+    published: 'Playtest published',
+    copy: 'Copy link',
+    copied: 'Link copied',
+    more: 'More',
+    current: 'Current',
+    rollback: 'Roll back',
+    rotate: 'New link',
+    rotateConfirm: 'Replace the link? The old link stops working right away',
+    stop: 'Stop publishing',
+    stopConfirm: 'Stop publishing? The link stops working and all versions are deleted',
+    stage: {
+      template: 'Downloading export template',
+      export: 'Exporting',
+      check: 'Checking that it runs',
+      upload: 'Uploading',
+      publish: 'Publishing'
+    },
+    status: {
+      suspended: 'Your plan has expired. This playtest is stopped and will be deleted on {date}. Renew to restore it',
+      takenDown: 'Taken down: {reason}'
+    },
+    errors: {
+      unauthorized: 'Box Plan connection has expired. Connect again',
+      unreachable: 'Cannot reach the playtest service',
+      no_godot: 'Godot 4 not found. Set its location in Settings → Project',
+      godot_too_old: 'Web export needs Godot 4.3 or later',
+      csharp: 'C# projects cannot be exported to the web',
+      gdextension: 'Projects using GDExtension cannot be exported to the web',
+      template_unavailable: 'No web export template for this Godot version',
+      export_failed: 'Export failed',
+      check_failed: 'The web export does not run',
+      gamesLimitFree: 'Free users can publish {limit} playtest. Stop the existing one, or get a plan',
+      gamesLimit: 'You can publish up to {limit} playtests. Stop one first',
+      tooLarge: 'This version is {size}; the limit is {limit}',
+      busy: 'This project is already publishing',
+      unknown: 'Publish failed: {code}'
+    }
+  },
   workstationProject: {
     download: 'Download to this computer',
     menu: {
