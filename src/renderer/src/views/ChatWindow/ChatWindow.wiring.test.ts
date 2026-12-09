@@ -15,6 +15,10 @@ import {
 
 const routeQuery = vi.hoisted(() => ({ sid: 'chat-42' as string }))
 
+// 工作台对话下载后走项目导入，那条链会拉进路由实例；这里只看聊天窗的接线
+vi.mock('@renderer/hooks/useProjects', () => ({
+  useProjects: () => ({ importByFilePath: vi.fn() })
+}))
 vi.mock('vue-router', () => ({
   useRoute: () => ({
     query: routeQuery,

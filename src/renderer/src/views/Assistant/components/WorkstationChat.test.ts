@@ -25,6 +25,9 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ fullPath: '/dev-assistant?sid=ws-w1' }),
   useRouter: () => ({ push: vi.fn() })
 }))
+vi.mock('@renderer/hooks/useProjects', () => ({
+  useProjects: () => ({ importByFilePath: vi.fn() })
+}))
 vi.mock('./MarkdownRenderer.vue', () => ({
   default: { props: ['content'], template: '<div class="md">{{ content }}</div>' }
 }))
@@ -90,6 +93,19 @@ it('live events append, and once the work is done a new message does not steer',
   await view.get('textarea').trigger('keydown', { key: 'Enter' })
   await flushPromises()
   expect(workstationAPI.send).toHaveBeenLastCalledWith('w1', '下一件', false)
+  view.unmount()
+})
+
+it('what the user typed while a message was being sent is not cleared', async () => {
+  const view = await open([])
+  let answer: (value: { ok: true; data: { id: string } }) => void = () => undefined
+  vi.mocked(workstationAPI.send).mockReturnValue(new Promise((r) => (answer = r)))
+  await view.get('textarea').setValue('第一句')
+  await view.get('textarea').trigger('keydown', { key: 'Enter' })
+  await view.get('textarea').setValue('第二句写到一半')
+  answer({ ok: true, data: { id: 't1' } })
+  await flushPromises()
+  expect((view.get('textarea').element as HTMLTextAreaElement).value).toBe('第二句写到一半')
   view.unmount()
 })
 

@@ -679,6 +679,12 @@ describe('各家的官方适配器', () => {
     useModel('ark-images', 'doubao-seedream-4-0-250828')
     await generateImages({ prompt: 'x', referenceImages: refs(11) })
     expect(sent).toHaveLength(1)
+
+    // 认不出代数的网关别名背后可能是 4.x，不在本地拦
+    sent = []
+    useModel('ark-images', 'some-gateway/seedream-latest')
+    await generateImages({ prompt: 'x', referenceImages: refs(12) })
+    expect(sent).toHaveLength(1)
   })
 
   it('并发出图挂了几张：成功的照常返回，失败的原因报给调用方', async () => {

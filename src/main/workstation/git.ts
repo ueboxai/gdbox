@@ -125,6 +125,19 @@ export async function isDirty(cwd: string): Promise<boolean> {
   return (await mustGit(cwd, ['status', '--porcelain'])).length > 0
 }
 
+/**
+ * 有没有做到一半的合并、变基、拣选、还原。这时候替用户 `add -A` 再提交，
+ * 会把带冲突标记的文件当成已解决，直接结束用户自己的合并
+ */
+export async function unfinishedOperation(cwd: string): Promise<boolean> {
+  if ((await mustGit(cwd, ['ls-files', '--unmerged'])).length > 0) return true
+  for (const marker of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply']) {
+    const path = (await mustGit(cwd, ['rev-parse', '--git-path', marker])).trim()
+    if (existsSync(resolve(cwd, path))) return true
+  }
+  return false
+}
+
 /** 合并冲突的文件 */
 export async function conflictedFiles(cwd: string): Promise<string[]> {
   const out = await mustGit(cwd, ['diff', '--name-only', '--diff-filter=U'])
@@ -161,30 +174,59 @@ const SECRET_CONTENT =
   '-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|' +
   'gh[pousr]_[A-Za-z0-9]{30,}|xox[abpr]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}'
 
+/** 还没提交、下一次 `add -A` 会带上的文件：改过的、新加的（不含被忽略的）、已暂存的 */
+async function pendingFiles(cwd: string): Promise<string[]> {
+  const split = (out: string): string[] => out.split('\0').filter(Boolean)
+  const worktree = split(
+    await mustGit(cwd, ['ls-files', '-z', '--modified', '--others', '--exclude-standard'])
+  )
+  const staged = (await head(cwd))
+    ? split(await mustGit(cwd, ['diff', '--cached', '--name-only', '-z']))
+    : split(await mustGit(cwd, ['ls-files', '-z', '--cached']))
+  return [...new Set([...worktree, ...staged])]
+}
+
 /**
  * 这次要推送的内容里（含历史）疑似凭据的文件。
  *
  * `.gitignore` 管不了已经提交过的文件：用户早就删掉的密钥还在旧提交里，推上去照样传走。
- * 所以扫的是 `remote` 上还没有的全部提交，而不只是当前文件（设计稿第 9 节「上传」）。
- * 返回去重后的路径，没有就是空数组。
+ * 所以扫的是 `remote` 上还没有的全部提交，而不只是当前文件（设计稿第 9 节「上传」）；
+ * 还没提交的改动也一起扫，在替用户提交之前就停下。返回去重后的路径，没有就是空数组。
  */
-export async function findSecrets(cwd: string, remote: string): Promise<string[]> {
-  const listed = await git(cwd, ['rev-list', 'HEAD', '--not', `--remotes=${remote}`])
-  const commits = listed.code === 0 ? listed.stdout.split('\n').filter(Boolean) : []
-  if (!commits.length) return []
+export async function findSecrets(cwd: string, remote: string | null): Promise<string[]> {
+  // 没有远端（推给一个新建的空工作台）就扫全部历史
+  const notOnRemote = remote ? ['--not', `--remotes=${remote}`] : []
   const found = new Set<string>()
-
-  const names = await mustGit(cwd, [
-    'log',
-    '--name-only',
-    '--format=',
-    'HEAD',
-    '--not',
-    `--remotes=${remote}`
-  ])
-  for (const path of names.split('\n')) {
+  const named = (path: string): void => {
     if (path && SECRET_NAMES.some((pattern) => pattern.test(path))) found.add(path)
   }
+
+  const pending = await pendingFiles(cwd)
+  pending.forEach(named)
+  for (let i = 0; i < pending.length; i += 100) {
+    const hits = await git(cwd, [
+      'grep',
+      '--untracked',
+      '-I',
+      '-l',
+      '-E',
+      '-e',
+      SECRET_CONTENT,
+      '--',
+      ...pending.slice(i, i + 100)
+    ])
+    for (const path of hits.stdout.split('\n')) if (path) found.add(path)
+  }
+
+  // 新建的仓库还没有提交，没有历史可扫
+  const listed = (await head(cwd))
+    ? await git(cwd, ['rev-list', 'HEAD', ...notOnRemote])
+    : null
+  const commits = listed?.code === 0 ? listed.stdout.split('\n').filter(Boolean) : []
+  if (!commits.length) return [...found].sort()
+
+  const names = await mustGit(cwd, ['log', '--name-only', '--format=', 'HEAD', ...notOnRemote])
+  names.split('\n').forEach(named)
   // 一次给 git grep 的提交别太多，命令行有长度上限
   for (let i = 0; i < commits.length; i += 100) {
     const hits = await git(cwd, [

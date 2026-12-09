@@ -57,7 +57,7 @@ function harness(options: {
   const commands: RemoteCommand[] = []
   const finished: Array<{ task: string; status: string; reply: string }> = []
   const progress: unknown[] = []
-  const approvals: Array<{ tool: string; detail: unknown }> = []
+  const approvals: Array<{ tool: string; detail: unknown; call: string }> = []
   const steersTaken: string[] = []
   const checkpoints: unknown[] = []
   const controls = [...(options.controls ?? [])]
@@ -263,6 +263,7 @@ describe('WorkstationRunner', () => {
       await h.runner.run(task())
       expect(h.approvals[0]).toMatchObject({
         tool: 'publish_web',
+        call: 'call-1',
         detail: { risk: 'external', args: '{"target":"public"}' }
       })
       expect(h.commands.find((c) => c.type === 'approval')).toMatchObject({
@@ -475,15 +476,39 @@ describe('WorkstationRunner', () => {
     expect(h.finished.map((f) => f.status)).toEqual(['stopped'])
   })
 
-  it('a finish the server refuses is given up, not retried forever', async () => {
+  it('a finish the server refuses is sent once more in its simplest form, then given up', async () => {
     const h = harness({ onCommand: oneTurn() })
-    let calls = 0
     vi.mocked(h.server.finish).mockImplementation(async () => {
-      calls += 1
       throw new RequestRejected('回复过长')
     })
     await h.runner.run(task())
-    expect(calls).toBe(1)
+    const calls = vi.mocked(h.server.finish).mock.calls
+    expect(calls).toHaveLength(2)
+    expect(calls[1][1]).toMatchObject({ status: 'failed', kept: [] })
+    expect(calls[1][1].reply).toContain('回复过长')
+  })
+
+  it('the receipt names tools that may have acted outside, which a stop cannot undo', async () => {
+    const h = harness({
+      onCommand: (command, hh) => {
+        if (command.type === 'new') {
+          setTimeout(() => {
+            hh.emit({ type: 'started', sessionId: SESSION })
+            hh.emit({ type: 'tool', sessionId: SESSION, toolName: 'read_local_file' })
+            hh.emit({ type: 'tool', sessionId: SESSION, toolName: 'run_shell_command' })
+            hh.emit({ type: 'tool', sessionId: SESSION, toolName: 'mcp_itch_upload' })
+            hh.emit({ type: 'tool', sessionId: SESSION, toolName: 'run_shell_command' })
+            hh.emit({ type: 'stopped', sessionId: SESSION })
+          }, 1)
+        }
+        return { ok: true }
+      }
+    })
+    await h.runner.run(task())
+    expect(vi.mocked(h.server.finish).mock.calls[0][1]).toMatchObject({
+      status: 'stopped',
+      external: ['run_shell_command', 'mcp_itch_upload']
+    })
   })
 
   it('a very long reply is cut to what the server accepts', async () => {

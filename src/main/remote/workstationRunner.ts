@@ -47,6 +47,12 @@ const LOCAL_APPROVAL_TIMEOUT_MS = 24 * 60 * 60_000
 const REPLY_LIMIT = 50_000
 /** 进度事件的上限（服务器是 64000 字节的 JSON）。中文一个字三字节，留足余量 */
 const PROGRESS_TEXT_LIMIT = 8_000
+/**
+ * 能在工作台外面留下结果的工具（推送、发请求、改别处的东西）。runner 看不到它们具体做了什么，
+ * 只能如实说用过：停止撤不回这些，回执里得让用户知道
+ */
+const OUTWARD_TOOLS = new Set(['run_shell_command', 'browser_interact'])
+const isOutward = (tool: string): boolean => OUTWARD_TOOLS.has(tool) || tool.startsWith('mcp_')
 const RESUME_PREFIX =
   '上一次执行被中断了（服务器重启或执行进程退出）。先检查项目当前的状态，再继续完成这件事：\n\n'
 
@@ -86,7 +92,14 @@ export interface RunnerServer {
   checkpoint(task: string, data: unknown): Promise<void>
   requestApproval(
     task: string,
-    request: { tool: string; summary: string; detail: unknown; allowAlways: boolean }
+    request: {
+      tool: string
+      summary: string
+      detail: unknown
+      allowAlways: boolean
+      /** 工具调用编号：创建的回复丢了重发时，服务器认出是同一张审批卡 */
+      call: string
+    }
   ): Promise<{ id: string }>
   approvalStatus(approval: string, waitSeconds: number): Promise<string>
   finish(
@@ -163,6 +176,8 @@ class TaskRun {
   private ended: AgentRunSignal | null = null
   private finished = false
   private reply: string[] = []
+  /** 这次任务里用过的 OUTWARD_TOOLS */
+  private outward = new Set<string>()
   private sessions = new Map<string, boolean>()
   /** 信号按到达顺序一条条处理：「开始」还在查归属时，「结束」不能先被处理 */
   private queue: Promise<void> = Promise.resolve()
@@ -247,6 +262,7 @@ class TaskRun {
         this.reply.push(signal.text)
         return
       case 'tool':
+        if (isOutward(signal.toolName)) this.outward.add(signal.toolName)
         await this.reliably(() =>
           this.deps.server.progress(id, { kind: 'tool', tool: signal.toolName })
         )
@@ -314,7 +330,8 @@ class TaskRun {
         tool: signal.toolName,
         summary: signal.toolName,
         detail: { risk: signal.risk, args: preview(signal.args) },
-        allowAlways: signal.allowAlways
+        allowAlways: signal.allowAlways,
+        call: signal.toolCallId
       })
     )
     let status = 'pending'
@@ -441,16 +458,29 @@ class TaskRun {
       }
     }
     try {
-      await this.reliably(() =>
-        this.deps.server.finish(this.task.id, {
-          status,
-          reply: clip(text, REPLY_LIMIT - 100),
-          kept,
-          external: []
-        })
-      )
+      try {
+        await this.reliably(() =>
+          this.deps.server.finish(this.task.id, {
+            status,
+            reply: clip(text, REPLY_LIMIT - 100),
+            kept,
+            external: [...this.outward]
+          })
+        )
+      } catch (error) {
+        if (!(error instanceof RequestRejected)) throw error
+        // 拒收了就换一份最简的再报一次。任务不结束的话，下次领任务服务器还会把它发回来重跑
+        this.log(`服务器拒收结束报告：${error.message}`)
+        await this.reliably(() =>
+          this.deps.server.finish(this.task.id, {
+            status: 'failed',
+            reply: `结束报告被服务器拒收：${clip(error.message, 500)}`,
+            kept: [],
+            external: [...this.outward]
+          })
+        )
+      }
     } catch (error) {
-      // 服务器拒收也只能到此为止：再发还是同一个结果，卡在这里就领不到下一个任务
       if (error instanceof RequestRejected) this.log(`服务器拒收结束报告：${error.message}`)
       else if (!(error instanceof TaskGone)) throw error
     } finally {

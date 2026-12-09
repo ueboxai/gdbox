@@ -107,16 +107,85 @@ describe('ProjectSync', { timeout: 60_000 }, () => {
     expect(await mustGit(dir, ['status', '--porcelain'])).toBe('')
   })
 
-  it('downloads: marks the local copy first, then clones next to existing folders', async () => {
+  it('downloads: clones next to existing folders, then marks the local copy', async () => {
     const dir = project()
     await sync.handOver(dir)
     const result = await sync.download('w1', root, 'game')
-    expect(client.markLocalCopy.mock.invocationCallOrder[0]).toBeLessThan(
-      client.repoAccess.mock.invocationCallOrder.at(-1)!
-    )
     expect(result).toEqual({ ok: true, data: { path: join(root, 'game (2)') } })
     expect(existsSync(join(root, 'game (2)', 'project.godot'))).toBe(true)
+    expect(client.markLocalCopy).toHaveBeenCalledTimes(1)
     expect(await sync.linkOf(join(root, 'game (2)'))).toBe('w1')
+  })
+
+  it('a failed clone does not hand main over', async () => {
+    client.repoAccess.mockImplementation(async () => ({
+      url: join(root, 'missing.git'),
+      token: 'tok',
+      server
+    }))
+    const result = await sync.download('w1', root, 'game')
+    expect(result.ok).toBe(false)
+    expect(client.markLocalCopy).not.toHaveBeenCalled()
+  })
+
+  it('if the server will not take the mark, the fresh copy is removed and not linked', async () => {
+    const dir = project()
+    await sync.handOver(dir)
+    client.markLocalCopy.mockImplementation(async () => ({ ok: false, error: 'workstationGone' }))
+    const parent = join(root, 'downloads')
+    expect(await sync.download('w1', parent, 'game')).toEqual({
+      ok: false,
+      error: 'workstationGone'
+    })
+    expect(existsSync(join(parent, 'game'))).toBe(false)
+    expect(await sync.linkOf(join(parent, 'game'))).toBeNull()
+  })
+
+  it('an uncommitted secret stops the hand-over before anything is committed', async () => {
+    const dir = project()
+    await mustGit(dir, ['init', '-q', '--initial-branch=main'])
+    await mustGit(dir, ['add', '-A'])
+    await mustGit(dir, ['commit', '-q', '-m', 'start'], { author: { name: 'u', email: 'u@u' } })
+    const before = await mustGit(dir, ['rev-parse', 'HEAD'])
+    writeFileSync(join(dir, 'signing.keystore'), 'k')
+
+    expect(await sync.handOver(dir)).toEqual({ ok: false, error: 'secretsFound:signing.keystore' })
+    expect(await mustGit(dir, ['rev-parse', 'HEAD'])).toBe(before)
+    expect(await mustGit(dir, ['status', '--porcelain'])).toContain('signing.keystore')
+    expect(client.create).not.toHaveBeenCalled()
+  })
+
+  it('a merge the user has not finished is left alone', async () => {
+    const dir = project()
+    await sync.handOver(dir)
+    const author = { name: 'u', email: 'u@u' }
+    await mustGit(dir, ['checkout', '-q', '-b', 'side'])
+    writeFileSync(join(dir, 'project.godot'), 'side\n')
+    await mustGit(dir, ['commit', '-q', '-am', 'side'], { author })
+    await mustGit(dir, ['checkout', '-q', 'main'])
+    writeFileSync(join(dir, 'project.godot'), 'main\n')
+    await mustGit(dir, ['commit', '-q', '-am', 'main'], { author })
+    await mustGit(dir, ['merge', 'side'], { author }).catch(() => undefined)
+    const before = await mustGit(dir, ['rev-parse', 'HEAD'])
+
+    expect(await sync.upload(dir)).toEqual({ ok: false, error: 'gitBusy' })
+    expect(await sync.mergeChanges(dir)).toEqual({ ok: false, error: 'gitBusy' })
+    expect(await mustGit(dir, ['rev-parse', 'HEAD'])).toBe(before)
+    expect(await mustGit(dir, ['ls-files', '--unmerged'])).toContain('project.godot')
+  })
+
+  it('a separate push url on the remote does not send the project elsewhere', async () => {
+    const dir = project()
+    await sync.handOver(dir)
+    const elsewhere = join(root, 'elsewhere.git')
+    await mustGit(root, ['init', '-q', '--bare', '--initial-branch=main', elsewhere])
+    await mustGit(dir, ['config', `remote.${REMOTE}.pushurl`, elsewhere])
+    writeFileSync(join(dir, 'player.gd'), 'extends Node\n')
+
+    expect((await sync.upload(dir)).ok).toBe(true)
+    const files = await mustGit(root, ['--git-dir', bare, 'ls-tree', '-r', '--name-only', 'main'])
+    expect(files).toContain('player.gd')
+    expect(await mustGit(root, ['--git-dir', elsewhere, 'branch', '--list'])).toBe('')
   })
 
   it('a project inside another repository is refused and that repository is left alone', async () => {
@@ -164,7 +233,7 @@ describe('ProjectSync', { timeout: 60_000 }, () => {
       ok: true,
       data: { workstation: 'w1' }
     })
-    // 重试接着推第一次建的那个工作台，不再新建
+    // 第一次被拦在建工作台之前
     expect(client.create).toHaveBeenCalledTimes(1)
 
     // 已经推上去的历史，下次上传不再问
@@ -193,6 +262,15 @@ describe('ProjectSync', { timeout: 60_000 }, () => {
     server = 'https://ws.example'
     expect(await sync.linkOf(dir)).toBe('w1')
     await sync.unlinkWorkstation('w1')
+    expect(await sync.linkOf(dir)).toBeNull()
+  })
+
+  it('a workstation deleted from another device is forgotten once the list no longer has it', async () => {
+    const dir = project()
+    await sync.handOver(dir)
+    await sync.forgetMissing(['w1', 'w2'])
+    expect(await sync.linkOf(dir)).toBe('w1')
+    await sync.forgetMissing(['w2'])
     expect(await sync.linkOf(dir)).toBeNull()
   })
 

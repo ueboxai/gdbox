@@ -13,6 +13,7 @@ import { PhCloudArrowDown, PhPaperPlaneRight, PhStop } from '@phosphor-icons/vue
 
 import type { WorkstationEvent } from '@core/shared/workstation'
 import { workstationAPI } from '@renderer/api/workstation'
+import { useProjects } from '@renderer/hooks/useProjects'
 import AppButton from '@renderer/components/AppButton.vue'
 import AppEmpty from '@renderer/components/AppEmpty.vue'
 import AppSpin from '@renderer/components/AppSpin.vue'
@@ -43,6 +44,7 @@ const name = ref('')
 const loading = ref(true)
 const failure = ref('')
 const draft = ref('')
+const { importByFilePath } = useProjects()
 const sending = ref(false)
 const listRef = ref<HTMLElement | null>(null)
 /** 打开时那一页满了，往前可能还有 */
@@ -144,14 +146,16 @@ onUnmounted(offEvents)
 async function send(): Promise<void> {
   const text = draft.value.trim()
   if (!text || sending.value) return
+  const workstation = props.workstationId
   sending.value = true
-  const result = await workstationAPI.send(props.workstationId, text, Boolean(running.value))
+  const result = await workstationAPI.send(workstation, text, Boolean(running.value))
   sending.value = false
   if (!result.ok) {
     message.error(errorText(result.error))
     return
   }
-  draft.value = ''
+  // 等回复的时候用户可能已经在写下一句，或者换了工作台：只清掉刚发出去的那句
+  if (props.workstationId === workstation && draft.value.trim() === text) draft.value = ''
   void scrollToEnd()
 }
 
@@ -201,10 +205,8 @@ async function download(): Promise<void> {
     }
     localPath.value = result.data.path
     await refreshWorkstationProjects()
-    const imported = await window.api.database.project.importByFilePath(
-      `${result.data.path}/project.godot`
-    )
-    if ((imported as { success?: boolean })?.success) {
+    // 走现成的导入：刷新项目列表、GDBox Link 没装上会提示、已登记过的不算失败
+    if (await importByFilePath(`${result.data.path}/project.godot`)) {
       message.success(t('workstationProject.messages.downloaded', { path: result.data.path }))
     } else {
       message.warning(

@@ -95,6 +95,10 @@ class Store:
             if "local_copy" not in columns:
                 # 0: the project lives only on the server and the runner fast-forwards main itself.
                 db.execute("ALTER TABLE workstations ADD COLUMN local_copy INTEGER NOT NULL DEFAULT 0")
+            columns = {r["name"] for r in db.execute("PRAGMA table_info(approvals)")}
+            if "call" not in columns:
+                # The agent's tool call id: a retried request for the same call is the same approval.
+                db.execute("ALTER TABLE approvals ADD COLUMN call TEXT")
 
     @contextlib.contextmanager
     def db(self):
@@ -410,18 +414,25 @@ class Store:
             rows = db.execute(query + " ORDER BY seq LIMIT ?", (*params, limit)).fetchall()
         return [dict(r, data=json.loads(r["data"])) for r in rows]
 
-    def events_before(self, account, workstation, before=None, limit=500):
-        """The newest events of one workstation, oldest first: a chat opens on its latest history."""
+    def events_page(self, account, workstation, before=None, limit=500):
+        """The newest events of one workstation, oldest first (a chat opens on its latest history),
+        and the cursor to follow from. Both come from one snapshot: an event committed between two
+        reads would be neither in the page nor after the cursor."""
         limit = max(1, min(int(limit), 1000))
         with self.db() as db:
-            self._owned(db, account, workstation)
-            query = "SELECT seq,workstation,task,kind,data,created FROM events WHERE account=? AND workstation=?"
-            params = [account, workstation]
-            if before is not None:
-                query += " AND seq<?"
-                params.append(int(before))
-            rows = db.execute(query + " ORDER BY seq DESC LIMIT ?", (*params, limit)).fetchall()
-        return [dict(r, data=json.loads(r["data"])) for r in reversed(rows)]
+            db.execute("BEGIN")
+            try:
+                self._owned(db, account, workstation)
+                query = "SELECT seq,workstation,task,kind,data,created FROM events WHERE account=? AND workstation=?"
+                params = [account, workstation]
+                if before is not None:
+                    query += " AND seq<?"
+                    params.append(int(before))
+                rows = db.execute(query + " ORDER BY seq DESC LIMIT ?", (*params, limit)).fetchall()
+                cursor = db.execute("SELECT coalesce(max(seq),0) FROM events WHERE account=?", (account,)).fetchone()[0]
+            finally:
+                db.execute("ROLLBACK")
+        return [dict(r, data=json.loads(r["data"])) for r in reversed(rows)], cursor
 
     def latest_seq(self, account):
         with self.db() as db:
@@ -456,18 +467,38 @@ class Store:
                             (workstation, digest(token or ""))).fetchone()
             if not ws:
                 raise Revoked()
-            if db.execute("SELECT 1 FROM tasks WHERE workstation=? AND status IN ('running','stopping')",
-                          (workstation,)).fetchone():
-                return None
+            # A runner claims only when idle, and a replaced runner's tasks are recovered before a
+            # new one is issued. So a task still held here is this runner's own, and it is not
+            # working on it: the reply to its claim was lost, or its finish never landed.
+            held = db.execute("SELECT * FROM tasks WHERE workstation=? AND status IN ('running','stopping') ORDER BY rowid LIMIT 1",
+                              (workstation,)).fetchone()
+            if held and held["status"] == "running":
+                # Hand it over again. A checkpoint means the runner had already started on it; an
+                # approval still open from that attempt has no one waiting for it.
+                self._reject_pending(db, ws["account"], workstation, held["id"], "rejected")
+                return self._handout(ws, held, bool(held["resumed"]) or held["checkpoint"] is not None)
+            if held:
+                self._stopped_without_runner(db, ws["account"], workstation, held["id"], "已停止。", restart=False)
             row = db.execute("""SELECT * FROM tasks WHERE workstation=? AND status='queued'
                 ORDER BY resumed DESC, rowid LIMIT 1""", (workstation,)).fetchone()
             if not row:
                 return None
             db.execute("UPDATE tasks SET status='running',started=coalesce(started,?) WHERE id=?", (now(), row["id"]))
             self._event(db, ws["account"], workstation, row["id"], "task.started", {"resumed": bool(row["resumed"])})
-            return {"id": row["id"], "text": row["text"], "permission": ws["permission"],
-                    "resumed": bool(row["resumed"]), "localCopy": bool(ws["local_copy"]),
-                    "checkpoint": json.loads(row["checkpoint"]) if row["checkpoint"] else None}
+            return self._handout(ws, row, bool(row["resumed"]))
+
+    @staticmethod
+    def _handout(ws, row, resumed):
+        return {"id": row["id"], "text": row["text"], "permission": ws["permission"],
+                "resumed": resumed, "localCopy": bool(ws["local_copy"]),
+                "checkpoint": json.loads(row["checkpoint"]) if row["checkpoint"] else None}
+
+    def _stopped_without_runner(self, db, account, workstation, task, reply, restart=True):
+        """A stop was requested and nothing is left running that could still act: it is stopped."""
+        self._reject_pending(db, account, workstation, task, "stopped")
+        db.execute("UPDATE tasks SET status='stopped',finished=?,reply=? WHERE id=?", (now(), reply, task))
+        self._event(db, account, workstation, task, "task.stopped",
+                    {"started": True, "kept": [], "external": [], "restart": restart})
 
     def _running(self, db, workstation, task):
         row = db.execute("""SELECT t.status, w.account FROM tasks t JOIN workstations w ON w.id=t.workstation
@@ -513,16 +544,24 @@ class Store:
             self._running(db, workstation, task)
             db.execute("UPDATE tasks SET checkpoint=? WHERE id=?", (payload, task))
 
-    def request_approval(self, workstation, task, tool, summary, detail, allow_always, ttl=APPROVAL_TTL):
+    def request_approval(self, workstation, task, tool, summary, detail, allow_always, ttl=APPROVAL_TTL, call=None):
+        """With `call` (the agent's tool call id), a retried request returns the approval it already made."""
         ttl = max(30, min(int(ttl), 24 * 3600))
+        if call is not None:
+            call = clean(call, 200, "工具调用编号")
         with self.write() as db:
             row = self._running(db, workstation, task)
+            if call is not None:
+                prev = db.execute("SELECT id,expires FROM approvals WHERE task=? AND call=?", (task, call)).fetchone()
+                if prev:
+                    return {"id": prev["id"], "expires": prev["expires"]}
             if row["status"] == "stopping":
                 raise Conflict("任务正在停止", "taskStopping")
             ident = str(uuid.uuid4())
-            db.execute("INSERT INTO approvals VALUES(?,?,?,?,?,?,?,'pending',?,?,NULL)",
+            db.execute("""INSERT INTO approvals(id,task,workstation,tool,summary,detail,allow_always,status,created,expires,call)
+                VALUES(?,?,?,?,?,?,?,'pending',?,?,?)""",
                        (ident, task, workstation, clean(tool, 200, "工具名"), clean(summary, 2000, "说明"),
-                        json.dumps(detail, ensure_ascii=False), 1 if allow_always else 0, now(), now() + ttl))
+                        json.dumps(detail, ensure_ascii=False), 1 if allow_always else 0, now(), now() + ttl, call))
             self._event(db, row["account"], workstation, task, "approval.requested",
                         {"approval": ident, "tool": tool, "summary": summary, "detail": detail,
                          "allowAlways": bool(allow_always), "expires": now() + ttl})
@@ -567,11 +606,8 @@ class Store:
         with self.write() as db:
             for row in db.execute(query, params).fetchall():
                 if row["status"] == "stopping":
-                    self._reject_pending(db, row["account"], row["workstation"], row["id"], "stopped")
-                    db.execute("UPDATE tasks SET status='stopped',finished=?,reply=? WHERE id=?",
-                               (now(), "执行进程退出时任务正在停止，已按停止处理。", row["id"]))
-                    self._event(db, row["account"], row["workstation"], row["id"], "task.stopped",
-                                {"started": True, "kept": [], "external": [], "restart": True})
+                    self._stopped_without_runner(db, row["account"], row["workstation"], row["id"],
+                                                 "执行进程退出时任务正在停止，已按停止处理。")
                 else:
                     self._reject_pending(db, row["account"], row["workstation"], row["id"], "rejected")
                     db.execute("UPDATE tasks SET status='queued',resumed=1 WHERE id=?", (row["id"],))

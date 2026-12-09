@@ -4656,7 +4656,8 @@ export default {
       notLinked: '这个项目还没交给工作台',
       mainDiverged: '服务器上的主分支有别处上传的改动，先合并云端改动再上传',
       insideAnotherRepo: '这个项目在另一个 Git 仓库里（{top}），只能交出整个仓库的根目录',
-      badFolderName: '这个名字不能用作文件夹名'
+      badFolderName: '这个名字不能用作文件夹名',
+      gitBusy: '项目里有没做完的 Git 合并或变基，先完成或中止它'
     },
     secrets: {
       title: '这些文件里可能有密钥，仍要上传吗？',
@@ -4691,7 +4692,7 @@ export default {
     },
     older: '更早的记录',
     kept: '保留的提交：{commits}',
-    external: '已发生的外部动作：{actions}'
+    external: '用过可能在工作台外留下结果的工具，结果没有核实：{actions}'
   },
   externalTeams: {
     title: '外部团队',

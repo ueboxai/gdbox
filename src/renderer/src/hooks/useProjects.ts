@@ -164,6 +164,7 @@ export function useProjects() {
     keyword,
     filteredProjects,
     loadAllProjects,
+    importByFilePath,
     handleImportSingle,
     handleImportDirectory,
     getProjectImage

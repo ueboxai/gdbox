@@ -222,19 +222,20 @@ class Handler(BaseHTTPRequestHandler):
         if "before" in self.query or ("latest" in self.query and workstation):
             # Newest page of one workstation (a chat opening), plus the cursor to follow from.
             before = self.query.get("before")
-            found = self.store.events_before(me["account"], workstation or "", None if before in (None, "") else before,
-                                             self.query.get("limit", "500"))
-            return self.reply(200, {"events": found, "cursor": self.store.latest_seq(me["account"])})
+            found, cursor = self.store.events_page(me["account"], workstation or "", None if before in (None, "") else before,
+                                                   self.query.get("limit", "500"))
+            return self.reply(200, {"events": found, "cursor": cursor})
         if "latest" in self.query:
             return self.reply(200, {"events": [], "cursor": self.store.latest_seq(me["account"])})
         after = int(self.query.get("after", "0"))
         deadline = time.monotonic() + self.wait_seconds()
         while True:
             found = self.store.events(me["account"], after, workstation, self.query.get("limit", "200"))
-            if found or time.monotonic() >= deadline:
-                return self.reply(200, {"events": found, "cursor": found[-1]["seq"] if found else after})
+            # Checked before every reply: a device revoked while its poll was open gets nothing more.
             if not self.store.device_alive(me["id"]):
                 raise Unauthorized()
+            if found or time.monotonic() >= deadline:
+                return self.reply(200, {"events": found, "cursor": found[-1]["seq"] if found else after})
             self.store.wait(1)
 
     # -- git ------------------------------------------------------------------------------
@@ -316,7 +317,7 @@ class Handler(BaseHTTPRequestHandler):
             d = self.body()
             return self.reply(201, s.request_approval(ws, p[1], d.get("tool"), d.get("summary"), d.get("detail"),
                                                       d.get("allowAlways") is True,
-                                                      d.get("ttl", model.APPROVAL_TTL)))
+                                                      d.get("ttl", model.APPROVAL_TTL), d.get("call")))
         if len(p) == 2 and p[0] == "approvals" and method == "GET":
             deadline = time.monotonic() + self.wait_seconds()
             while True:

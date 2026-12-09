@@ -483,9 +483,14 @@ function arkMaxPixels(modelId: string): number {
   return 4_624_220
 }
 
-/** 方舟每次请求最多收几张参考图：5.x 是 10 张，4.x 是 14 张。认不出代数的按严的算 */
-function arkMaxReferences(modelId: string): number {
-  return /seedream-4/i.test(modelId) ? 14 : 10
+/**
+ * 方舟每次请求最多收几张参考图：5.x 是 10 张，4.x 是 14 张。认不出代数的（网关别名）
+ * 不在本地拦：背后可能是 4.x，多出来的几张交给服务端判断
+ */
+function arkMaxReferences(modelId: string): number | undefined {
+  if (/seedream-4/i.test(modelId)) return 14
+  if (/seedream-5/i.test(modelId)) return 10
+  return undefined
 }
 
 /** 边长取 16 的整数倍：方舟推荐的那几个尺寸（2048/2304/1728/2560/1440/3024/1296）全是 */

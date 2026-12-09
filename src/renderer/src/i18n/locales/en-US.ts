@@ -4813,7 +4813,8 @@ First work out why the install failed from the output above. If you can run comm
         'The main branch on the server has changes from elsewhere. Merge cloud changes first, then upload',
       insideAnotherRepo:
         'This project is inside another Git repository ({top}). Only the repository root can be handed over',
-      badFolderName: 'This name cannot be used as a folder name'
+      badFolderName: 'This name cannot be used as a folder name',
+      gitBusy: 'The project has an unfinished Git merge or rebase. Finish or abort it first'
     },
     secrets: {
       title: 'These files may contain secrets. Upload anyway?',
@@ -4848,7 +4849,7 @@ First work out why the install failed from the output above. If you can run comm
     },
     older: 'Earlier messages',
     kept: 'Commits kept: {commits}',
-    external: 'Actions already taken: {actions}'
+    external: 'Used tools that may leave results outside the workstation, not verified: {actions}'
   },
   externalTeams: {
     title: 'External Teams',

@@ -56,8 +56,8 @@ class Repos:
             git("config", "receive.denyDeletes", "true", cwd=repo)
             git("config", "http.receivepack", "true", cwd=repo)
         hook = repo / "hooks" / "pre-receive"
-        if not hook.is_file() or hook.read_text() != HOOK:
-            hook.write_text(HOOK, newline="\n")
+        if not hook.is_file() or hook.read_text(encoding="utf-8") != HOOK:
+            hook.write_text(HOOK, encoding="utf-8", newline="\n")
             hook.chmod(0o755)
         return repo
 

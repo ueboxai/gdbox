@@ -14,9 +14,12 @@ The runner receives its address and credential in the environment, never on the 
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
+
+import store as model
 
 BACKOFF = (5, 15, 60, 300)
 
@@ -61,10 +64,13 @@ class Scheduler:
         if code == 0:
             self.failures.pop(workstation, None)
         else:
-            count = self.failures.get(workstation, 0)
-            self.failures[workstation] = count + 1
-            self.not_before[workstation] = time.monotonic() + BACKOFF[min(count, len(BACKOFF) - 1)]
+            self.back_off(workstation)
         return True
+
+    def back_off(self, workstation):
+        count = self.failures.get(workstation, 0)
+        self.failures[workstation] = count + 1
+        self.not_before[workstation] = time.monotonic() + BACKOFF[min(count, len(BACKOFF) - 1)]
 
     def tick(self):
         for workstation, process in list(self.running.items()):
@@ -72,7 +78,14 @@ class Scheduler:
         for workstation in self.store.runnable():
             if workstation in self.running or time.monotonic() < self.not_before.get(workstation, 0):
                 continue
-            self.launch(workstation)
+            # One workstation failing to start must not stop the others from being scheduled.
+            try:
+                self.launch(workstation)
+            except model.NotFound:
+                continue  # deleted since it was listed
+            except Exception as err:
+                print(f"runner for {workstation} failed to start: {err!r}", file=sys.stderr, flush=True)
+                self.back_off(workstation)
 
     def run(self, stop=None, every=2):
         stop = stop or threading.Event()

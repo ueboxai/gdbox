@@ -133,31 +133,50 @@ class Handler(BaseHTTPRequestHandler):
         except (urllib.error.URLError, TimeoutError, OSError) as err:
             return self.fail(502, "模型服务连不上：" + str(getattr(err, "reason", err))[:200])
         usage = None
-        with response:
+        alive = True
+
+        def forward(write):
+            nonlocal alive
+            if not alive:
+                return
+            try:
+                write()
+            except OSError:
+                # The runner hung up. The upstream tokens are spent either way: stop writing, but
+                # keep reading so the usage at the end of the stream is still billed.
+                alive = False
+                self.close_connection = True
+
+        def head(length=None):
             self.send_response(response.status)
             self.send_header("Content-Type", response.headers.get("Content-Type", "application/json"))
-            if streaming:
+            if length is None:
                 self.send_header("Cache-Control", "no-cache")
-                self.end_headers()
-                for line in iter(response.readline, b""):
-                    self.wfile.write(line)
-                    self.wfile.flush()
-                    if line.startswith(b"data: {"):
-                        try:
-                            usage = json.loads(line[6:]).get("usage") or usage
-                        except ValueError:
-                            pass
             else:
-                body = response.read()
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-                try:
-                    usage = json.loads(body).get("usage")
-                except ValueError:
-                    usage = None
-        if isinstance(usage, dict):
-            store.record_usage(who["account"], name, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0))
+                self.send_header("Content-Length", str(length))
+            self.end_headers()
+
+        try:
+            with response:
+                if streaming:
+                    forward(head)
+                    for line in iter(response.readline, b""):
+                        forward(lambda: (self.wfile.write(line), self.wfile.flush()))
+                        if line.startswith(b"data: {"):
+                            try:
+                                usage = json.loads(line[6:]).get("usage") or usage
+                            except ValueError:
+                                pass
+                else:
+                    body = response.read()
+                    try:
+                        usage = json.loads(body).get("usage")
+                    except ValueError:
+                        usage = None
+                    forward(lambda: (head(len(body)), self.wfile.write(body)))
+        finally:
+            if isinstance(usage, dict):
+                store.record_usage(who["account"], name, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0))
 
 
 class Server(ThreadingHTTPServer):

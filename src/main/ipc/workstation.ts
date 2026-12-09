@@ -8,7 +8,11 @@
 
 import { app, BrowserWindow, ipcMain } from 'electron'
 
-import type { WorkstationEvent, WorkstationPermission } from '../../shared/workstation'
+import type {
+  WorkstationEvent,
+  WorkstationPermission,
+  WorkstationState
+} from '../../shared/workstation'
 import { join } from 'node:path'
 
 import { fileDeps, WorkstationClient } from '../workstation/client'
@@ -38,6 +42,16 @@ function broadcast(events: WorkstationEvent[]): void {
   }
 }
 
+let eventQueue: Promise<void> = Promise.resolve()
+
+/** 跟到的事件先在主进程过一遍：别的设备删了工作台，本机项目上的关联一起去掉 */
+async function onEvents(events: WorkstationEvent[]): Promise<void> {
+  for (const event of events) {
+    if (event.kind === 'workstation.deleted') await projects().unlinkWorkstation(event.workstation)
+  }
+  broadcast(events)
+}
+
 /**
  * 连着就跟事件，断开就停。每次连接状态可能变了之后调一次。
  * 连上或断开时推一个空批次：侧栏和打开着的工作台对话据此重新读一遍。
@@ -54,16 +68,25 @@ function syncFollowing(connected: boolean): void {
   const controller = new AbortController()
   following = controller
   void workstations()
-    .follow(broadcast, controller.signal)
+    .follow((events) => {
+      // 排队处理，推给界面的顺序和服务器给的一样
+      eventQueue = eventQueue.then(() => onEvents(events).catch(() => broadcast(events)))
+    }, controller.signal)
     .finally(() => {
       if (following === controller) following = null
     })
 }
 
 export function registerWorkstationIPC(): void {
-  const withState = async <T extends { connected: boolean }>(run: Promise<T>): Promise<T> => {
+  const withState = async <T extends WorkstationState>(run: Promise<T>): Promise<T> => {
     const state = await run
     syncFollowing(state.connected)
+    // 断线期间别的设备删掉的工作台，事件跟不到：拿到完整列表时补一遍
+    if (state.connected && !state.offline && !state.error) {
+      await projects()
+        .forgetMissing(state.workstations.map((w) => w.id))
+        .catch(() => undefined)
+    }
     return state
   }
   ipcMain.handle('workstation:state', () => withState(workstations().state()))

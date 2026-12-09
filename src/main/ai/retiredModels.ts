@@ -7,13 +7,13 @@
  *
  * 只改方舟官方地址下的：中转站的模型名由中转站自己映射，我们不替它猜。
  */
-const RETIRED_ARK_MODELS: Readonly<Record<string, string>> = {
+const RETIRED_ARK_MODELS: ReadonlyMap<string, string> = new Map([
   // 5.0 lite 方舟已标即将下线；同一代里接替它的是 pro
-  'doubao-seedream-5-0-260128': 'doubao-seedream-5-0-pro-260628'
-}
+  ['doubao-seedream-5-0-260128', 'doubao-seedream-5-0-pro-260628']
+])
 
 export function migrateRetiredModel(modelId: string, baseUrl: string): string {
-  const target = RETIRED_ARK_MODELS[modelId]
+  const target = RETIRED_ARK_MODELS.get(modelId)
   return target && isArkHost(baseUrl) ? target : modelId
 }
 

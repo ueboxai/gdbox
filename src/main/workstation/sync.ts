@@ -5,7 +5,7 @@
  * - 上传本地改动：先把没提交的改动提交掉，再推 `main`。
  * - 查看并合并云端改动：把服务器的 `workstation` 分支合进当前分支；有冲突就不合，
  *   原样退回并列出文件，让用户决定。
- * - 下载到本机：先告诉服务器「有本地副本了」（之后工作台不再自己动 `main`），再克隆。
+ * - 下载到本机：先克隆，成功后告诉服务器「有本地副本了」（之后工作台不再自己动 `main`）。
  *
  * 服务器在本机仓库里的远端叫 `gdbox-workstation`，不动用户自己的 `origin`。
  * 哪个本地项目对应哪个工作台，记在 userData 的 workstation-projects.json，按服务器分开记：
@@ -13,7 +13,7 @@
  */
 
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 
 import type { WorkstationResult } from '../../shared/workstation'
@@ -29,6 +29,7 @@ import {
   isDirty,
   mustGit,
   repoRoot,
+  unfinishedOperation,
   WORK_BRANCH,
   MAIN_BRANCH,
   type GitOptions
@@ -149,6 +150,16 @@ export class ProjectSync {
     if (rest.length !== all.length) await this.save(rest)
   }
 
+  /** 服务器上已经没有的工作台（在别的设备上删了），本机的关联一起去掉 */
+  async forgetMissing(existing: string[]): Promise<void> {
+    const server = await this.client.serverUrl()
+    if (!server) return
+    const keep = new Set(existing)
+    const all = await this.allLinks()
+    const rest = all.filter((l) => l.server !== server || keep.has(l.workstation))
+    if (rest.length !== all.length) await this.save(rest)
+  }
+
   /** 用户自己配了 git 署名就用他的，没配就署 GDBox，免得提交直接失败 */
   private async author(dir: string): Promise<GitOptions['author']> {
     const email = await git(dir, ['config', 'user.email'])
@@ -172,15 +183,20 @@ export class ProjectSync {
     }
   }
 
-  /** 保证是个有提交的 Git 仓库，没提交的改动先提交掉 */
-  private async snapshot(dir: string, message: string): Promise<void> {
+  /** 保证是个 Git 仓库，而且眼下能替用户提交：没有做到一半的合并、变基 */
+  private async prepareRepo(dir: string): Promise<void> {
     const root = await repoRoot(dir)
     // 项目在别的仓库里面：不在这里提交和推送，那会把外面整个仓库带走
     if (root.kind === 'inside') throw new Error(`insideAnotherRepo:${root.top}`)
     if (root.kind === 'none') {
       await mustGit(dir, ['init', '-q', `--initial-branch=${MAIN_BRANCH}`])
     }
+    if (await unfinishedOperation(dir)) throw new Error('gitBusy')
     await ensureGodotIgnore(dir)
+  }
+
+  /** 没提交的改动提交掉，保证至少有一个提交 */
+  private async snapshot(dir: string, message: string): Promise<void> {
     const author = await this.author(dir)
     if ((await isDirty(dir)) || !(await head(dir))) {
       await commitAll(dir, message, { author })
@@ -202,22 +218,28 @@ export class ProjectSync {
    */
   private async checkSecrets(
     dir: string,
-    options: PushOptions,
-    auth: { token: string; tokenUrl: string }
+    workstation: string | undefined,
+    options: PushOptions
   ): Promise<void> {
     if (options.allowSecrets) return
-    // 远端上已有的不用再扫（用户上次已经看过、推过）：先取一下它现在有什么。
-    // 新建的空仓库取不到东西，不算错
-    await git(dir, ['fetch', '-q', REMOTE], auth)
-    const found = await findSecrets(dir, REMOTE)
+    let remote: string | null = null
+    if (workstation) {
+      // 远端上已有的不用再扫（用户上次已经看过、推过）：先取一下它现在有什么。
+      // 新建的空仓库取不到东西，不算错
+      const { url, token } = await this.access(workstation)
+      await this.pointRemote(dir, url)
+      await git(dir, ['fetch', '-q', REMOTE], { token, tokenUrl: url })
+      remote = REMOTE
+    }
+    const found = await findSecrets(dir, remote)
     if (found.length) throw new Error(`secretsFound:${found.join('\n')}`)
   }
 
-  private async pushMain(dir: string, workstation: string, options: PushOptions): Promise<void> {
+  private async pushMain(dir: string, workstation: string): Promise<void> {
     const { url, token } = await this.access(workstation)
     await this.pointRemote(dir, url)
-    await this.checkSecrets(dir, options, { token, tokenUrl: url })
-    const pushed = await git(dir, ['push', '-q', REMOTE, `HEAD:refs/heads/${MAIN_BRANCH}`], {
+    // 直接推到这次核过的地址：远端上单独配的 pushurl 会把整个项目推到别处
+    const pushed = await git(dir, ['push', '-q', url, `HEAD:refs/heads/${MAIN_BRANCH}`], {
       token,
       tokenUrl: url
     })
@@ -237,6 +259,9 @@ export class ProjectSync {
     return this.run(async () => {
       const existing = await this.entryOf(projectPath)
       if (existing && !existing.pending) return { workstation: existing.workstation }
+      await this.prepareRepo(projectPath)
+      // 先查凭据再替用户提交：用户在提示框里点取消，他的分支上就不该多出一个带密钥的提交
+      await this.checkSecrets(projectPath, existing?.workstation, options)
       await this.snapshot(projectPath, '交给工作台')
       let workstation = existing?.workstation
       if (!workstation) {
@@ -247,7 +272,7 @@ export class ProjectSync {
         const { server } = await this.access(workstation)
         await this.link(projectPath, workstation, server, true)
       }
-      await this.pushMain(projectPath, workstation, options)
+      await this.pushMain(projectPath, workstation)
       const { server } = await this.access(workstation)
       await this.link(projectPath, workstation, server)
       return { workstation }
@@ -261,8 +286,10 @@ export class ProjectSync {
     return this.run(async () => {
       const workstation = await this.linkOf(projectPath)
       if (!workstation) throw new Error('notLinked')
+      await this.prepareRepo(projectPath)
+      await this.checkSecrets(projectPath, workstation, options)
       await this.snapshot(projectPath, '上传到工作台')
-      await this.pushMain(projectPath, workstation, options)
+      await this.pushMain(projectPath, workstation)
       return { workstation }
     })
   }
@@ -272,6 +299,7 @@ export class ProjectSync {
       const workstation = await this.linkOf(projectPath)
       if (!workstation) throw new Error('notLinked')
       const { url, token } = await this.access(workstation)
+      await this.prepareRepo(projectPath)
       await this.snapshot(projectPath, '合并云端改动前的本地改动')
       await this.pointRemote(projectPath, url)
       await mustGit(projectPath, ['fetch', '-q', REMOTE], { token, tokenUrl: url })
@@ -297,19 +325,25 @@ export class ProjectSync {
     name: string
   ): Promise<WorkstationResult<{ path: string }>> {
     return this.run(async () => {
-      const marked = await this.client.markLocalCopy(workstation)
-      if (!marked.ok) throw new Error(marked.error)
       const { url, token, server } = await this.access(workstation)
+      const auth = { token, tokenUrl: url }
       await mkdir(parentDir, { recursive: true })
       const folder = folderName(name)
       let target = join(parentDir, folder)
       for (let n = 2; existsSync(target); n += 1) target = join(parentDir, `${folder} (${n})`)
       // 只许落在用户选的那个目录下面一层
       if (key(dirname(target)) !== key(parentDir)) throw new Error('badFolderName')
-      await mustGit(parentDir, ['clone', '-q', '-o', REMOTE, url, target], {
-        token,
-        tokenUrl: url
-      })
+      await mustGit(parentDir, ['clone', '-q', '-o', REMOTE, url, target], auth)
+      // 克隆成功了才告诉服务器「有本地副本了」：这之后工作台不再推进 main，
+      // 克隆失败还这么标的话，用户手上什么都没有，main 却再也不动了
+      const marked = await this.client.markLocalCopy(workstation)
+      if (!marked.ok) {
+        await rm(target, { recursive: true, force: true })
+        throw new Error(marked.error)
+      }
+      // 克隆和标记之间工作台可能又推进了 main，补上
+      await mustGit(target, ['fetch', '-q', REMOTE], auth)
+      await git(target, ['merge', '-q', '--ff-only', `${REMOTE}/${MAIN_BRANCH}`])
       await this.link(target, workstation, server)
       return { path: target }
     })

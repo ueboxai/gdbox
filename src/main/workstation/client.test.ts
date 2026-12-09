@@ -259,6 +259,25 @@ describe('WorkstationClient chat', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
+  it('a 502 from a proxy keeps the request id: the task may already be queued', async () => {
+    const bodies: Array<Record<string, unknown>> = []
+    const client = new WorkstationClient({
+      ...connected().deps,
+      fetch: (async (_url: string, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)))
+        return bodies.length === 1
+          ? json(502, { error: 'Bad Gateway' })
+          : json(202, { id: 't1', duplicate: true })
+      }) as unknown as typeof fetch
+    })
+    expect(await client.send('w1', 'x', false)).toEqual({
+      ok: true,
+      data: { id: 't1', duplicate: true }
+    })
+    expect(bodies).toHaveLength(2)
+    expect(bodies[0].request).toBe(bodies[1].request)
+  })
+
   it('follows events from now on and stops when signed out', async () => {
     const urls: string[] = []
     const batches: unknown[][] = []

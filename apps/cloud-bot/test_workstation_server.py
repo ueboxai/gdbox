@@ -2,8 +2,12 @@
 
 python -B -m unittest discover -s apps/cloud-bot -p test_workstation_server.py -v
 """
+import contextlib
+import io
 import json
 import os
+import socket
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -14,9 +18,11 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 import api
 import model_proxy
+import repos
 import scheduler
 import store
 
@@ -111,6 +117,27 @@ class Auth(ServerCase):
         self.assertEqual(result.get("status"), 401)
         self.assertLess(time.monotonic() - started, 8)
         self.assertEqual(call(self.base, "GET", "/v1/me", phone["token"])[0], 401)
+
+    def test_an_open_poll_that_wakes_to_events_after_revocation_gets_none(self):
+        account, token = self.user()
+        status, pairing = call(self.base, "POST", "/v1/pairings", token)
+        _, phone = call(self.base, "POST", "/v1/pair", body={"code": pairing["code"], "name": "phone"})
+        ws = self.workstation(token)
+        cursor = call(self.base, "GET", "/v1/events", phone["token"])[1]["cursor"]
+        result = {}
+
+        def poll():
+            result["status"] = call(self.base, "GET", f"/v1/events?after={cursor}&wait=20", phone["token"])[0]
+
+        waiter = threading.Thread(target=poll)
+        waiter.start()
+        time.sleep(0.5)
+        # The poll wakes to an event and a revocation committed together.
+        with self.store.write() as db:
+            db.execute("UPDATE devices SET revoked=1 WHERE id=?", (phone["device"],))
+            self.store._event(db, account, ws, None, "workstation.updated", {"name": "x"})
+        waiter.join(10)
+        self.assertEqual(result.get("status"), 401)
 
     def test_another_account_sees_nothing(self):
         _, alice = self.user("alice")
@@ -212,7 +239,7 @@ class Tasks(ServerCase):
         runner = self.runner(ws)
         task = self.claim(runner)
         self.assertEqual((task["id"], task["permission"], task["resumed"]), (sent["id"], "ask", False))
-        self.assertIsNone(self.claim(runner), "one task at a time per workstation")
+        self.assertEqual(self.claim(runner)["id"], task["id"], "one task at a time; a repeated claim gets the same one")
         self.assertEqual(call(self.base, "POST", f"/runner/tasks/{task['id']}/progress", runner,
                               {"data": {"step": "godot_check", "ok": True}})[0], 204)
         status, approval = call(self.base, "POST", f"/runner/tasks/{task['id']}/approvals", runner,
@@ -264,6 +291,75 @@ class Tasks(ServerCase):
         self.assertEqual([e["kind"] for e in older["events"]], ["workstation.created", "task.queued", "task.queued"])
         _, bob = self.user("bob")
         self.assertEqual(call(self.base, "GET", f"/v1/events?workstation={ws}&latest=1", bob)[0], 404)
+
+    def test_an_event_committed_while_a_chat_opens_is_not_lost(self):
+        account, token = self.user()
+        ws = self.workstation(token)
+        self.message(token, ws, "m0")
+        real_db, injected = self.store.db, []
+        test = self
+
+        class Conn:
+            def __init__(self, conn):
+                self.conn = conn
+
+            def __getattr__(self, name):
+                return getattr(self.conn, name)
+
+            def execute(self, sql, *args):
+                result = self.conn.execute(sql, *args)
+                if "ORDER BY seq DESC" in sql and not injected:
+                    injected.append(1)
+                    # Another writer commits right after the page was read.
+                    test.store.send(account, ws, str(uuid.uuid4()), "m1")
+                return result
+
+        @contextlib.contextmanager
+        def db():
+            with real_db() as conn:
+                yield Conn(conn)
+
+        self.store.db = db
+        try:
+            page = call(self.base, "GET", f"/v1/events?workstation={ws}&latest=1", token)[1]
+        finally:
+            self.store.db = real_db
+        self.assertEqual(injected, [1])
+        later = call(self.base, "GET", f"/v1/events?after={page['cursor']}", token)[1]["events"]
+        texts = [e["data"].get("text") for e in page["events"] + later]
+        self.assertEqual(texts.count("m1"), 1)
+
+    def test_a_retried_approval_request_is_the_same_approval(self):
+        _, token = self.user()
+        ws = self.workstation(token)
+        self.message(token, ws, "删掉旧关卡")
+        runner = self.runner(ws)
+        task = self.claim(runner)
+        cursor = call(self.base, "GET", "/v1/events", token)[1]["cursor"]
+        path = f"/runner/tasks/{task['id']}/approvals"
+        body = {"tool": "delete", "summary": "删除 3 个文件", "detail": {}, "call": "call_1"}
+        first = call(self.base, "POST", path, runner, body)
+        self.assertEqual(first[0], 201)
+        self.assertEqual(call(self.base, "POST", path, runner, body), first)
+        other = call(self.base, "POST", path, runner, {**body, "call": "call_2"})[1]
+        self.assertNotEqual(other["id"], first[1]["id"])
+        plain = {k: v for k, v in body.items() if k != "call"}
+        ids = {call(self.base, "POST", path, runner, plain)[1]["id"] for _ in range(2)}
+        self.assertEqual(len(ids), 2, "without a call id every request is a new approval")
+        self.assertEqual(self.kinds(token, cursor), ["approval.requested"] * 4)
+        self.assertEqual(call(self.base, "POST", path, runner, {**body, "call": "x" * 201})[0], 400)
+
+    def test_an_existing_database_gains_the_approval_call_column(self):
+        path = Path(self.dir.name) / "old.sqlite3"
+        old = sqlite3.connect(path)
+        old.executescript(store.SCHEMA)
+        old.execute("INSERT INTO approvals VALUES('a1','t','w','tool','s','{}',0,'pending',1,2,NULL)")
+        old.commit()
+        old.close()
+        store.Store(path)
+        with store.Store(path).db() as db:
+            row = db.execute("SELECT id,call FROM approvals").fetchone()
+        self.assertEqual((row["id"], row["call"]), ("a1", None))
 
     def test_long_poll_wakes_on_new_event(self):
         _, token = self.user()
@@ -347,6 +443,36 @@ class Recovery(ServerCase):
         self.store.recover(ws)
         self.assertEqual(call(self.base, "GET", f"/v1/workstations/{ws}/tasks", token)[1]["tasks"][0]["status"], "stopped")
 
+    def test_a_task_whose_claim_reply_was_lost_is_handed_out_again(self):
+        _, token = self.user()
+        ws = self.workstation(token)
+        _, first = self.message(token, ws, "第一项")
+        self.message(token, ws, "第二项")
+        runner = self.runner(ws)
+        cursor = call(self.base, "GET", "/v1/events", token)[1]["cursor"]
+        self.claim(runner)
+        again = self.claim(runner)
+        self.assertEqual((again["id"], again["resumed"], again["checkpoint"]), (first["id"], False, None))
+        self.assertEqual(self.kinds(token, cursor), ["task.started"], "handing it out again is not a new start")
+        call(self.base, "PUT", f"/runner/tasks/{first['id']}/checkpoint", runner, {"data": {"chatId": "c1"}})
+        approval = self.store.request_approval(ws, first["id"], "shell", "x", {}, False)
+        again = self.claim(runner)
+        self.assertEqual((again["id"], again["resumed"], again["checkpoint"]), (first["id"], True, {"chatId": "c1"}),
+                         "once started, it comes back as resumed")
+        self.assertEqual(self.store.approval_status(ws, approval["id"]), "rejected", "no one waits on that approval")
+
+    def test_a_stopping_task_of_an_idle_runner_counts_as_stopped(self):
+        _, token = self.user()
+        ws = self.workstation(token)
+        _, first = self.message(token, ws, "第一项")
+        _, second = self.message(token, ws, "第二项")
+        runner = self.runner(ws)
+        self.claim(runner)
+        call(self.base, "POST", f"/v1/tasks/{first['id']}/stop", token)
+        self.assertEqual(self.claim(runner)["id"], second["id"])
+        statuses = {t["id"]: t["status"] for t in call(self.base, "GET", f"/v1/workstations/{ws}/tasks", token)[1]["tasks"]}
+        self.assertEqual(statuses[first["id"]], "stopped")
+
 
 def git(cwd, *args, token=None, check=True):
     # No credential helper: on Windows, Git Credential Manager would pop up a login window
@@ -357,7 +483,8 @@ def git(cwd, *args, token=None, check=True):
     if token:
         env.update(GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_1="http.extraHeader",
                    GIT_CONFIG_VALUE_1="Authorization: Bearer " + token)
-    out = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True)
+    # The server's hook messages are UTF-8, whatever this machine's locale is.
+    out = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, encoding="utf-8", errors="replace")
     if check and out.returncode:
         raise AssertionError(out.stderr)
     return out
@@ -437,6 +564,20 @@ class GitHosting(ServerCase):
         self.message(token, ws, "x")
         self.assertFalse(self.claim(self.runner(ws))["localCopy"])
 
+    def test_hook_is_written_as_utf8_whatever_the_host_encoding(self):
+        real_write, real_read = Path.write_text, Path.read_text
+
+        # A host whose locale encoding is cp1252 cannot encode the hook's Chinese messages.
+        def write_text(path, data, encoding=None, **kw):
+            return real_write(path, data, encoding=encoding or "cp1252", **kw)
+
+        def read_text(path, encoding=None, **kw):
+            return real_read(path, encoding=encoding or "cp1252", **kw)
+
+        with mock.patch.object(Path, "write_text", write_text), mock.patch.object(Path, "read_text", read_text):
+            repo = repos.Repos(self.work / "repos").ensure(str(uuid.uuid4()))
+        self.assertEqual((repo / "hooks" / "pre-receive").read_bytes().decode("utf-8"), repos.HOOK)
+
 
 class FakeUpstream(BaseHTTPRequestHandler):
     seen = []
@@ -452,10 +593,17 @@ class FakeUpstream(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
             self.wfile.write(b'data: {"choices":[{"delta":{"content":"hi"}}]}\n\n')
+            if body.get("long"):
+                # Long enough that the proxy is still forwarding when the runner hangs up.
+                self.wfile.flush()
+                time.sleep(0.5)
+                chunk = b'data: {"choices":[{"delta":{"content":"' + b"x" * 60000 + b'"}}]}\n\n'
+                for _ in range(300):
+                    self.wfile.write(chunk)
             self.wfile.write(b'data: {"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":3}}\n\n')
             self.wfile.write(b"data: [DONE]\n\n")
             return
-        payload = json.dumps({"choices": [{"message": {"content": "ok"}}],
+        payload = json.dumps({"choices": [{"message": {"content": "ok"}}], "pad": "x" * body.get("pad", 0),
                               "usage": {"prompt_tokens": 10, "completion_tokens": 5}}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -511,6 +659,31 @@ class ModelProxy(unittest.TestCase):
         self.assertIn(b'"hi"', raw)
         self.assertTrue(FakeUpstream.seen[-1]["body"]["stream_options"]["include_usage"])
         self.assertEqual(self.store.used_today(self.account), 25)
+
+    def hang_up(self, body, read):
+        """Send a request, read `read` bytes of the reply (0: none) and drop the connection."""
+        raw = json.dumps(body).encode()
+        sock = socket.create_connection(self.proxy.server_address, timeout=10)
+        sock.sendall(b"POST /v1/chat/completions HTTP/1.1\r\nHost: proxy\r\nContent-Type: application/json\r\n"
+                     b"Authorization: Bearer " + self.token.encode() + b"\r\n"
+                     b"Content-Length: " + str(len(raw)).encode() + b"\r\n\r\n" + raw)
+        if read:
+            sock.recv(read)
+        sock.close()
+
+    def billed(self, expected):
+        deadline = time.monotonic() + 15
+        while self.store.used_today(self.account) != expected and time.monotonic() < deadline:
+            time.sleep(0.1)
+        return self.store.used_today(self.account)
+
+    def test_tokens_are_billed_when_the_runner_hangs_up_mid_stream(self):
+        self.hang_up({"model": "m1", "messages": [], "stream": True, "long": True}, 1)
+        self.assertEqual(self.billed(10), 10)
+
+    def test_tokens_are_billed_when_the_runner_hangs_up_before_the_reply(self):
+        self.hang_up({"model": "m1", "messages": [], "pad": 20_000_000}, 0)
+        self.assertEqual(self.billed(15), 15)
 
     def test_unknown_caller_model_and_budget(self):
         self.assertEqual(self.post({"model": "m1", "messages": []}, token="x" * 40)[0], 401)
@@ -571,6 +744,39 @@ class Scheduling(unittest.TestCase):
         self.assertEqual(len(self.launched), 1, "backoff after a crash")
         self.assertEqual(self.store.claim(busy, env["GDBOX_RUNNER_TOKEN"])["id"], task["id"],
                          "the crashed runner's task is resumed")
+
+    def test_a_runner_that_fails_to_start_holds_up_no_other_workstation(self):
+        account, _ = self.store.add_account("a")
+        broken = self.store.create_workstation(account, "broken")["id"]
+        fine = self.store.create_workstation(account, "fine")["id"]
+        for ws in (broken, fine):
+            self.store.send(account, ws, str(uuid.uuid4()), "go")
+
+        def popen(command, env, stdin):
+            if env["GDBOX_WORKSTATION"] == broken:
+                raise OSError("no such command")
+            return self.popen(command, env, stdin)
+
+        sched = scheduler.Scheduler(self.store, ["runner"], "http://api", "http://proxy", popen=popen)
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            sched.tick()
+            sched.tick()
+        self.assertEqual([env["GDBOX_WORKSTATION"] for env, _ in self.launched], [fine])
+        self.assertEqual(sched.failures, {broken: 1}, "backoff after a failed start, as after a crash")
+        self.assertIn(broken, err.getvalue())
+
+    def test_a_workstation_deleted_after_it_was_listed_is_skipped(self):
+        account, _ = self.store.add_account("a")
+        gone = self.store.create_workstation(account, "gone")["id"]
+        fine = self.store.create_workstation(account, "fine")["id"]
+        self.store.send(account, fine, str(uuid.uuid4()), "go")
+        listed = self.store.runnable
+        self.store.runnable = lambda: [gone, *listed()]
+        self.store.delete_workstation(account, gone)
+        sched = scheduler.Scheduler(self.store, ["runner"], "http://api", "http://proxy", popen=self.popen)
+        sched.tick()
+        self.assertEqual([env["GDBOX_WORKSTATION"] for env, _ in self.launched], [fine])
+        self.assertEqual(sched.failures, {})
 
 
 

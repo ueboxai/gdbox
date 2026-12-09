@@ -316,8 +316,9 @@ export class WorkstationClient {
           await settle()
           return sent
         } catch (failure) {
-          // 服务器明确回了：收下了或者不收，都不用再留着编号重发
-          if (failure instanceof ServerError) {
+          // 服务器明确回了不收（4xx），编号不用留了。5xx 可能是反向代理在任务入队之后
+          // 才出的错：留着编号，用户再发同一句还用它，服务器认得出是同一条
+          if (failure instanceof ServerError && failure.status < 500) {
             await settle()
             throw failure
           }

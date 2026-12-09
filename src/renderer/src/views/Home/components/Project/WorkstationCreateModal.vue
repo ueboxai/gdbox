@@ -20,11 +20,16 @@ const router = useRouter()
 const name = ref('')
 const task = ref('')
 const busy = ref(false)
+/** 工作台建好了、第一句没发出去：再点就只重发这一句，不再建一个 */
+let created: string | null = null
 
 watch(
   () => props.open,
   async (open) => {
-    if (!open) return
+    if (!open) {
+      created = null
+      return
+    }
     const state = await workstationAPI.state()
     if (!state.connected) {
       emit('update:open', false)
@@ -42,17 +47,25 @@ async function create(): Promise<void> {
   if (busy.value || !name.value.trim() || !task.value.trim()) return
   busy.value = true
   try {
-    const created = await workstationAPI.create(name.value.trim())
-    if (!created.ok) {
-      message.error(errorText(created.error))
+    if (!created) {
+      const made = await workstationAPI.create(name.value.trim())
+      if (!made.ok) {
+        message.error(errorText(made.error))
+        return
+      }
+      created = made.data.id
+    }
+    // 没发出去就留在这里，写好的要求不丢，改了再发
+    const sent = await workstationAPI.send(created, task.value.trim(), false)
+    if (!sent.ok) {
+      message.error(errorText(sent.error))
       return
     }
-    const sent = await workstationAPI.send(created.data.id, task.value.trim(), false)
-    if (!sent.ok) message.error(errorText(sent.error))
+    const id = created
     emit('update:open', false)
     name.value = ''
     task.value = ''
-    void router.push({ name: 'AssistantWelcome', query: { sid: `ws-${created.data.id}` } })
+    void router.push({ name: 'AssistantWelcome', query: { sid: `ws-${id}` } })
   } finally {
     busy.value = false
   }
