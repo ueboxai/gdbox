@@ -131,7 +131,13 @@ export async function isDirty(cwd: string): Promise<boolean> {
  */
 export async function unfinishedOperation(cwd: string): Promise<boolean> {
   if ((await mustGit(cwd, ['ls-files', '--unmerged'])).length > 0) return true
-  for (const marker of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply']) {
+  for (const marker of [
+    'MERGE_HEAD',
+    'CHERRY_PICK_HEAD',
+    'REVERT_HEAD',
+    'rebase-merge',
+    'rebase-apply'
+  ]) {
     const path = (await mustGit(cwd, ['rev-parse', '--git-path', marker])).trim()
     if (existsSync(resolve(cwd, path))) return true
   }
@@ -219,9 +225,7 @@ export async function findSecrets(cwd: string, remote: string | null): Promise<s
   }
 
   // 新建的仓库还没有提交，没有历史可扫
-  const listed = (await head(cwd))
-    ? await git(cwd, ['rev-list', 'HEAD', ...notOnRemote])
-    : null
+  const listed = (await head(cwd)) ? await git(cwd, ['rev-list', 'HEAD', ...notOnRemote]) : null
   const commits = listed?.code === 0 ? listed.stdout.split('\n').filter(Boolean) : []
   if (!commits.length) return [...found].sort()
 
