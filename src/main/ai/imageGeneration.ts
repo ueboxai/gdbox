@@ -473,6 +473,11 @@ function arkMaxPixels(modelId: string): number {
   return 4_624_220
 }
 
+/** 方舟每次请求最多收几张参考图：5.x 是 10 张，4.x 是 14 张。认不出代数的按严的算 */
+function arkMaxReferences(modelId: string): number {
+  return /seedream-4/i.test(modelId) ? 14 : 10
+}
+
 /** 边长取 16 的整数倍：方舟推荐的那几个尺寸（2048/2304/1728/2560/1440/3024/1296）全是 */
 function roundEdge(value: number): number {
   return Math.max(16, Math.round(value / 16) * 16)
@@ -1954,6 +1959,14 @@ export async function generateImages(
         '请改用支持多图的接入，或由用户明确选择一张。不要自行丢弃其余参考图。'
     )
   }
+  // 方舟收的参考图张数有上限，超了是一句看不出原因的 400；要几张就并发几次时还会重复上传几遍
+  const arkLimit = imageApi === 'ark-images' ? arkMaxReferences(modelId) : undefined
+  if (arkLimit !== undefined && references.length > arkLimit) {
+    throw new Error(
+      `${modelId} 最多收 ${arkLimit} 张参考图，本次提供了 ${references.length} 张。尚未提交生成；` +
+        '请由用户挑出要用的几张，不要自行丢弃其余参考图。'
+    )
+  }
   // 套餐的张数上限在清单里（max_images），超了服务端回 400；按惯例截到上限而不是报错
   const planMax =
     imageApi === 'uebox-images' ? specLimit(await cachedPlanSpec('image'), 'max_images') : undefined
@@ -1983,10 +1996,24 @@ export async function generateImages(
    *
    * 用 allSettled 而不是 all：四张里挂了一张，另外三张的额度已经花了，
    * 不能因为那一张把它们一起扔掉。全挂了才报错，报第一个原因。
+   *
+   * 指定了种子时每张顺延一位：同一个种子并发几次，出来的是几张一模一样的图，钱照扣。
+   * 顺延后整组仍然可复现。负数（-1）是各家约定的「随机」，原样发；顺延到 int32 上限外就绕回 0
    */
   const results = await Promise.allSettled(
-    Array.from({ length: input.count }, () =>
-      send(provider, adapter, { ...input, count: 1 }, signal)
+    Array.from({ length: input.count }, (_, i) =>
+      send(
+        provider,
+        adapter,
+        {
+          ...input,
+          count: 1,
+          ...(typeof input.seed === 'number' && input.seed >= 0
+            ? { seed: (input.seed + i) % 2 ** 31 }
+            : {})
+        },
+        signal
+      )
     )
   )
   const images = results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []))

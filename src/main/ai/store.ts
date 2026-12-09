@@ -145,11 +145,13 @@ function normalizeModel(
 ): ModelConfig | null {
   if (!raw || typeof raw !== 'object') return null
   const source = raw as Record<string, unknown>
-  const id = str(source.id)
-  if (!id) return null
+  const stored = str(source.id)
+  if (!stored) return null
+  const id = migrateRetiredModel(stored, baseUrl)
   return {
     id,
-    displayName: str(source.displayName) || undefined,
+    // 换了型号，旧名字（「Seedream 5.0」）就不对了，交给目录里的名字
+    displayName: id === stored ? str(source.displayName) || undefined : undefined,
     // 现在的对话模型基本都能看图，同「工具」：显式写 false 才关掉。
     // 标错了也不会卡死：带图被拒时 streamFn 会换视觉模型或去掉图重发
     supportsVision:
@@ -296,6 +298,25 @@ function normalizeStructuredOutputApi(value: unknown): StructuredOutputApi | und
 function migrateImageApi(imageApi: ImageApi | undefined, modelId: string): ImageApi | undefined {
   if (imageApi === 'openai-images' && /seedream|seededit/i.test(modelId)) return 'ark-images'
   return imageApi
+}
+
+/**
+ * 方舟下线的型号 → 接替它的型号。
+ *
+ * 和 migrateImageApi 同一个原因：models.json 里的模型清单是添加 Provider 那一刻从目录拷的
+ * 快照，目录换了型号，磁盘上那份不跟着变。下线之后，还选着旧型号的用户每次生图都是一句
+ * 「模型不存在」，界面上没有线索告诉他该去换。
+ *
+ * 只改方舟官方地址下的：中转站的模型名由中转站自己映射，我们不替它猜。
+ */
+const RETIRED_ARK_MODELS: Readonly<Record<string, string>> = {
+  // 5.0 lite 方舟已标即将下线；同一代里接替它的是 pro
+  'doubao-seedream-5-0-260128': 'doubao-seedream-5-0-pro-260628'
+}
+
+export function migrateRetiredModel(modelId: string, baseUrl: string): string {
+  if (!/volces\.com|volcengine\.com/i.test(baseUrl)) return modelId
+  return RETIRED_ARK_MODELS[modelId] ?? modelId
 }
 
 /**
@@ -451,6 +472,8 @@ function normalizeProvider(raw: unknown, legacy: boolean): ProviderConfig | null
   const models = rawModels
     .map((model) => normalizeModel(model, id, providerKind, legacy, baseUrl))
     .filter((item): item is ModelConfig => item !== null)
+    // 下线型号换成接替的之后，可能和清单里已有的那条重名
+    .filter((item, index, all) => all.findIndex((other) => other.id === item.id) === index)
 
   return {
     id,
@@ -524,7 +547,7 @@ function normalizeRoles(raw: unknown, providers: ProviderConfig[]): AiProviderSe
     }
     out[role as ModelRole] = {
       providerId,
-      modelId,
+      modelId: provider ? migrateRetiredModel(modelId, provider.baseUrl) : modelId,
       ...(binding?.source === 'plan' ? { source: 'plan' as const } : {})
     }
   }

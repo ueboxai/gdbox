@@ -387,6 +387,56 @@ describe('models.json 解析', () => {
   )
 
   /**
+   * 方舟要下线 Seedream 5.0 lite。磁盘上的模型清单和绑定是添加时的快照，
+   * 不就地换掉，下线那天选着它的用户每次生图都是「模型不存在」。
+   */
+  it('方舟官方地址下的 5.0 lite 换成 5.0 Pro，绑定跟着换、不重名', () => {
+    const result = normalizeSettings({
+      version: 2,
+      providers: [
+        {
+          id: 'ark-seedream',
+          protocol: 'openai-completions',
+          baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+          models: [
+            {
+              id: 'doubao-seedream-5-0-260128',
+              displayName: 'Seedream 5.0',
+              supportsImageGeneration: true
+            },
+            { id: 'doubao-seedream-5-0-pro-260628', supportsImageGeneration: true }
+          ]
+        }
+      ],
+      roles: { image: { providerId: 'ark-seedream', modelId: 'doubao-seedream-5-0-260128' } }
+    })
+
+    expect(result.providers[0].models.map((model) => model.id)).toEqual([
+      'doubao-seedream-5-0-pro-260628'
+    ])
+    expect(result.providers[0].models[0].displayName).toBeUndefined()
+    expect(result.roles.image?.modelId).toBe('doubao-seedream-5-0-pro-260628')
+  })
+
+  it('中转站下的同名模型不动：模型名由中转站自己映射', () => {
+    const result = normalizeSettings({
+      version: 2,
+      providers: [
+        {
+          id: 'relay',
+          protocol: 'openai-completions',
+          baseUrl: 'https://relay.example.com/v1',
+          models: [{ id: 'doubao-seedream-5-0-260128', supportsImageGeneration: true }]
+        }
+      ],
+      roles: { image: { providerId: 'relay', modelId: 'doubao-seedream-5-0-260128' } }
+    })
+
+    expect(result.providers[0].models[0].id).toBe('doubao-seedream-5-0-260128')
+    expect(result.roles.image?.modelId).toBe('doubao-seedream-5-0-260128')
+  })
+
+  /**
    * `sanitizeModel` 是**显式白名单**，逐字段重建模型对象 —— 漏一个字段的表现是
    * 「界面上选得了、存盘就没了」，而且不报任何错。3D 那两位就这么丢过一次。
    */

@@ -652,6 +652,35 @@ describe('各家的官方适配器', () => {
     }
   })
 
+  it('ark-images：指定种子时并发的每张顺延一位，-1 原样发', async () => {
+    useModel('ark-images', 'doubao-seedream-5-5-261028')
+
+    await generateImages({ prompt: 'x', count: 3, seed: 42 })
+    expect(sent.map((request) => request.json.seed).sort()).toEqual([42, 43, 44])
+
+    sent = []
+    await generateImages({ prompt: 'x', count: 2, seed: -1 })
+    expect(sent.map((request) => request.json.seed)).toEqual([-1, -1])
+
+    sent = []
+    await generateImages({ prompt: 'x', count: 2, seed: 2 ** 31 - 1 })
+    expect(sent.map((request) => request.json.seed).sort()).toEqual([0, 2 ** 31 - 1])
+  })
+
+  it('ark-images：参考图超过这一代的上限就不提交，说清楚几张', async () => {
+    const refs = (n: number): string[] =>
+      Array.from({ length: n }, () => 'data:image/png;base64,AAAA')
+    useModel('ark-images', 'doubao-seedream-5-5-261028')
+    await expect(generateImages({ prompt: 'x', referenceImages: refs(11) })).rejects.toThrow(
+      '最多收 10 张参考图'
+    )
+    expect(sent).toHaveLength(0)
+
+    useModel('ark-images', 'doubao-seedream-4-0-250828')
+    await generateImages({ prompt: 'x', referenceImages: refs(11) })
+    expect(sent).toHaveLength(1)
+  })
+
   /** 不传 watermark 时方舟给图盖 AI 生成水印，出来的素材直接没法用 */
   it('ark-images：显式关掉水印', async () => {
     useModel('ark-images', 'doubao-seedream-5-0-260128')
