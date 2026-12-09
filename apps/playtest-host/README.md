@@ -40,16 +40,16 @@ GDBox「发布试玩」的服务端：一个 Cloudflare Worker，D1 记元数据
 ## 部署
 
 ```bash
-npx wrangler d1 create gdbox-playtests          # 把 id 填进 wrangler.toml
-npx wrangler d1 execute gdbox-playtests --remote --file schema.sql
-npx wrangler r2 bucket create gdbox-playtests
+npx wrangler d1 create gdbox-playtest-host          # 把 id 填进 wrangler.toml
+npx wrangler d1 execute gdbox-playtest-host --remote --file schema.sql
+npx wrangler r2 bucket create gdbox-playtest-host
 npx wrangler secret put PLAN_SERVICE_SECRET     # 和 new-api 的 BOX_PLAYTEST_SECRET 同一个值
 npx wrangler deploy
 ```
 
-- `PLAY_DOMAIN` 要先接进 Cloudflare，DNS 里加 `*` 和根域名两条（代理开启）。通配子域名证书用默认的 Universal SSL 就行。
+- `PLAY_DOMAIN` 要先接进 Cloudflare，DNS 里加一条 `*`：AAAA 记录、内容 `100::`、开启代理。根域名由 `custom_domain` 自动建，别手动加。通配子域名证书用默认的 Universal SSL 就行。
 - R2 桶加一条生命周期规则：未完成的分片上传 1 天后中止。
-- 下架：`npx wrangler d1 execute gdbox-playtests --remote --command "UPDATE games SET takedown_reason = '原因' WHERE host = '<子域名>'"`。作者在 GDBox 里看到原因。
+- 下架：`npx wrangler d1 execute gdbox-playtest-host --remote --command "UPDATE games SET takedown_reason = '原因' WHERE host = '<子域名>'"`。作者在 GDBox 里看到原因。
 
 ## 测试
 

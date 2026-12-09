@@ -1,9 +1,16 @@
-# 复制成 wrangler.toml 再部署。D1 的 database_id 填 `wrangler d1 create gdbox-playtests` 给出的那个。
-name = "gdbox-playtests"
+# 复制成 wrangler.toml 再部署。D1 的 database_id 填 `wrangler d1 create gdbox-playtest-host` 给出的那个。
+# 工作台用的旧试玩服务叫 gdbox-playtests（apps/cloud-bot），名字别撞上，否则会覆盖它。
+name = "gdbox-playtest-host"
 main = "src/index.mjs"
 compatibility_date = "2026-05-01"
 workers_dev = false
 preview_urls = false
+# 必须写在第一个 [表] 之前，否则会被当成 [vars] 里的变量
+routes = [
+  { pattern = "playtest.uebox.ai", custom_domain = true },
+  { pattern = "gdbox.app", custom_domain = true },
+  { pattern = "*.gdbox.app/*", zone_name = "gdbox.app" }
+]
 
 # 分片上传完要把整个文件读回来算哈希，500 MB 的文件要几秒 CPU
 [limits]
@@ -15,7 +22,7 @@ crons = ["17 * * * *"]
 [vars]
 API_HOST = "playtest.uebox.ai"
 # 独立注册的试玩域名，不用 uebox.ai 的子域名
-PLAY_DOMAIN = "example-play.com"
+PLAY_DOMAIN = "gdbox.app"
 PLAN_ORIGIN = "https://token.uebox.ai"
 REPORT_EMAIL = ""
 # 额度，单位：个、字节。不填用默认（免费 1 个 100 MB，套餐 10 个 500 MB）
@@ -26,17 +33,12 @@ REPORT_EMAIL = ""
 
 # PLAN_SERVICE_SECRET 用 `wrangler secret put PLAN_SERVICE_SECRET` 设，和 new-api 的 BOX_PLAYTEST_SECRET 同一个值
 
-routes = [
-  { pattern = "playtest.uebox.ai", custom_domain = true },
-  { pattern = "example-play.com", custom_domain = true },
-  { pattern = "*.example-play.com/*", zone_name = "example-play.com" }
-]
 
 [[d1_databases]]
 binding = "DB"
-database_name = "gdbox-playtests"
+database_name = "gdbox-playtest-host"
 database_id = "00000000-0000-0000-0000-000000000000"
 
 [[r2_buckets]]
 binding = "FILES"
-bucket_name = "gdbox-playtests"
+bucket_name = "gdbox-playtest-host"
