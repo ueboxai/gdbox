@@ -207,9 +207,11 @@ export function createGenerateImageTool(): UnrealAgentTool<GeneratedImageDetails
         text: `正在出图（${count} 张${references.length > 0 ? `，参考图 ${references.length} 张` : ''}）…`
       })
 
+      const failures: unknown[] = []
       const generated = await generateImages({
         prompt: args.prompt,
         count,
+        onPartialFailure: (reasons) => failures.push(...reasons),
         ...(chosen ? { providerId: chosen.providerId, modelId: chosen.modelId } : {}),
         ...(args.size ? { size: args.size } : {}),
         ...(args.aspect_ratio ? { aspectRatio: args.aspect_ratio } : {}),
@@ -250,15 +252,25 @@ export function createGenerateImageTool(): UnrealAgentTool<GeneratedImageDetails
       }
 
       const modelLabel = describeBoundModel(settings, chosen)
-      const lines = [
-        `用 ${modelLabel} 出了 ${generated.length} 张图` +
-          `${references.length > 0 ? `（参考图 ${references.length} 张）` : ''}。` +
-          // 张数对不上要明说：用户问「是不是多扣了」时，模型得知道这是厂商回的、不是它多调了一次。
-          // 按哪个数计费只有厂商账单说了算，这里不替它猜
-          (generated.length !== count
-            ? `要的是 ${count} 张，厂商这次回了 ${generated.length} 张；按几张计费以厂商账单为准。`
-            : '')
-      ]
+      const refNote = references.length > 0 ? `（参考图 ${references.length} 张）` : ''
+      const lines =
+        failures.length > 0
+          ? // 有失败，第一行就说几张成功、几张失败，原因跟在后面
+            [
+              `用 ${modelLabel} 出图${refNote}：${generated.length} 张成功 / ${failures.length} 张失败。`,
+              ...failures.map(
+                (reason, index) =>
+                  `失败 ${index + 1}：${reason instanceof Error ? reason.message : String(reason)}`
+              )
+            ]
+          : [
+              `用 ${modelLabel} 出了 ${generated.length} 张图${refNote}。` +
+                // 张数对不上要明说：用户问「是不是多扣了」时，模型得知道这是厂商回的、不是它多调了一次。
+                // 按哪个数计费只有厂商账单说了算，这里不替它猜
+                (generated.length !== count
+                  ? `要的是 ${count} 张，厂商这次回了 ${generated.length} 张；按几张计费以厂商账单为准。`
+                  : '')
+            ]
 
       if (paths.length > 0) {
         lines.push('已存进素材库 AIGC/图片：')

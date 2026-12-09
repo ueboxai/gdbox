@@ -1,3 +1,4 @@
+import { migrateRetiredModel } from './retiredModels'
 import { defaultSpeechVoice } from '../../shared/speech'
 import { randomUUID } from 'crypto'
 import { promises as fs } from 'fs'
@@ -301,25 +302,6 @@ function migrateImageApi(imageApi: ImageApi | undefined, modelId: string): Image
 }
 
 /**
- * 方舟下线的型号 → 接替它的型号。
- *
- * 和 migrateImageApi 同一个原因：models.json 里的模型清单是添加 Provider 那一刻从目录拷的
- * 快照，目录换了型号，磁盘上那份不跟着变。下线之后，还选着旧型号的用户每次生图都是一句
- * 「模型不存在」，界面上没有线索告诉他该去换。
- *
- * 只改方舟官方地址下的：中转站的模型名由中转站自己映射，我们不替它猜。
- */
-const RETIRED_ARK_MODELS: Readonly<Record<string, string>> = {
-  // 5.0 lite 方舟已标即将下线；同一代里接替它的是 pro
-  'doubao-seedream-5-0-260128': 'doubao-seedream-5-0-pro-260628'
-}
-
-export function migrateRetiredModel(modelId: string, baseUrl: string): string {
-  if (!/volces\.com|volcengine\.com/i.test(baseUrl)) return modelId
-  return RETIRED_ARK_MODELS[modelId] ?? modelId
-}
-
-/**
  * 只收正整数，其余（0、负数、字符串、NaN）一律当没填。
  *
  * models.json 是用户可直接编辑的，这里收到 0 就会让上下文用量条除零、
@@ -469,11 +451,17 @@ function normalizeProvider(raw: unknown, legacy: boolean): ProviderConfig | null
   const origin = catalogOrigin(source, id, baseUrl, stored, rawModels)
   const providerKind = origin?.kind ?? stored
 
+  const rawIds = new Set(rawModels.map((model) => str((model as Record<string, unknown>)?.id)))
   const models = rawModels
+    // 下线型号要换成的那条清单里本来就有：留用户原有的那条（显示名、接口形状都是他配的），
+    // 旧的丢掉，免得换完重名
+    .filter((model) => {
+      const stored = str((model as Record<string, unknown>)?.id)
+      const target = migrateRetiredModel(stored, baseUrl)
+      return target === stored || !rawIds.has(target)
+    })
     .map((model) => normalizeModel(model, id, providerKind, legacy, baseUrl))
     .filter((item): item is ModelConfig => item !== null)
-    // 下线型号换成接替的之后，可能和清单里已有的那条重名
-    .filter((item, index, all) => all.findIndex((other) => other.id === item.id) === index)
 
   return {
     id,

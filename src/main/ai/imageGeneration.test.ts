@@ -681,6 +681,37 @@ describe('各家的官方适配器', () => {
     expect(sent).toHaveLength(1)
   })
 
+  it('并发出图挂了几张：成功的照常返回，失败的原因报给调用方', async () => {
+    useModel('ark-images', 'doubao-seedream-5-5-261028')
+    let calls = 0
+    stubFetch(() => {
+      calls += 1
+      return calls === 2
+        ? new Response(JSON.stringify({ error: { message: '内容审核没过' } }), { status: 400 })
+        : new Response(JSON.stringify({ data: [{ b64_json: 'AAAA' }] }))
+    })
+    const failures: unknown[] = []
+    const images = await generateImages({
+      prompt: 'x',
+      count: 3,
+      onPartialFailure: (reasons) => failures.push(...reasons)
+    })
+    expect(images).toHaveLength(2)
+    expect(failures).toHaveLength(1)
+    expect(String(failures[0])).toContain('内容审核没过')
+  })
+
+  it('重新生成升级前的任务：已下线的方舟型号按清单里的新型号认', async () => {
+    settings.providers[0].baseUrl = 'https://ark.cn-beijing.volces.com/api/v3'
+    useModel('ark-images', 'doubao-seedream-5-0-pro-260628')
+    await generateImages({
+      prompt: 'x',
+      providerId: 'my-gateway',
+      modelId: 'doubao-seedream-5-0-260128'
+    })
+    expect(lastRequest().json.model).toBe('doubao-seedream-5-0-pro-260628')
+  })
+
   /** 不传 watermark 时方舟给图盖 AI 生成水印，出来的素材直接没法用 */
   it('ark-images：显式关掉水印', async () => {
     useModel('ark-images', 'doubao-seedream-5-0-260128')

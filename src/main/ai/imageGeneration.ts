@@ -1,5 +1,6 @@
 import { resolveApiKey } from './credentials'
 import { ModelNotConfiguredError } from './resolveModel'
+import { migrateRetiredModel } from './retiredModels'
 import { readSettings } from './store'
 import { prepareReferenceUpload } from './referenceImageUpload'
 import type { ImageApi } from '../../shared/aiProvider'
@@ -312,6 +313,11 @@ export class ImageReferenceUnsupportedError extends Error {
 
 export interface GenerateImagesRequest {
   prompt: string
+  /**
+   * 一次只出一张的后端要几张就并发几次，其中挂了几次时报给调用方。成功的图照常返回
+   * （额度已经花了），但调用方得如实说「几张成功、几张失败、为什么」，不能当全成了
+   */
+  onPartialFailure?: (failures: unknown[]) => void
   /** 可选的已配置 Provider；与 modelId 同时传入时覆盖全局「生图」角色绑定 */
   providerId?: string
   /** 可选的已配置生图模型；与 providerId 同时传入时覆盖全局「生图」角色绑定 */
@@ -352,12 +358,16 @@ export async function resolveImageBinding(
   if (requestedProviderId || requestedModelId) {
     if (!requestedProviderId || !requestedModelId) throw new ImageModelUnavailableError()
     const requestedProvider = settings.providers.find((item) => item.id === requestedProviderId)
-    const requestedModel = requestedProvider?.models.find((model) => model.id === requestedModelId)
+    // 升级前的任务记着已下线的型号（AI 创作页「重新生成」原样带回来），按清单里的新型号认
+    const modelId = requestedProvider
+      ? migrateRetiredModel(requestedModelId, requestedProvider.baseUrl)
+      : requestedModelId
+    const requestedModel = requestedProvider?.models.find((model) => model.id === modelId)
     // 能力不再看模型上的位，看 Provider 的用途
     if (!requestedProvider || requestedProvider.kind !== 'image' || !requestedModel) {
       throw new ImageModelUnavailableError()
     }
-    return { provider: requestedProvider, modelId: requestedModelId }
+    return { provider: requestedProvider, modelId }
   }
 
   // 与嵌入一样**不参与回落**：把对话模型顶上来只会拿到一句厂商报错
@@ -2017,8 +2027,12 @@ export async function generateImages(
     )
   )
   const images = results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []))
-  if (images.length > 0) return images
-  throw (results[0] as PromiseRejectedResult).reason
+  const failures = results.flatMap((result) =>
+    result.status === 'rejected' ? [result.reason] : []
+  )
+  if (images.length === 0) throw failures[0]
+  if (failures.length > 0) request.onPartialFailure?.(failures)
+  return images
 }
 
 export interface ImageModelStatus {

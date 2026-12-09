@@ -150,6 +150,20 @@ describe('出图', () => {
     expect(textOf(result)).toContain('以厂商账单为准')
   })
 
+  it('并发出图有几张失败：第一行就说几张成功、几张失败，原因跟在后面', async () => {
+    generateImages.mockImplementation(
+      async (request: { onPartialFailure?: (failures: unknown[]) => void }) => {
+        request.onPartialFailure?.([new Error('429 限流')])
+        return [...oneImage(), ...oneImage()]
+      }
+    )
+    const result = await tool.execute('c1', { prompt: '一把椅子', count: 3 })
+
+    const [first, second] = textOf(result).split('\n')
+    expect(first).toContain('2 张成功 / 1 张失败')
+    expect(second).toContain('429 限流')
+  })
+
   it('张数对得上时不多那句话', async () => {
     const result = await tool.execute('c1', { prompt: '一把椅子' })
     expect(textOf(result)).not.toContain('厂商这次回了')

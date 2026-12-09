@@ -418,6 +418,46 @@ describe('models.json 解析', () => {
     expect(result.roles.image?.modelId).toBe('doubao-seedream-5-0-pro-260628')
   })
 
+  it('清单里本来就有 Pro：留用户原有的那条，旧的丢掉', () => {
+    const result = normalizeSettings({
+      version: 2,
+      providers: [
+        {
+          id: 'ark-seedream',
+          protocol: 'openai-completions',
+          baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+          models: [
+            { id: 'doubao-seedream-5-0-260128', supportsImageGeneration: true },
+            {
+              id: 'doubao-seedream-5-0-pro-260628',
+              displayName: '我的 Pro',
+              supportsImageGeneration: true
+            }
+          ]
+        }
+      ]
+    })
+
+    expect(result.providers[0].models).toHaveLength(1)
+    expect(result.providers[0].models[0].displayName).toBe('我的 Pro')
+  })
+
+  it('中转站路径里带 volces.com 也不算方舟官方地址', () => {
+    const result = normalizeSettings({
+      version: 2,
+      providers: [
+        {
+          id: 'relay',
+          protocol: 'openai-completions',
+          baseUrl: 'https://relay.example.com/volces.com/v1',
+          models: [{ id: 'doubao-seedream-5-0-260128', supportsImageGeneration: true }]
+        }
+      ]
+    })
+
+    expect(result.providers[0].models[0].id).toBe('doubao-seedream-5-0-260128')
+  })
+
   it('中转站下的同名模型不动：模型名由中转站自己映射', () => {
     const result = normalizeSettings({
       version: 2,
