@@ -4655,6 +4655,39 @@ export default {
     listEmpty: '还没有发布试玩',
     rulesAgree: '我已阅读并同意',
     rulesName: '《试玩发布规范》',
+    open: '打开',
+    scan: '手机扫码',
+    step: {
+      template: '下载导出模板',
+      export: '导出网页版',
+      check: '检查能否运行',
+      upload: '上传',
+      publish: '发布',
+      mirror: '国内加速'
+    },
+    statusName: {
+      live: '在线',
+      empty: '未发布',
+      paused: '已下架',
+      suspended: '已停止',
+      taken_down: '已被下架'
+    },
+    fact: {
+      version: '版本',
+      opens: '打开次数',
+      recent: '近 7 天 {n}',
+      mirror: '国内加速',
+      quota: '名额',
+      sizeLimit: '每个最大 {size}'
+    },
+    mirrorState: {
+      on: '已开启',
+      off: '未开启'
+    },
+    tab: {
+      versions: '版本记录',
+      settings: '设置'
+    },
     stage: {
       template: '正在下载导出模板',
       export: '正在导出',

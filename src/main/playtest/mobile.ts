@@ -356,6 +356,24 @@ func _rotate_hint() -> Control:
 `
 }
 
+/**
+ * 导出副本里不启用 GDBox Link 编辑器插件：Godot 在副本上导入、导出时会开编辑器，插件一连上盒子，
+ * 盒子就把这个临时副本当成新工程登记进「我的项目」（autoRegister）。导出用不到它
+ */
+export function withoutLinkPlugin(projectGodot: string): string {
+  return projectGodot.replace(
+    /^(enabled=PackedStringArray\()([^)]*)(\))/m,
+    (_, open: string, list: string, close: string) =>
+      open +
+      list
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => item && !/addons\/gdbox_link\//.test(item))
+        .join(', ') +
+      close
+  )
+}
+
 /** 改导出副本：打开手机纹理格式，加上全屏按钮、触屏按键和横屏提示的自动加载脚本 */
 export async function adaptForMobile(
   copyDir: string,
@@ -363,6 +381,7 @@ export async function adaptForMobile(
 ): Promise<{ touchControls: boolean; landscape: boolean }> {
   const file = join(copyDir, 'project.godot')
   let text = await readFile(file, 'utf8')
+  text = withoutLinkPlugin(text)
   text = setSetting(text, 'rendering', 'textures/vram_compression/import_etc2_astc', 'true')
   const landscape = isLandscape(text)
   // 全屏按钮人人都要，所以脚本总是加；触屏按键和横屏提示按配置开关

@@ -4811,6 +4811,39 @@ First work out why the install failed from the output above. If you can run comm
     listEmpty: 'No playtests yet',
     rulesAgree: 'I have read and agree to the ',
     rulesName: 'Playtest Publishing Rules',
+    open: 'Open',
+    scan: 'Scan to play',
+    step: {
+      template: 'Download export template',
+      export: 'Export web build',
+      check: 'Check that it runs',
+      upload: 'Upload',
+      publish: 'Publish',
+      mirror: 'Speed up for China'
+    },
+    statusName: {
+      live: 'Live',
+      empty: 'Not published',
+      paused: 'Unpublished',
+      suspended: 'Stopped',
+      taken_down: 'Taken down'
+    },
+    fact: {
+      version: 'Version',
+      opens: 'Opens',
+      recent: '{n} in 7 days',
+      mirror: 'China speed-up',
+      quota: 'Quota',
+      sizeLimit: 'up to {size} each'
+    },
+    mirrorState: {
+      on: 'On',
+      off: 'Off'
+    },
+    tab: {
+      versions: 'Versions',
+      settings: 'Settings'
+    },
     stage: {
       template: 'Downloading export template',
       export: 'Exporting',

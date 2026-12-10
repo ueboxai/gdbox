@@ -78,3 +78,14 @@ describe('手机适配', () => {
     expect(script.split('\n').some((line) => /^ +\S/.test(line))).toBe(false)
   })
 })
+
+describe('导出副本里关掉 GDBox Link', () => {
+  it('从启用的编辑器插件里去掉 gdbox_link，别的插件留着', async () => {
+    const { withoutLinkPlugin } = await import('./mobile')
+    expect(
+      withoutLinkPlugin(
+        '[editor_plugins]\n\nenabled=PackedStringArray("res://addons/gdbox_link/plugin.cfg", "res://addons/other/plugin.cfg")\n'
+      )
+    ).toBe('[editor_plugins]\n\nenabled=PackedStringArray("res://addons/other/plugin.cfg")\n')
+  })
+})

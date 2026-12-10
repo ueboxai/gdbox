@@ -28,6 +28,8 @@ export interface PlaytestGame {
   takedown_reason: string | null
   /** 游戏包被加载的次数（打开一次算一次）。旧服务端没有这一项 */
   plays?: { total: number; last_7_days: number }
+  /** 当前版本是否已给大陆玩家加速（国内镜像）。没配镜像或旧服务端没有这一项 */
+  mirror?: 'on' | 'off' | null
   versions: PlaytestVersion[]
 }
 
@@ -57,6 +59,10 @@ export type PlaytestProjectState =
       activeGames: number
       rules: PlaytestRules | null
       game: PlaytestGame | null
+      /** 项目设置里的版本号，发布时当版本号用 */
+      projectVersion: string | null
+      /** 用来导出的 Godot 版本（`godot --version`）；没找到 Godot 为 null */
+      godotVersion: string | null
     }
 
 /** mirror：发布后传国内镜像，给大陆玩家加速；失败不影响发布 */

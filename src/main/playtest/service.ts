@@ -28,6 +28,9 @@ import { mirrorFiles, type putFile } from './mirrorUpload'
 
 const COVER = 'index.cover.jpg'
 
+/** 导出用的临时目录。项目登记会跳过这下面的路径（services/project/autoRegister.ts） */
+export const PLAYTEST_WORK_ROOT = join(tmpdir(), 'gdbox-playtest')
+
 export interface PlaytestDeps {
   /** Box Plan 的 Key；没连或 Key 读不出来回 null */
   apiKey: () => Promise<string | null>
@@ -104,6 +107,8 @@ export class PlaytestService {
           limits: overview.limits,
           activeGames: overview.games.filter((g) => g.status !== 'suspended').length,
           rules: overview.rules ?? null,
+          projectVersion: await projectVersion(projectPath),
+          godotVersion: (await this.deps.godot().catch(() => null))?.version ?? null,
           game: overview.games.find((g) => g.project_key === key) ?? null
         }
       }
@@ -131,7 +136,7 @@ export class PlaytestService {
     const controller = new AbortController()
     this.running.set(key, controller)
     const signal = controller.signal
-    const workDir = join(this.deps.workRoot ?? join(tmpdir(), 'gdbox-playtest'), key)
+    const workDir = join(this.deps.workRoot ?? PLAYTEST_WORK_ROOT, key)
     const report = (stage: PlaytestProgress['stage'], done?: number, total?: number): void =>
       onProgress({ projectPath, stage, done, total })
     try {

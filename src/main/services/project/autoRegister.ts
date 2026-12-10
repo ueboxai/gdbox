@@ -23,6 +23,7 @@
  */
 
 import { promises as fs } from 'fs'
+import * as os from 'os'
 import * as path from 'path'
 
 import { logger } from '../logger'
@@ -34,6 +35,16 @@ export type AutoRegisterOutcome =
   | 'failed' // 登记过程出错
 
 const PROJECT_FILE = 'project.godot'
+
+/**
+ * 发布试玩导出时用的临时副本（playtest/service.ts 的 PLAYTEST_WORK_ROOT）不是用户的工程。
+ * 这里不 import 那个模块：它连着 electron 和导出那一整套，这条消息路径不该带上
+ */
+export function isPlaytestCopy(projectPath: string): boolean {
+  const root = path.join(os.tmpdir(), 'gdbox-playtest')
+  const relative = path.relative(root, String(projectPath || ''))
+  return !!relative && !relative.startsWith('..') && !path.isAbsolute(relative)
+}
 
 /**
  * 插件报上来的 `projectPath` 可能是工程目录，也可能直接是 `project.godot` 文件。
@@ -75,6 +86,7 @@ export async function resolveUprojectPath(projectPath: string): Promise<string |
 export async function autoRegisterConnectedProject(
   projectPath: string
 ): Promise<AutoRegisterOutcome> {
+  if (isPlaytestCopy(projectPath)) return 'not-found'
   const uprojectPath = await resolveUprojectPath(projectPath)
   if (!uprojectPath) {
     logger.warn(`[AutoRegister] 连上来的工程路径里没找到 project.godot，跳过登记: ${projectPath}`)

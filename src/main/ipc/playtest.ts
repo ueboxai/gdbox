@@ -15,7 +15,26 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 /** 界面给的可能是 project.godot 的路径，服务按项目目录算 */
 const dirOf = (value: unknown): string => (text(value) ? projectDirOf(text(value)) : '')
 
+/**
+ * 0.3.4 及以前导出时，临时副本会被 GDBox Link 连回来、登记进「我的项目」（现在导出前关掉了插件）。
+ * 启动后把这类记录删掉：只删库里的记录，路径在系统临时目录、本来就会被清掉
+ */
+async function removePlaytestCopies(): Promise<void> {
+  const { getPublicDatabase } = await import('../sqliteDataBase')
+  const { deleteProjectByKey, getAllProjects } = await import('../sqliteDataBase/models/project')
+  const { isPlaytestCopy } = await import('../services/project/autoRegister')
+  const db = getPublicDatabase()
+  for (const project of getAllProjects(db)) {
+    if (project.projectPath && isPlaytestCopy(project.projectPath)) {
+      deleteProjectByKey(db, project.projectKey)
+    }
+  }
+}
+
 export function registerPlaytestIPC(): void {
+  // 等数据库就绪；失败了下次启动再删，不影响别的
+  setTimeout(() => void removePlaytestCopies().catch(() => {}), 15_000)
+
   ipcMain.handle('playtest:state', (_event, projectPath: unknown) =>
     playtests().state(dirOf(projectPath))
   )

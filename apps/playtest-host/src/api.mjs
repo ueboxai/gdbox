@@ -14,7 +14,7 @@ import {
   randomLabel
 } from './common.mjs'
 import { parseFiles } from './files.mjs'
-import { completeMirror, startMirror } from './mirror.mjs'
+import { MIRRORED, completeMirror, mirrorEnabled, startMirror } from './mirror.mjs'
 import { RULES_VERSION } from './rules.mjs'
 import { serveTemplate } from './templates.mjs'
 
@@ -50,6 +50,18 @@ async function playCounts(env, gameId) {
   return { total: row?.total ?? 0, last_7_days: row?.recent ?? 0 }
 }
 
+/** 当前版本的引擎和游戏包都进了国内镜像：'on'；还没有：'off'；没配镜像：null */
+async function mirrorState(env, versionId) {
+  if (!mirrorEnabled(env) || !versionId) return null
+  const row = await env.DB.prepare(
+    'SELECT COUNT(*) AS files, COUNT(m.sha256) AS mirrored FROM version_files f ' +
+      'LEFT JOIN mirrors m ON m.sha256 = f.sha256 WHERE f.version_id = ? AND f.name IN (?, ?)'
+  )
+    .bind(versionId, ...MIRRORED)
+    .first()
+  return row && row.files > 0 && row.files === row.mirrored ? 'on' : 'off'
+}
+
 async function gameView(env, game) {
   const { results } = await env.DB.prepare(
     'SELECT id, published_at, bytes, label, note FROM versions WHERE game_id = ? AND published_at IS NOT NULL ' +
@@ -68,6 +80,7 @@ async function gameView(env, game) {
     delete_after: game.delete_after,
     takedown_reason: game.takedown_reason,
     plays: await playCounts(env, game.id),
+    mirror: await mirrorState(env, game.live_version),
     versions: results.map((v) => ({
       id: v.id,
       published_at: v.published_at,
