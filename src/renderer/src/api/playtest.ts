@@ -39,6 +39,9 @@ export const playtestAPI = {
   rotate(gameId: string): Promise<PlaytestResult<PlaytestGame>> {
     return window.api.playtest.rotate(gameId)
   },
+  acceptRules(version: string): Promise<PlaytestResult<null>> {
+    return window.api.playtest.acceptRules(version)
+  },
   pause(gameId: string): Promise<PlaytestResult<PlaytestGame>> {
     return window.api.playtest.pause(gameId)
   },

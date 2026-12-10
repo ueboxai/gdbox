@@ -100,6 +100,7 @@ export class PlaytestService {
           tier: overview.tier,
           limits: overview.limits,
           activeGames: overview.games.filter((g) => g.status !== 'suspended').length,
+          rules: overview.rules ?? null,
           game: overview.games.find((g) => g.project_key === key) ?? null
         }
       }
@@ -143,6 +144,13 @@ export class PlaytestService {
 
       // 新试玩先看个数还够不够，不够就别导出了
       const overview = await client.overview()
+      // 没同意发布规范就别导出了，服务端反正会拒
+      if (overview.rules && !overview.rules.accepted) {
+        throw new PlaytestError('rules_required', {
+          version: overview.rules.version,
+          url: overview.rules.url
+        })
+      }
       let game = overview.games.find((g) => g.project_key === key) ?? null
       if (game?.status === 'suspended') {
         throw new PlaytestError('suspended', { delete_after: game.delete_after ?? undefined })
@@ -240,6 +248,14 @@ export class PlaytestService {
 
   rotate(gameId: string): Promise<PlaytestResult<PlaytestGame>> {
     return this.withClient((client) => client.rotate(gameId))
+  }
+
+  /** 同意这一版《试玩发布规范》。只由发布弹窗里用户勾选后调用，助手不代为同意 */
+  acceptRules(version: string): Promise<PlaytestResult<null>> {
+    return this.withClient(async (client) => {
+      await client.acceptRules(version)
+      return null
+    })
   }
 
   /** 下架：链接打不开，版本留着，还占名额 */

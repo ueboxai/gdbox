@@ -1873,6 +1873,7 @@ declare global {
       ) => Promise<
         import('../shared/playtest').PlaytestResult<import('../shared/playtest').PlaytestGame>
       >
+      acceptRules: (version: string) => Promise<import('../shared/playtest').PlaytestResult<null>>
       pause: (
         gameId: string
       ) => Promise<

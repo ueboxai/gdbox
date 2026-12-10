@@ -4653,6 +4653,8 @@ export default {
     quota: '已发布 {used} / {limit} 个试玩',
     listTitle: '我的试玩',
     listEmpty: '还没有发布试玩',
+    rulesAgree: '我已阅读并同意',
+    rulesName: '《试玩发布规范》',
     stage: {
       template: '正在下载导出模板',
       export: '正在导出',
@@ -4678,6 +4680,7 @@ export default {
       gamesLimitFree: '免费用户只能发 {limit} 个试玩：删除已有的那个，或开通套餐',
       gamesLimit: '最多发 {limit} 个试玩，先删除一个',
       rateLimited: '发布太频繁，{minutes} 分钟后再试',
+      rules_required: '需要先同意《试玩发布规范》',
       tooLarge: '这个版本 {size}，上限 {limit}',
       busy: '这个项目正在发布',
       unknown: '发布失败：{code}'

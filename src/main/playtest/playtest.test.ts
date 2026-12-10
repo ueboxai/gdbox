@@ -57,6 +57,13 @@ beforeEach(async () => {
     PLAN_ORIGIN: 'https://plan.test',
     fetch: plan.fetch
   }
+  // 两个测试账号都已同意发布规范；没同意的情况在 apps/playtest-host 的测试里
+  const { RULES_VERSION } = await import(pathToFileURL(join(host, 'src/rules.mjs')).href)
+  for (const user of [1, 2]) {
+    ;(env.DB as { raw: { prepare: (sql: string) => { run: (...a: unknown[]) => void } } }).raw
+      .prepare('INSERT INTO rules_accepted (user_id, version, accepted_at) VALUES (?, ?, ?)')
+      .run(user, RULES_VERSION, 0)
+  }
 })
 
 afterEach(async () => {
@@ -170,6 +177,22 @@ describe('发布试玩', () => {
     expect(result.error.detail?.limit).toBe(10)
     expect(result.error.detail?.bytes).toBeGreaterThan(10)
     expect(d.checked).not.toHaveBeenCalled()
+  })
+
+  it('没同意发布规范时在导出前拦下，带上规范地址', async () => {
+    ;(env.DB as { raw: { prepare: (sql: string) => { run: () => void } } }).raw
+      .prepare('DELETE FROM rules_accepted')
+      .run()
+    const d = deps()
+    const service = new PlaytestService(d)
+    const state = await service.state('C:/A')
+    expect(state.ok && state.data.connected && state.data.rules?.accepted).toBe(false)
+    const result = await service.publish('C:/A', 'A', () => {})
+    expect(result).toMatchObject({ ok: false, error: { code: 'rules_required' } })
+    expect(d.exported).not.toHaveBeenCalled()
+    const version = state.ok && state.data.connected ? state.data.rules!.version : ''
+    expect((await service.acceptRules(version)).ok).toBe(true)
+    expect((await service.publish('C:/A', 'A', () => {})).ok).toBe(true)
   })
 
   it('没连 Box Plan 不发请求', async () => {

@@ -4,6 +4,7 @@ import { deflateRawSync } from 'node:zlib'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { runScheduled } from '../src/cron.mjs'
 import { handle } from '../src/index.mjs'
+import { RULES_VERSION } from '../src/rules.mjs'
 import { findEntry, releaseTag, serveTemplate } from '../src/templates.mjs'
 import { fakeD1, fakePlan, fakeR2, sha256 } from './fakes.mjs'
 
@@ -18,7 +19,8 @@ let accounts
 function setup() {
   accounts = new Map([
     ['free-key', { userId: 1, paidUntil: 0 }],
-    ['paid-key', { userId: 2, paidUntil: T0 + 30 * DAY }]
+    ['paid-key', { userId: 2, paidUntil: T0 + 30 * DAY }],
+    ['new-key', { userId: 3, paidUntil: 0 }]
   ])
   const plan = fakePlan(accounts)
   env = {
@@ -31,6 +33,12 @@ function setup() {
     NOW: T0,
     PART: undefined,
     fetch: plan.fetch
+  }
+  // 用户 1、2 已经同意过发布规范；3 是没同意过的新用户
+  for (const user of [1, 2]) {
+    env.DB.raw
+      .prepare('INSERT INTO rules_accepted (user_id, version, accepted_at) VALUES (?, ?, ?)')
+      .run(user, RULES_VERSION, T0)
   }
 }
 
@@ -571,5 +579,30 @@ describe('版本号和更新说明', () => {
     expect(oldest.label).toBe('1.2.0')
     expect(oldest.note.startsWith('加了第二关')).toBe(true)
     expect(oldest.note.length).toBe(500)
+  })
+})
+
+describe('发布规范', () => {
+  it('没同意当前版本不能建试玩；同意后能发；规范页面能打开', async () => {
+    const before = await (await call('new-key', 'GET', '/v1/playtests')).json()
+    expect(before.rules).toEqual({
+      version: RULES_VERSION,
+      url: 'https://' + PLAY + '/rules',
+      accepted: false
+    })
+    const { res } = await publish('new-key', 'p', build())
+    expect(res.status).toBe(403)
+    expect((await res.json()).error.code).toBe('rules_required')
+
+    const stale = await call('new-key', 'POST', '/v1/rules', { version: '2000-01-01' })
+    expect(stale.status).toBe(409)
+    expect((await call('new-key', 'POST', '/v1/rules', { version: RULES_VERSION })).status).toBe(
+      200
+    )
+    expect((await publish('new-key', 'p', build())).res.status).toBe(200)
+
+    const rules = await play('https://' + PLAY + '/rules')
+    expect(rules.status).toBe(200)
+    expect(await rules.text()).toContain('GDBox 试玩发布规范')
   })
 })

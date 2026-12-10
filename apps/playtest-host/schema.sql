@@ -77,6 +77,13 @@ CREATE TABLE IF NOT EXISTS pending_uploads (
   created_at INTEGER NOT NULL
 );
 
+-- 谁同意了哪一版《试玩发布规范》（src/rules.mjs）。没同意当前版本不能发布
+CREATE TABLE IF NOT EXISTS rules_accepted (
+  user_id INTEGER PRIMARY KEY,
+  version TEXT NOT NULL,
+  accepted_at INTEGER NOT NULL
+);
+
 -- 打开次数：游戏包（index.pck）每被加载一次记一次，按 UTC 日期分天。链接预览只取网页，不算
 CREATE TABLE IF NOT EXISTS plays (
   game_id TEXT NOT NULL,

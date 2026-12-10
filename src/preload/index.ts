@@ -2182,6 +2182,7 @@ const api = {
     rollback: (gameId: string, versionId: string) =>
       ipcRenderer.invoke('playtest:rollback', gameId, versionId),
     rotate: (gameId: string) => ipcRenderer.invoke('playtest:rotate', gameId),
+    acceptRules: (version: string) => ipcRenderer.invoke('playtest:acceptRules', version),
     pause: (gameId: string) => ipcRenderer.invoke('playtest:pause', gameId),
     resume: (gameId: string) => ipcRenderer.invoke('playtest:resume', gameId),
     stop: (gameId: string) => ipcRenderer.invoke('playtest:stop', gameId),

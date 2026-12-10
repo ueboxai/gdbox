@@ -35,7 +35,15 @@ export interface PlaytestOverview {
   tier: 'free' | 'paid'
   paid_until: number | null
   limits: { games: number; bytes: number }
+  /** 《试玩发布规范》：当前版本、页面地址、这个账号同意了没有。旧服务端没有这一项 */
+  rules?: PlaytestRules
   games: PlaytestGame[]
+}
+
+export interface PlaytestRules {
+  version: string
+  url: string
+  accepted: boolean
 }
 
 /** 打开发布弹窗时要的：连没连 Box Plan、额度、这个项目已有的试玩 */
@@ -47,6 +55,7 @@ export type PlaytestProjectState =
       limits: { games: number; bytes: number }
       /** 没停的试玩个数，含这个项目的 */
       activeGames: number
+      rules: PlaytestRules | null
       game: PlaytestGame | null
     }
 
@@ -82,6 +91,7 @@ export interface PlaytestFailure {
     | 'taken_down'
     | 'busy'
     | 'rate_limited'
+    | 'rules_required'
     | 'cancelled'
     | string
   detail?: {
@@ -92,6 +102,8 @@ export interface PlaytestFailure {
     delete_after?: number
     message?: string
     retry_after?: number
+    url?: string
+    version?: string
   }
 }
 

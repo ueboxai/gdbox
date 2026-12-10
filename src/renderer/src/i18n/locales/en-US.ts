@@ -737,7 +737,8 @@ First work out why the install failed from the output above. If you can run comm
       summaryDesc:
         'For summaries, titles, and intent classification. Uses the main model if unconfigured.',
       subtask: 'Subtasks',
-      subtaskDesc: 'Subtasks the assistant hands off run on this model. Same as the main chat if unset.',
+      subtaskDesc:
+        'Subtasks the assistant hands off run on this model. Same as the main chat if unset.',
       embedding: 'Embedding',
       embeddingDesc: 'Index knowledge base content for the assistant to search.',
       embeddingMore:
@@ -4808,6 +4809,8 @@ First work out why the install failed from the output above. If you can run comm
     quota: '{used} of {limit} playtests published',
     listTitle: 'My playtests',
     listEmpty: 'No playtests yet',
+    rulesAgree: 'I have read and agree to the ',
+    rulesName: 'Playtest Publishing Rules',
     stage: {
       template: 'Downloading export template',
       export: 'Exporting',
@@ -4835,6 +4838,7 @@ First work out why the install failed from the output above. If you can run comm
         'Free users can publish {limit} playtest. Delete the existing one, or get a plan',
       gamesLimit: 'You can publish up to {limit} playtests. Delete one first',
       rateLimited: 'Too many publishes. Try again in {minutes} min',
+      rules_required: 'Agree to the Playtest Publishing Rules first',
       tooLarge: 'This version is {size}; the limit is {limit}',
       busy: 'This project is already publishing',
       unknown: 'Publish failed: {code}'

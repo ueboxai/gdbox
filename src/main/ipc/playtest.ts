@@ -43,6 +43,9 @@ export function registerPlaytestIPC(): void {
     playtests().rollback(text(gameId), text(versionId))
   )
   ipcMain.handle('playtest:rotate', (_event, gameId: unknown) => playtests().rotate(text(gameId)))
+  ipcMain.handle('playtest:acceptRules', (_event, version: unknown) =>
+    playtests().acceptRules(text(version))
+  )
   ipcMain.handle('playtest:pause', (_event, gameId: unknown) => playtests().pause(text(gameId)))
   ipcMain.handle('playtest:resume', (_event, gameId: unknown) => playtests().resume(text(gameId)))
   ipcMain.handle('playtest:stop', (_event, gameId: unknown) => playtests().stop(text(gameId)))

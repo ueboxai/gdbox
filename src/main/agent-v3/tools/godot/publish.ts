@@ -65,6 +65,12 @@ export function describeFailure(error: PlaytestFailure): string {
       return `This playtest was taken down${d.reason ? `: ${d.reason}` : ''}.`
     case 'rate_limited':
       return `Too many publishes in the last hour. Try again in ${Math.ceil((d.retry_after ?? 60) / 60)} min.`
+    case 'rules_required':
+      return (
+        `The user has not accepted the playtest publishing rules (${d.url ?? 'gdbox.app/rules'}). ` +
+        'Ask them to publish once from My Projects → right-click → Publish Playtest and tick the agreement there. ' +
+        'Do not accept on their behalf.'
+      )
     case 'busy':
       return 'This project is already being published. Wait for that to finish.'
     case 'cancelled':

@@ -37,8 +37,15 @@ const showMore = ref(false)
 const acting = ref(false)
 const note = ref('')
 const touchControls = ref(true)
+const agreed = ref(false)
 
 const game = computed<PlaytestGame | null>(() => (state.value?.connected ? state.value.game : null))
+/** 没同意当前版本的发布规范时要先勾选；同意过就不出现 */
+const rules = computed(() =>
+  state.value?.connected && state.value.rules && !state.value.rules.accepted
+    ? state.value.rules
+    : null
+)
 
 const mb = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB`
 const date = (sec: number): string => new Date(sec * 1000).toLocaleDateString()
@@ -70,6 +77,7 @@ watch(
   ([open]) => {
     showMore.value = false
     note.value = ''
+    agreed.value = false
     if (open) void load()
   }
 )
@@ -141,6 +149,16 @@ async function publish(): Promise<void> {
   failure.value = null
   progress.value = null
   try {
+    if (rules.value) {
+      const accepted = await playtestAPI.acceptRules(rules.value.version)
+      if (!accepted.ok) {
+        failure.value = accepted.error
+        return
+      }
+      if (state.value?.connected && state.value.rules) {
+        state.value = { ...state.value, rules: { ...state.value.rules, accepted: true } }
+      }
+    }
     const result = await playtestAPI.publish(path, props.projectName, note.value)
     if (result.ok) {
       note.value = ''
@@ -164,6 +182,10 @@ async function copyLink(): Promise<void> {
   if (!game.value) return
   await navigator.clipboard.writeText(game.value.url)
   message.success(t('playtest.copied'))
+}
+
+function openRules(): void {
+  if (rules.value) void window.api.shell.openExternal(rules.value.url)
 }
 
 function openLink(): void {
@@ -300,6 +322,11 @@ function stop(): void {
           :placeholder="t('playtest.notePlaceholder')"
         />
 
+        <AppCheckbox v-if="rules && !publishing" v-model:checked="agreed">
+          {{ t('playtest.rulesAgree') }}
+          <a href="#" @click.prevent.stop="openRules">{{ t('playtest.rulesName') }}</a>
+        </AppCheckbox>
+
         <div class="actions">
           <AppButton
             v-if="game && game.status !== 'empty' && !publishing"
@@ -313,7 +340,11 @@ function stop(): void {
             <AppButton v-if="game?.status === 'paused'" :disabled="acting" @click="resume">
               {{ t('playtest.resume') }}
             </AppButton>
-            <AppButton variant="primary" :disabled="acting" @click="publish">
+            <AppButton
+              variant="primary"
+              :disabled="acting || (!!rules && !agreed)"
+              @click="publish"
+            >
               {{
                 game && game.status !== 'empty' ? t('playtest.publishNew') : t('playtest.publish')
               }}

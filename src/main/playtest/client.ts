@@ -131,6 +131,10 @@ export class PlaytestClient {
     return this.json('POST', `/v1/playtests/${gameId}/rotate`)
   }
 
+  async acceptRules(version: string): Promise<void> {
+    await this.request('POST', '/v1/rules', { version })
+  }
+
   pause(gameId: string): Promise<PlaytestGame> {
     return this.json('POST', `/v1/playtests/${gameId}/pause`)
   }

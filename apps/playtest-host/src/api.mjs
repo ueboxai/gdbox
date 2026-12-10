@@ -14,6 +14,7 @@ import {
   randomLabel
 } from './common.mjs'
 import { parseFiles } from './files.mjs'
+import { RULES_VERSION } from './rules.mjs'
 import { serveTemplate } from './templates.mjs'
 
 const ID = '[0-9a-f-]{36}'
@@ -90,6 +91,37 @@ function assertWritable(game) {
   if (game.suspended_at) throw new ApiError(403, 'suspended', { delete_after: game.delete_after })
 }
 
+const rulesUrl = (env) =>
+  `${env.PLAY_SCHEME || 'https'}://${env.PLAY_DOMAIN}${env.PLAY_PORT ? ':' + env.PLAY_PORT : ''}/rules`
+
+async function rulesAccepted(env, account) {
+  const row = await env.DB.prepare('SELECT version FROM rules_accepted WHERE user_id = ?')
+    .bind(account.userId)
+    .first()
+  return row?.version === RULES_VERSION
+}
+
+/** 没同意当前版本的发布规范不能发布：GDBox 的发布弹窗里勾一次 */
+async function assertRules(env, account) {
+  if (!(await rulesAccepted(env, account))) {
+    throw new ApiError(403, 'rules_required', { version: RULES_VERSION, url: rulesUrl(env) })
+  }
+}
+
+async function acceptRules(request, env, account) {
+  const version = (await body(request)).version
+  if (version !== RULES_VERSION) {
+    throw new ApiError(409, 'rules_outdated', { version: RULES_VERSION, url: rulesUrl(env) })
+  }
+  await env.DB.prepare(
+    'INSERT INTO rules_accepted (user_id, version, accepted_at) VALUES (?, ?, ?) ' +
+      'ON CONFLICT (user_id) DO UPDATE SET version = excluded.version, accepted_at = excluded.accepted_at'
+  )
+    .bind(account.userId, RULES_VERSION, nowSec(env))
+    .run()
+  return json({ version: RULES_VERSION, accepted: true, url: rulesUrl(env) })
+}
+
 async function listGames(env, account) {
   const paid = isPaid(env, account)
   const { results } = await env.DB.prepare(
@@ -101,6 +133,11 @@ async function listGames(env, account) {
     tier: paid ? 'paid' : 'free',
     paid_until: account.paidUntil || null,
     limits: limitsFor(env, paid),
+    rules: {
+      version: RULES_VERSION,
+      url: rulesUrl(env),
+      accepted: await rulesAccepted(env, account)
+    },
     games: await Promise.all(results.map((game) => gameView(env, game)))
   })
 }
@@ -110,6 +147,7 @@ async function createGame(request, env, account) {
   const projectKey = typeof input.project_key === 'string' ? input.project_key.trim() : ''
   const title = typeof input.title === 'string' ? input.title.trim().slice(0, 100) : ''
   if (!projectKey || projectKey.length > 128 || !title) throw new ApiError(400, 'invalid_request')
+  await assertRules(env, account)
   const existing = await env.DB.prepare('SELECT * FROM games WHERE user_id = ? AND project_key = ?')
     .bind(account.userId, projectKey)
     .first()
@@ -168,6 +206,7 @@ async function assertPublishRate(env, account) {
 async function createVersion(request, env, account, gameId) {
   const game = await ownGame(env, account, gameId)
   assertWritable(game)
+  await assertRules(env, account)
   await assertPublishRate(env, account)
   const input = await body(request)
   const { files, bytes } = parseFiles(input.files)
@@ -422,6 +461,7 @@ export async function handleApi(request, env, path, hash) {
   }
   if (!path.startsWith('/v1/')) return null
   const account = await authenticate(request, env)
+  if (path === '/v1/rules' && method === 'POST') return acceptRules(request, env, account)
   if (path === '/v1/playtests') {
     if (method === 'GET') return listGames(env, account)
     if (method === 'POST') return createGame(request, env, account)

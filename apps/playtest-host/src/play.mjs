@@ -4,6 +4,7 @@
 
 import { dayOf, nowSec, sha256Hex } from './common.mjs'
 import { contentType, isServedName } from './files.mjs'
+import { rulesHtml } from './rules.mjs'
 
 const PAGE_HEADERS = {
   'X-Robots-Tag': 'noindex, nofollow',
@@ -35,6 +36,7 @@ function landing(env) {
   if (env.REPORT_EMAIL) {
     lines.push(`举报 / Report: <a href="mailto:${env.REPORT_EMAIL}">${env.REPORT_EMAIL}</a>`)
   }
+  lines.push('<a href="/rules">试玩发布规范</a>')
   return page(200, 'GDBox', lines)
 }
 
@@ -66,7 +68,18 @@ async function readBlob(env, ctx, blob) {
 
 export async function handlePlay(request, env, ctx, host) {
   if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 })
-  if (host === env.PLAY_DOMAIN || host === 'www.' + env.PLAY_DOMAIN) return landing(env)
+  if (host === env.PLAY_DOMAIN || host === 'www.' + env.PLAY_DOMAIN) {
+    if (new URL(request.url).pathname === '/rules') {
+      return new Response(rulesHtml(env), {
+        headers: {
+          ...PAGE_HEADERS,
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'public, max-age=300'
+        }
+      })
+    }
+    return landing(env)
+  }
   const label = host.slice(0, -(env.PLAY_DOMAIN.length + 1))
   if (!/^[a-z2-7]{26}$/.test(label)) return page(404, 'GDBox', ['Not found'])
   const path = new URL(request.url).pathname
