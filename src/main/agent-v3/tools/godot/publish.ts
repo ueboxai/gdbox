@@ -1,17 +1,20 @@
 /**
- * publish_playtest：把工程导出成网页版、发到试玩托管，回一条别人能打开就玩的链接。
+ * 发布试玩的三个助手工具，和「我的项目」右键「发布试玩」弹窗能做的事对齐：
+ * - playtest_status：账号下全部试玩、链接、版本、额度和套餐（只读）；
+ * - publish_playtest：导出网页版、自检、上传，回一条别人打开就能玩的链接；
+ * - manage_playtest：停止发布、换链接、回滚到旧版本。
  *
- * 和「我的项目」右键「发布试玩」是同一个服务实例（playtest/instance.ts）：同一个项目
- * 不会两边同时发，进度也推给界面。链接是公开的，每次发布都要用户当场批准。
+ * 和弹窗是同一个服务实例（playtest/instance.ts）：同一个项目不会两边同时发，进度也推给界面。
+ * 链接是公开的，发布和管理每次都要用户当场批准。
  */
 
 import { basename } from 'node:path'
 import { z } from 'zod'
 
-import type { PlaytestFailure, PlaytestGame } from '../../../../shared/playtest'
+import type { PlaytestFailure, PlaytestGame, PlaytestOverview } from '../../../../shared/playtest'
 import { broadcastProgress, playtests } from '../../../playtest/instance'
-import type { PlaytestService } from '../../../playtest/service'
-import { defineTool, type UnrealAgentTool } from '../defineTool'
+import { projectKey, type PlaytestService } from '../../../playtest/service'
+import { defineTool, type ToolOutcome, type UnrealAgentTool } from '../defineTool'
 import { resolveProjectDir } from './project'
 
 const MB = 1024 * 1024
@@ -52,7 +55,7 @@ export function describeFailure(error: PlaytestFailure): string {
         ...(d.lines ?? [])
       ].join('\n')
     case 'games_limit':
-      return `The account already has ${d.limit} playtest(s), its limit. The user can stop one in GDBox (My Projects → right-click → Publish Playtest) or subscribe.`
+      return `The account already has ${d.limit} playtest(s), its limit. Check playtest_status; with the user's agreement stop one with manage_playtest, or the user can subscribe for more.`
     case 'too_large':
       return `This build is ${mb(d.bytes ?? 0)}, over the ${mb(d.limit ?? 0)} limit per playtest.`
     case 'suspended':
@@ -63,8 +66,10 @@ export function describeFailure(error: PlaytestFailure): string {
       return 'This project is already being published. Wait for that to finish.'
     case 'cancelled':
       return 'Publishing was cancelled.'
+    case 'not_found':
+      return 'No such playtest or version on this account. Check playtest_status for current ids.'
     default:
-      return `Publishing failed (${error.code})${d.message ? `: ${d.message}` : ''}.`
+      return `The playtest service refused (${error.code})${d.message ? `: ${d.message}` : ''}.`
   }
 }
 
@@ -120,6 +125,128 @@ export function createPublishPlaytestTool(
       } finally {
         ctx.signal?.removeEventListener('abort', stop)
       }
+    }
+  })
+}
+
+/** 秒级时间戳 → 本地时间「2026-12-10 08:30」 */
+function when(seconds: number | null): string {
+  if (!seconds) return '-'
+  const t = new Date(seconds * 1000)
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())} ${pad(t.getHours())}:${pad(t.getMinutes())}`
+}
+
+export interface LocalProject {
+  path: string
+  name: string
+}
+
+/** 「我的项目」里登记的工程。试玩在服务端只认路径哈希，靠它对回本机目录 */
+async function registeredProjects(): Promise<LocalProject[]> {
+  const { getPublicDatabase } = await import('../../../sqliteDataBase')
+  const { getAllProjects } = await import('../../../sqliteDataBase/models/project')
+  return getAllProjects(getPublicDatabase())
+    .filter((p) => p.projectPath)
+    .map((p) => ({ path: p.projectPath as string, name: p.projectName ?? '' }))
+}
+
+export function describeOverview(overview: PlaytestOverview, projects: LocalProject[]): string {
+  const folders = new Map(projects.map((p) => [projectKey(p.path), p.path]))
+  const active = overview.games.filter((g) => g.status !== 'suspended').length
+  const lines = [
+    overview.tier === 'paid'
+      ? `Box Plan subscription, valid until ${when(overview.paid_until)}.`
+      : 'Free Box Plan account.',
+    `Playtests: ${active} of ${overview.limits.games} used; each version up to ${mb(overview.limits.bytes)}.`
+  ]
+  if (!overview.games.length) lines.push('No playtests published yet.')
+  for (const game of overview.games) {
+    const state =
+      game.status === 'live'
+        ? 'live'
+        : game.status === 'suspended'
+          ? `stopped because the subscription ended; deleted on ${when(game.delete_after)} unless renewed`
+          : game.status === 'taken_down'
+            ? `taken down${game.takedown_reason ? `: ${game.takedown_reason}` : ''}`
+            : 'no live version'
+    lines.push(
+      '',
+      `- ${game.title} (id ${game.id}): ${state}`,
+      `  Link: ${game.url}`,
+      `  Project folder: ${folders.get(game.project_key) ?? 'not in My Projects on this computer'}`,
+      '  Versions, newest first:',
+      ...game.versions.map(
+        (v) => `    ${v.id}  ${when(v.published_at)}  ${mb(v.bytes)}${v.live ? '  (live)' : ''}`
+      )
+    )
+  }
+  return lines.join('\n')
+}
+
+export function createPlaytestStatusTool(
+  service: () => PlaytestService = playtests,
+  projects: () => Promise<LocalProject[]> = registeredProjects
+): UnrealAgentTool<unknown> {
+  return defineTool({
+    name: 'playtest_status',
+    namespace: 'godot.publish',
+    risk: 'safe',
+    description:
+      "List the user's published web playtests: link, status, versions and sizes, which local project each came from, " +
+      'and the Box Plan quota (playtests used / allowed, size limit, subscription end). Read-only.',
+    input: z.object({}),
+    async execute(): Promise<ToolOutcome> {
+      const [result, local] = await Promise.all([service().overview(), projects().catch(() => [])])
+      return result.ok
+        ? { text: describeOverview(result.data, local), details: result.data }
+        : { text: describeFailure(result.error), isError: true, details: result.error }
+    }
+  })
+}
+
+export function createManagePlaytestTool(
+  service: () => PlaytestService = playtests
+): UnrealAgentTool<unknown> {
+  return defineTool({
+    name: 'manage_playtest',
+    namespace: 'godot.publish',
+    risk: 'destructive',
+    requiresExplicitApproval: true,
+    concurrency: 'sequential',
+    description:
+      'Change a published playtest. Get ids from playtest_status first. ' +
+      'stop: take it offline and delete all its versions; the link stops working and the slot is freed. ' +
+      'new_link: give it a new link; the old link stops working at once (to withdraw a link that was shared too widely). ' +
+      'rollback: make an older version the live one (needs version_id); the link stays the same. ' +
+      'Only when the user asks for it.',
+    input: z.object({
+      action: z.enum(['stop', 'new_link', 'rollback']),
+      game_id: z.string().describe('Playtest id from playtest_status'),
+      version_id: z.string().optional().describe('For rollback: the version to make live')
+    }),
+    async execute(args): Promise<ToolOutcome> {
+      if (args.action === 'rollback' && !args.version_id) {
+        return { text: 'rollback needs version_id (see playtest_status).', isError: true }
+      }
+      const playtest = service()
+      const result =
+        args.action === 'stop'
+          ? await playtest.stop(args.game_id)
+          : args.action === 'new_link'
+            ? await playtest.rotate(args.game_id)
+            : await playtest.rollback(args.game_id, args.version_id as string)
+      if (!result.ok) {
+        return { text: describeFailure(result.error), isError: true, details: result.error }
+      }
+      const game = result.data
+      const text =
+        args.action === 'stop'
+          ? 'Stopped. The link no longer works and all versions were deleted.'
+          : args.action === 'new_link'
+            ? `New link: ${game?.url}\nThe old link no longer works. Give the user the new link exactly as written.`
+            : `Version ${args.version_id} is live now at the same link: ${game?.url}`
+      return { text, details: game }
     }
   })
 }

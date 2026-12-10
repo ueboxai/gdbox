@@ -1,6 +1,6 @@
 ---
 name: knowledge-base-and-projects
-description: Read and add sources to the user's knowledge base, list the Godot projects registered in 我的项目, tidy that project list into collections and pins, publish a project as a web playtest link, bring assets from the box's library into a Godot project, and check or manage the box itself (its assistant's past conversations, stuck imports, skills, third-party MCP servers, backups). Use when the user wants researched material saved to a knowledge base, wants to recall material from the bound knowledge base, wants their projects grouped, sorted or pinned on the home screen ("按 Godot 版本把工程分个组"), wants a link friends can open to play the game ("发布试玩", "发个链接给朋友玩"), wants assets from their library put into a Godot project, or asks about the box itself ("盒子里刚才那个对话", "导入卡住了", "关掉这个技能"). Do not use for a standalone note: notes are an internal knowledge-base source type and have no separate user-facing entrance.
+description: Read and add sources to the user's knowledge base, list the Godot projects registered in 我的项目, tidy that project list into collections and pins, publish a project as a web playtest link, bring assets from the box's library into a Godot project, and check or manage the box itself (its assistant's past conversations, stuck imports, skills, third-party MCP servers, backups). Use when the user wants researched material saved to a knowledge base, wants to recall material from the bound knowledge base, wants their projects grouped, sorted or pinned on the home screen ("按 Godot 版本把工程分个组"), wants a link friends can open to play the game or to manage the ones already published ("发布试玩", "发个链接给朋友玩", "我还能发几个试玩", "把那个试玩停了"), wants assets from their library put into a Godot project, or asks about the box itself ("盒子里刚才那个对话", "导入卡住了", "关掉这个技能"). Do not use for a standalone note: notes are an internal knowledge-base source type and have no separate user-facing entrance.
 ---
 
 # 知识库与项目
@@ -89,7 +89,13 @@ project_organize(action: "group_projects", collection: "Godot 4.3", projects: [.
 - 不知道是哪个项目时先 `project_list`，把项目文件夹传给 `project_path`。
 - 改过脚本或场景先跑 `godot_check`，别把报错的版本发出去。
 - 失败时照工具的原话告诉用户原因（没连 Box Plan、超过大小上限、C# 项目等），不要换别的办法硬发。
-- 回滚旧版本、换链接、停止发布在「我的项目」→ 项目右键 →「发布试玩」里，没有对应的工具。
+- 「我发了哪些」「还能发几个」「链接是什么」用 `playtest_status`（只读）：每个试玩的链接、状态、版本、
+  对应的本机项目，以及额度和套餐到期日。被停的试玩会写明哪天删除。
+- 停止发布、换链接、回滚用 `manage_playtest`，`game_id`、`version_id` 先从 `playtest_status` 拿：
+  - `stop` 删掉全部版本、链接失效、腾出名额；
+  - `new_link` 换一条新链接，旧链接马上失效，用来收回发得太广的链接；
+  - `rollback` 把旧版本设成线上版本，链接不变。
+  只在用户要求时调用，每次都要用户当场批准。额度满了想发新的，先问用户停哪个，别自己挑。
 
 ### 把资产库的资产放进项目
 

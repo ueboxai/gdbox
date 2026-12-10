@@ -17,6 +17,7 @@ import { rm } from 'node:fs/promises'
 import type {
   PlaytestFailure,
   PlaytestGame,
+  PlaytestOverview,
   PlaytestProgress,
   PlaytestProjectState,
   PlaytestResult
@@ -198,6 +199,11 @@ export class PlaytestService {
       this.running.delete(key)
       await rm(workDir, { recursive: true, force: true }).catch(() => {})
     }
+  }
+
+  /** 这个账号的全部试玩、套餐和额度（助手的 playtest_status 用） */
+  overview(): Promise<PlaytestResult<PlaytestOverview>> {
+    return this.withClient((client) => client.overview())
   }
 
   rollback(gameId: string, versionId: string): Promise<PlaytestResult<PlaytestGame>> {

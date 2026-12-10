@@ -11,8 +11,14 @@ vi.mock('../../../playtest/instance', () => ({
   broadcastProgress: vi.fn()
 }))
 
-import type { PlaytestService } from '../../../playtest/service'
-import { createPublishPlaytestTool, describeFailure } from './publish'
+import { projectKey, type PlaytestService } from '../../../playtest/service'
+import {
+  createManagePlaytestTool,
+  createPlaytestStatusTool,
+  createPublishPlaytestTool,
+  describeFailure,
+  describeOverview
+} from './publish'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -103,5 +109,74 @@ describe('publish_playtest', () => {
 
   it('没连 Box Plan 时让模型去连', () => {
     expect(describeFailure({ code: 'not_connected' })).toContain('box_plan')
+  })
+})
+
+describe('playtest_status', () => {
+  const overview = {
+    tier: 'paid' as const,
+    paid_until: 1800000000,
+    limits: { games: 10, bytes: 500 * 1024 * 1024 },
+    games: [
+      game,
+      {
+        ...game,
+        id: 'g2',
+        title: 'Old',
+        project_key: 'other',
+        status: 'suspended' as const,
+        delete_after: 1800000000
+      }
+    ]
+  }
+
+  it('只读；列出额度、链接、版本，并对回本机项目目录', async () => {
+    const tool = createPlaytestStatusTool(
+      () => ({ overview: async () => ({ ok: true as const, data: overview }) }) as never,
+      async () => [{ path: 'C:/Games/Jumper', name: 'Jumper' }]
+    )
+    expect(tool.unrealBox.risk).toBe('safe')
+    const withKey = {
+      ...overview,
+      games: [{ ...game, project_key: projectKey('C:/Games/Jumper') }]
+    }
+    const text = describeOverview(withKey, [{ path: 'C:/Games/Jumper', name: 'Jumper' }])
+    expect(text).toContain('1 of 10 used')
+    expect(text).toContain('500.0 MB')
+    expect(text).toContain('https://abc.gdbox.app/')
+    expect(text).toContain('C:/Games/Jumper')
+    expect(text).toContain('v1')
+    const result = await tool.execute('c', {} as never)
+    const all = result.content.map((c) => ('text' in c ? c.text : '')).join('')
+    // 被停的不占名额，写明哪天删
+    expect(all).toContain('1 of 10 used')
+    expect(all).toContain('subscription ended')
+  })
+})
+
+describe('manage_playtest', () => {
+  it('每次当场批准；三个动作各调对应的服务方法', async () => {
+    const stop = vi.fn(async () => ({ ok: true as const, data: null }))
+    const rotate = vi.fn(async () => ({
+      ok: true as const,
+      data: { ...game, url: 'https://new.gdbox.app/' }
+    }))
+    const rollback = vi.fn(async () => ({ ok: true as const, data: game }))
+    const tool = createManagePlaytestTool(() => ({ stop, rotate, rollback }) as never)
+    expect(tool.unrealBox.risk).toBe('destructive')
+    expect(tool.unrealBox.requiresExplicitApproval).toBe(true)
+
+    const text = async (args: Record<string, unknown>): Promise<string> =>
+      (await tool.execute('c', args as never)).content
+        .map((c) => ('text' in c ? c.text : ''))
+        .join('')
+    expect(await text({ action: 'new_link', game_id: 'g1' })).toContain('https://new.gdbox.app/')
+    expect(await text({ action: 'rollback', game_id: 'g1', version_id: 'v0' })).toContain('v0')
+    expect(rollback).toHaveBeenCalledWith('g1', 'v0')
+    expect(await text({ action: 'stop', game_id: 'g1' })).toContain('Stopped')
+    expect(stop).toHaveBeenCalledWith('g1')
+    await expect(tool.execute('c', { action: 'rollback', game_id: 'g1' } as never)).rejects.toThrow(
+      'version_id'
+    )
   })
 })
