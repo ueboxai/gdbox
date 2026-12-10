@@ -91,8 +91,9 @@ export async function applyPlan(env, account) {
   }
   const keep = limitsFor(env, false).games
   const { results } = await env.DB.prepare(
+    // 留最近发布的那个；作者自己下架了的排在后面，免得留下一个打不开的、把能玩的停掉
     'SELECT id FROM games WHERE user_id = ? AND suspended_at IS NULL ' +
-      'ORDER BY published_at DESC, created_at DESC'
+      'ORDER BY (paused_at IS NOT NULL), published_at DESC, created_at DESC'
   )
     .bind(account.userId)
     .all()

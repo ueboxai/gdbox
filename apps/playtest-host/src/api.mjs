@@ -489,7 +489,10 @@ export async function handleApi(request, env, path, hash) {
     return setPaused(env, account, m[1], m[2] === 'pause')
   }
   if ((m = /^\/v1\/mirror\/([0-9a-f]{64})$/.exec(path)) && method === 'POST') {
-    return json(await startMirror(env, account, m[1]))
+    // 没带大小也先回 exists / enabled，到真要上传时才要大小
+    const input = await request.json().catch(() => ({}))
+    const bytes = input?.bytes === undefined ? undefined : Number(input.bytes)
+    return json(await startMirror(env, account, m[1], bytes))
   }
   if (
     (m = /^\/v1\/mirror\/([0-9a-f]{64})\/([0-9a-f-]{36})\/complete$/.exec(path)) &&

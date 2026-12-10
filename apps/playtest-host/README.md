@@ -45,12 +45,14 @@ GDBox「发布试玩」的服务端：一个 Cloudflare Worker，D1 记元数据
 
 Cloudflare 到大陆很慢（2026-12-10 小米真机实测 9 MB 引擎 133 秒），大陆玩家改从国内对象存储下载 `index.wasm` 和 `index.pck`（`src/mirror.mjs`）：
 
-1. GDBox 发布完调 `POST /v1/mirror/{sha256}`：已有回 `{exists: true}`，没配镜像回 `{enabled: false}`，否则回一次性的临时上传地址 `{upload_id, url}`。只给自己试玩里的这两种文件开。
+1. GDBox 发布完把文件 gzip，调 `POST /v1/mirror/{sha256}` `{bytes: gzip 后的大小}`：已有回 `{exists: true}`，没配镜像回 `{enabled: false}`，否则回一次性的临时上传地址 `{upload_id, url}`。只给自己试玩里的这两种文件开；地址签了内容长度，只能传申报的大小（不能比原文件大多少）。
 2. GDBox 把文件 gzip 后 PUT 到这个地址（作者在国内，直传快；Cloudflare 往国内上传 10 MB 要 80 秒）。
 3. `POST /v1/mirror/{sha256}/{upload_id}/complete`：服务端从国内桶下载回来解压、核对 SHA-256，对上了才在桶内复制到正式位置 `b/<sha256>`（`Content-Encoding: gzip`，长缓存）。正式位置只有服务端写，所以按内容共用也不会被掉包。
 4. 网页按 `request.cf.country === 'CN'` 多一段脚本，把这两个文件的下载换到镜像；8 秒没回应或出错就退回原地址。
 
-没人引用的镜像和一小时没核对完的临时上传由定时任务删掉。
+大陆玩家的游戏包从镜像下载，不经过 Worker，网页里的脚本下载完后 `POST /__play` 记一次打开。
+
+没人引用的镜像（一天后）、只被下架试玩引用的镜像（下一次定时任务）和一小时没核对完的临时上传由定时任务删掉。
 
 ## 部署
 

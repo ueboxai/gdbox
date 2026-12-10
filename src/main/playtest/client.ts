@@ -6,6 +6,7 @@
  */
 
 import { open } from 'node:fs/promises'
+import { request as httpsRequest } from 'node:https'
 
 import type { PlaytestFailure, PlaytestGame, PlaytestOverview } from '../../shared/playtest'
 
@@ -132,17 +133,54 @@ export class PlaytestClient {
   }
 
   /** 国内镜像：已有回 exists；没配回 enabled:false；否则给临时位置的上传地址 */
-  startMirror(sha256: string): Promise<{
+  startMirror(
+    sha256: string,
+    bytes?: number
+  ): Promise<{
     enabled?: false
-    exists?: true
+    exists?: boolean
     upload_id?: string
     url?: string
   }> {
-    return this.json('POST', `/v1/mirror/${sha256}`)
+    return this.json('POST', `/v1/mirror/${sha256}`, bytes === undefined ? undefined : { bytes })
   }
 
-  completeMirror(sha256: string, uploadId: string): Promise<{ mirrored?: true; exists?: true }> {
-    return this.json('POST', `/v1/mirror/${sha256}/${uploadId}/complete`)
+  /**
+   * 服务端要把文件从国内桶下载回来核对，500 MB 的游戏包要几分钟；Node 自带的 fetch 等响应头
+   * 最多 300 秒就放弃。所以真发请求时走 node:https、给 30 分钟；测试注入了 fetch 就照常用它
+   */
+  async completeMirror(
+    sha256: string,
+    uploadId: string
+  ): Promise<{ mirrored?: true; exists?: true }> {
+    const path = `/v1/mirror/${sha256}/${uploadId}/complete`
+    if (this.fetchImpl !== fetch) return this.json('POST', path)
+    const { status, body } = await new Promise<{ status: number; body: string }>(
+      (resolve, reject) => {
+        const req = httpsRequest(
+          this.baseUrl + path,
+          {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${this.apiKey}`, 'Content-Length': 0 },
+            timeout: 30 * 60_000
+          },
+          (res) => {
+            let text = ''
+            res.setEncoding('utf8')
+            res.on('data', (chunk: string) => (text += chunk))
+            res.on('end', () => resolve({ status: res.statusCode ?? 0, body: text }))
+          }
+        )
+        req.on('timeout', () => req.destroy(new Error('mirror verify timeout')))
+        req.on('error', (error) =>
+          reject(new PlaytestError('unreachable', { message: error.message }))
+        )
+        req.end()
+      }
+    )
+    const payload = JSON.parse(body || '{}') as { error?: { code?: string } }
+    if (status >= 400) throw new PlaytestError(payload.error?.code || `http_${status}`)
+    return payload as { mirrored?: true; exists?: true }
   }
 
   async acceptRules(version: string): Promise<void> {

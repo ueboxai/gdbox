@@ -192,8 +192,8 @@ export class PlaytestService {
 
       report('check')
       const cover = await this.deps.checkWebBuild(outDir, signal)
-      if (cover) {
-        // 分享卡片的封面，和游戏文件一起传；名字服务端认得
+      if (cover && bytes + cover.length <= overview.limits.bytes) {
+        // 分享卡片的封面，和游戏文件一起传；名字服务端认得。带上会超额度就不带
         const path = join(outDir, COVER)
         await writeFile(path, cover)
         files.push({

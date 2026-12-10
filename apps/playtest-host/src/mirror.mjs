@@ -61,8 +61,11 @@ const stamp = (env) => {
 }
 const encodePath = (path) => path.split('/').map(encodeURIComponent).join('/')
 
-/** 预签名 PUT（只签 host，内容不签：内容靠服务端下载回来核对） */
-export async function presignPut(env, key) {
+/**
+ * 预签名 PUT。签上 host 和内容长度：只能传申报的那么大，不能拿临时位置当网盘传任意大的文件。
+ * 内容不签，靠服务端下载回来核对。
+ */
+export async function presignPut(env, key, bytes) {
   const { amzDate, day } = stamp(env)
   const scope = `${day}/${region(env)}/s3/aws4_request`
   const path = `/${env.MIRROR_S3_BUCKET}/${encodePath(key)}`
@@ -71,11 +74,18 @@ export async function presignPut(env, key) {
     'X-Amz-Credential': `${env.MIRROR_S3_ACCESS_KEY_ID}/${scope}`,
     'X-Amz-Date': amzDate,
     'X-Amz-Expires': String(UPLOAD_SECONDS),
-    'X-Amz-SignedHeaders': 'host'
+    'X-Amz-SignedHeaders': 'content-length;host'
   })
   query.sort()
   const qs = query.toString().replace(/\+/g, '%20')
-  const canonical = ['PUT', path, qs, `host:${host(env)}\n`, 'host', 'UNSIGNED-PAYLOAD'].join('\n')
+  const canonical = [
+    'PUT',
+    path,
+    qs,
+    `content-length:${bytes}\nhost:${host(env)}\n`,
+    'content-length;host',
+    'UNSIGNED-PAYLOAD'
+  ].join('\n')
   const toSign = ['AWS4-HMAC-SHA256', amzDate, scope, await sha256hex(canonical)].join('\n')
   const signature = hex(await hmac(await signingKey(env, day), toSign))
   return `https://${host(env)}${path}?${qs}&X-Amz-Signature=${signature}`
@@ -120,24 +130,37 @@ export const deleteObject = (env, key) => signedRequest(env, 'DELETE', key)
 /** 这个文件是不是当前账号某个试玩里登记过的大文件：只给自己的文件开上传 */
 async function ownFile(env, account, sha) {
   if (!SHA256.test(sha)) throw new ApiError(404, 'not_found')
+  // 被下架的试玩不再给它上镜像
   const row = await env.DB.prepare(
-    'SELECT f.name AS name FROM version_files f JOIN versions v ON v.id = f.version_id ' +
-      'JOIN games g ON g.id = v.game_id WHERE f.sha256 = ? AND g.user_id = ? AND f.name IN (?, ?) LIMIT 1'
+    'SELECT f.name AS name, f.bytes AS bytes FROM version_files f JOIN versions v ON v.id = f.version_id ' +
+      'JOIN games g ON g.id = v.game_id WHERE f.sha256 = ? AND g.user_id = ? AND f.name IN (?, ?) ' +
+      'AND g.takedown_reason IS NULL LIMIT 1'
   )
     .bind(sha, account.userId, ...MIRRORED)
     .first()
   if (!row) throw new ApiError(404, 'not_found')
-  return row.name
+  return row
 }
+
+/** gzip 偶尔会比原文件大一点（已经压过的内容），留 1% 加 64 KB 的余量 */
+const maxCompressed = (bytes) => Math.ceil(bytes * 1.01) + 64 * 1024
 
 const mirrored = async (env, sha) =>
   !!(await env.DB.prepare('SELECT 1 AS ok FROM mirrors WHERE sha256 = ?').bind(sha).first())
 
-/** POST /v1/mirror/{sha}：已经有了回 {exists:true}；没有就给一个临时位置的上传地址 */
-export async function startMirror(env, account, sha) {
+/**
+ * POST /v1/mirror/{sha} `{bytes}`：已经有了回 {exists:true}；没有就给一个临时位置的上传地址，
+ * 只能传 `bytes` 那么大（gzip 后的大小，不能比原文件大多少）
+ */
+export async function startMirror(env, account, sha, bytes) {
   if (!mirrorEnabled(env)) return { enabled: false }
-  await ownFile(env, account, sha)
+  const file = await ownFile(env, account, sha)
   if (await mirrored(env, sha)) return { exists: true }
+  // 只问有没有（GDBox 压缩之前先问一次，有了就不用压）
+  if (bytes === undefined) return { exists: false }
+  if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > maxCompressed(file.bytes)) {
+    throw new ApiError(413, 'too_large', { limit: maxCompressed(file.bytes), bytes })
+  }
   const id = crypto.randomUUID()
   const key = `${prefix(env)}/up/${id}`
   await env.DB.prepare(
@@ -145,7 +168,7 @@ export async function startMirror(env, account, sha) {
   )
     .bind(id, sha, key, account.userId, nowSec(env))
     .run()
-  return { upload_id: id, url: await presignPut(env, key), encoding: 'gzip' }
+  return { upload_id: id, url: await presignPut(env, key, bytes), encoding: 'gzip' }
 }
 
 /** 下载回来解压，算 SHA-256 */
@@ -171,7 +194,7 @@ export async function completeMirror(env, account, sha, uploadId) {
     .bind(uploadId, sha, account.userId)
     .first()
   if (!upload) throw new ApiError(404, 'not_found')
-  const name = await ownFile(env, account, sha)
+  const { name } = await ownFile(env, account, sha)
   const cleanup = async () => {
     await deleteObject(env, upload.staging_key).catch(() => {})
     await env.DB.prepare('DELETE FROM mirror_uploads WHERE id = ?').bind(uploadId).run()
@@ -231,7 +254,8 @@ export function mirrorScript(map) {
     'try { var u = new URL(typeof input === "string" ? input : input.url, location.href);' +
     'var alt = u.origin === location.origin && m[u.pathname.split("/").pop()];' +
     'if (alt) { var c = new AbortController(); var t = setTimeout(function () { c.abort() }, 8000);' +
-    'return f(alt, { signal: c.signal }).then(function (r) { clearTimeout(t); if (!r.ok) throw 0; return r })' +
+    'return f(alt, { signal: c.signal }).then(function (r) { clearTimeout(t); if (!r.ok) throw 0;' +
+    'if (alt === m["index.pck"] && navigator.sendBeacon) navigator.sendBeacon("/__play"); return r })' +
     '.catch(function () { clearTimeout(t); return f(input, init) }) } } catch (e) {}' +
     'return f(input, init) } })();</script>'
   )
@@ -249,9 +273,25 @@ export async function mirrorMap(env, versionId) {
   return Object.fromEntries(results.map((r) => [r.name, publicUrl(env, r.key)]))
 }
 
-/** 定时任务：没人引用的镜像删掉；一小时还没核对完的临时上传删掉 */
+/**
+ * 定时任务：没人引用的镜像删掉；只被已下架试玩引用的镜像马上删（不等一天）；
+ * 一小时还没核对完的临时上传删掉。
+ */
 export async function collectMirrors(env, now) {
   if (!mirrorEnabled(env)) return
+  const { results: takenDown } = await env.DB.prepare(
+    'SELECT m.sha256 AS sha256, m.object_key AS object_key FROM mirrors m WHERE ' +
+      'EXISTS (SELECT 1 FROM version_files f JOIN versions v ON v.id = f.version_id JOIN games g ON g.id = v.game_id ' +
+      'WHERE f.sha256 = m.sha256 AND g.takedown_reason IS NOT NULL) AND NOT EXISTS ' +
+      '(SELECT 1 FROM version_files f JOIN versions v ON v.id = f.version_id JOIN games g ON g.id = v.game_id ' +
+      'WHERE f.sha256 = m.sha256 AND g.takedown_reason IS NULL) LIMIT 100'
+  ).all()
+  for (const row of takenDown) {
+    const res = await deleteObject(env, row.object_key).catch(() => null)
+    if (res && (res.ok || res.status === 404)) {
+      await env.DB.prepare('DELETE FROM mirrors WHERE sha256 = ?').bind(row.sha256).run()
+    }
+  }
   const { results: stale } = await env.DB.prepare(
     'SELECT id, staging_key FROM mirror_uploads WHERE created_at < ? LIMIT 100'
   )

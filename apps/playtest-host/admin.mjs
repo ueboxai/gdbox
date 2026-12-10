@@ -103,7 +103,7 @@ function setTakedown(link, reason) {
   if (!row) fail(`没有这个试玩：${host}`)
   console.log(
     row.takedown_reason
-      ? `已下架「${row.title}」：${row.takedown_reason}`
+      ? `已下架「${row.title}」：${row.takedown_reason}。国内镜像里它独占的文件在下一次定时任务（一小时内）删掉`
       : `已恢复「${row.title}」`
   )
 }

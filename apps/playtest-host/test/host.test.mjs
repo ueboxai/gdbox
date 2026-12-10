@@ -690,10 +690,14 @@ describe('国内镜像', () => {
     const files = build()
     const { game } = await publish('free-key', 'p', files)
     const wasm = files.find((f) => f.name === 'index.wasm')
-    const start = await (await call('free-key', 'POST', `/v1/mirror/${wasm.sha256}`)).json()
+    const packed = await gzip(wasm.bytes)
+    const start = await (
+      await call('free-key', 'POST', `/v1/mirror/${wasm.sha256}`, { bytes: packed.length })
+    ).json()
     expect(start.encoding).toBe('gzip')
+    expect(start.url).toContain('X-Amz-SignedHeaders=content-length%3Bhost')
     expect(start.url).toContain('/bucket/gdbox/play/up/')
-    await mirror.fetch(start.url, { method: 'PUT', body: await gzip(wasm.bytes) })
+    await mirror.fetch(start.url, { method: 'PUT', body: packed })
 
     const done = await call(
       'free-key',
@@ -720,8 +724,11 @@ describe('国内镜像', () => {
     const files = build()
     await publish('free-key', 'p', files)
     const pck = files.find((f) => f.name === 'index.pck')
-    const start = await (await call('free-key', 'POST', `/v1/mirror/${pck.sha256}`)).json()
-    await mirror.fetch(start.url, { method: 'PUT', body: await gzip(text('something else')) })
+    const wrong = await gzip(text('something else'))
+    const start = await (
+      await call('free-key', 'POST', `/v1/mirror/${pck.sha256}`, { bytes: wrong.length })
+    ).json()
+    await mirror.fetch(start.url, { method: 'PUT', body: wrong })
     const done = await call(
       'free-key',
       'POST',
@@ -736,21 +743,73 @@ describe('国内镜像', () => {
     await publish('free-key', 'p', files)
     const wasm = files.find((f) => f.name === 'index.wasm')
     const html = files.find((f) => f.name === 'index.html')
-    expect((await call('paid-key', 'POST', `/v1/mirror/${wasm.sha256}`)).status).toBe(404)
-    expect((await call('free-key', 'POST', `/v1/mirror/${html.sha256}`)).status).toBe(404)
+    expect(
+      (await call('paid-key', 'POST', `/v1/mirror/${wasm.sha256}`, { bytes: 10 })).status
+    ).toBe(404)
+    expect(
+      (await call('free-key', 'POST', `/v1/mirror/${html.sha256}`, { bytes: 10 })).status
+    ).toBe(404)
+    // 不带大小只问有没有
+    expect(await (await call('free-key', 'POST', `/v1/mirror/${wasm.sha256}`)).json()).toEqual({
+      exists: false
+    })
+    // 申报的大小比原文件大太多：不给地址
+    const tooBig = await call('free-key', 'POST', `/v1/mirror/${wasm.sha256}`, {
+      bytes: 10_000_000
+    })
+    expect(tooBig.status).toBe(413)
   })
 
   it('试玩删了，镜像在一天后由定时任务删掉', async () => {
     const files = build()
     const { game } = await publish('free-key', 'p', files)
     const wasm = files.find((f) => f.name === 'index.wasm')
-    const start = await (await call('free-key', 'POST', `/v1/mirror/${wasm.sha256}`)).json()
-    await mirror.fetch(start.url, { method: 'PUT', body: await gzip(wasm.bytes) })
+    const packed = await gzip(wasm.bytes)
+    const start = await (
+      await call('free-key', 'POST', `/v1/mirror/${wasm.sha256}`, { bytes: packed.length })
+    ).json()
+    await mirror.fetch(start.url, { method: 'PUT', body: packed })
     await call('free-key', 'POST', `/v1/mirror/${wasm.sha256}/${start.upload_id}/complete`)
     await call('free-key', 'DELETE', `/v1/playtests/${game.id}`)
     env.NOW = T0 + 2 * DAY
     await runScheduled(env)
     expect(mirror.objects.size).toBe(0)
+  })
+
+  it('被下架的试玩独占的镜像在下一次定时任务删掉，共用的引擎留着', async () => {
+    const a = build('a')
+    const b = build('b')
+    const { game } = await publish('free-key', 'p', a)
+    await publish('paid-key', 'q', b)
+    for (const [key, file] of [
+      ['free-key', a.find((f) => f.name === 'index.pck')],
+      ['free-key', a.find((f) => f.name === 'index.wasm')]
+    ]) {
+      const packed = await gzip(file.bytes)
+      const start = await (
+        await call(key, 'POST', `/v1/mirror/${file.sha256}`, { bytes: packed.length })
+      ).json()
+      await mirror.fetch(start.url, { method: 'PUT', body: packed })
+      await call(key, 'POST', `/v1/mirror/${file.sha256}/${start.upload_id}/complete`)
+    }
+    env.DB.raw.prepare("UPDATE games SET takedown_reason = 'x' WHERE id = ?").run(game.id)
+    await runScheduled(env)
+    const keys = [...mirror.objects.keys()]
+    // 引擎 b 也在用，留着；游戏包只有被下架的那个在用，删掉
+    expect(keys).toEqual([`gdbox/play/b/${a.find((f) => f.name === 'index.wasm').sha256}`])
+  })
+
+  it('大陆玩家从镜像下载游戏包后打 /__play 记一次打开；停掉的试玩不记', async () => {
+    const { game } = await publish('free-key', 'p', build())
+    const ping = () => handle(new Request(game.url + '__play', { method: 'POST' }), env, {})
+    expect((await ping()).status).toBe(204)
+    expect((await handle(new Request(game.url + '__play'), env, {})).status).toBe(405)
+    await call('free-key', 'POST', `/v1/playtests/${game.id}/pause`)
+    expect((await ping()).status).toBe(410)
+    const list = await (await call('free-key', 'GET', '/v1/playtests')).json()
+    expect(list.games[0].plays.total).toBe(1)
+    const script = (await import('../src/mirror.mjs')).mirrorScript({ 'index.pck': 'https://m/x' })
+    expect(script).toContain('sendBeacon("/__play")')
   })
 
   it('没配镜像时整个不启用', async () => {
@@ -761,5 +820,29 @@ describe('国内镜像', () => {
     expect(await (await call('free-key', 'POST', `/v1/mirror/${wasm.sha256}`)).json()).toEqual({
       enabled: false
     })
+  })
+})
+
+describe('评审修的', () => {
+  it('网页的 HEAD 只回头，不带内容', async () => {
+    const { game } = await publish('free-key', 'p', build())
+    const res = await handle(new Request(game.url, { method: 'HEAD' }), env, {})
+    expect(res.status).toBe(200)
+    expect(res.headers.get('ETag')).toBeTruthy()
+    expect(await res.text()).toBe('')
+  })
+
+  it('套餐到期时留最近发布、而且没下架的那个', async () => {
+    accounts.get('paid-key').paidUntil = T0 + 50
+    const { game: a } = await publish('paid-key', 'a', build('a'))
+    env.NOW = T0 + 10
+    const { game: b } = await publish('paid-key', 'b', build('b'))
+    await call('paid-key', 'POST', `/v1/playtests/${b.id}/pause`)
+    env.NOW = T0 + 100
+    await runScheduled(env)
+    const list = await (await call('paid-key', 'GET', '/v1/playtests')).json()
+    const status = Object.fromEntries(list.games.map((g) => [g.id, g.status]))
+    expect(status[a.id]).toBe('live')
+    expect(status[b.id]).toBe('suspended')
   })
 })

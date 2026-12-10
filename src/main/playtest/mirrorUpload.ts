@@ -65,15 +65,18 @@ export async function mirrorFiles(
   for (const file of files) {
     if (!MIRRORED.has(file.name) || options.signal?.aborted) continue
     try {
-      const start = await client.startMirror(file.sha256)
-      if (start.enabled === false) return done
-      if (start.exists) {
+      // 先问一次：已经有了、没开镜像就不用压缩
+      const known = await client.startMirror(file.sha256)
+      if (known.enabled === false) return done
+      if (known.exists) {
         done.push(file.name)
         continue
       }
-      if (!start.url || !start.upload_id) continue
+      // 上传地址签了内容长度，得先压缩出大小再要
       const gz = `${workDir}/${file.name}.gz`
       const size = await gzipTo(file.path, gz, options.signal)
+      const start = await client.startMirror(file.sha256, size)
+      if (!start.url || !start.upload_id) continue
       await (options.put ?? putFile)(start.url, gz, size, options.signal)
       const result = await client.completeMirror(file.sha256, start.upload_id)
       if (result.mirrored || result.exists) done.push(file.name)

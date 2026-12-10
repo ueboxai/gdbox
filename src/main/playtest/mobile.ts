@@ -87,6 +87,7 @@ var _dpad_directions: Array[String] = []
 var _buttons: Array[TouchScreenButton] = []
 var _rotate: Control
 var _fullscreen: TouchScreenButton
+var _fullscreen_check := 0.0
 
 
 func _ready() -> void:
@@ -109,14 +110,51 @@ func _ready() -> void:
 		# 横屏提示盖在按键上面
 		move_child(_rotate, -1)
 	_layout()
+	get_tree().node_added.connect(_on_node_added)
+	_stay_last.call_deferred()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _rotate:
 		var size := DisplayServer.window_get_size()
 		_rotate.visible = size.y > size.x
+	# 问网页一次要过一趟 JS，不必每帧问
 	if _fullscreen:
-		_fullscreen.visible = not JavaScriptBridge.eval("!!document.fullscreenElement", true)
+		_fullscreen_check -= delta
+		if _fullscreen_check <= 0.0:
+			_fullscreen_check = 0.5
+			_fullscreen.visible = not JavaScriptBridge.eval("!!document.fullscreenElement", true)
+
+
+## 手机上手指点在按钮上时，引擎还会把这次触摸转成一次鼠标点击（emulate_mouse_from_touch）。
+## 按钮下面那块的鼠标事件拦下，免得按跳跃时游戏同时收到一次点在右下角的鼠标。
+## 要先于游戏收到事件，所以这个节点始终排在根节点的最后（_input 从后往前派）
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+		for button in _all_buttons():
+			if button.visible and button.texture_normal and Rect2(button.position, button.texture_normal.get_size()).has_point(event.position):
+				get_viewport().set_input_as_handled()
+				return
+
+
+func _all_buttons() -> Array[TouchScreenButton]:
+	var all: Array[TouchScreenButton] = []
+	all.append_array(_dpad)
+	all.append_array(_buttons)
+	if _fullscreen:
+		all.append(_fullscreen)
+	return all
+
+
+func _stay_last() -> void:
+	var root := get_tree().root
+	if get_parent() == root and get_index() != root.get_child_count() - 1:
+		root.move_child(self, -1)
+
+
+func _on_node_added(node: Node) -> void:
+	if node != self and node.get_parent() == get_tree().root:
+		_stay_last.call_deferred()
 
 
 ## 全屏按钮：四个角的折线。浏览器只认「在点击事件里」发起的全屏，而 Godot 到下一帧才处理触摸，

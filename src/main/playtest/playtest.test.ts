@@ -167,6 +167,14 @@ describe('发布试玩', () => {
     expect(d.exported.mock.calls[0][0]).toMatchObject({ touchControls: false })
   })
 
+  it('带上封面会超额度时不带封面，照样发布', async () => {
+    env.FREE_BYTES = '60'
+    const d = deps({ checkWebBuild: async () => Buffer.alloc(200, 1) })
+    const result = await new PlaytestService(d).publish('C:/C', 'C', () => {})
+    if (!result.ok) throw new Error(result.error.code)
+    expect((await workerFetch(result.data.url + 'index.cover.jpg')).status).toBe(404)
+  })
+
   it('超过大小上限在自检和上传之前就拦下，写明超了多少', async () => {
     env.FREE_BYTES = '10'
     const d = deps()

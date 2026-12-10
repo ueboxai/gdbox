@@ -67,8 +67,15 @@ async function readBlob(env, ctx, blob) {
   return mine
 }
 
+/** 大陆玩家的游戏包从国内镜像下载，不经过这里；网页里的脚本下载完后打这个地址记一次打开 */
+const PLAY_PING = '/__play'
+
 export async function handlePlay(request, env, ctx, host) {
-  if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 })
+  const path = new URL(request.url).pathname
+  const ping = path === PLAY_PING
+  if (ping ? request.method !== 'POST' : !['GET', 'HEAD'].includes(request.method)) {
+    return new Response(null, { status: 405 })
+  }
   if (host === env.PLAY_DOMAIN || host === 'www.' + env.PLAY_DOMAIN) {
     if (new URL(request.url).pathname === '/rules') {
       return new Response(rulesHtml(env), {
@@ -83,9 +90,8 @@ export async function handlePlay(request, env, ctx, host) {
   }
   const label = host.slice(0, -(env.PLAY_DOMAIN.length + 1))
   if (!/^[a-z2-7]{26}$/.test(label)) return page(404, 'GDBox', ['Not found'])
-  const path = new URL(request.url).pathname
   const name = path === '/' ? 'index.html' : path.slice(1)
-  if (!isServedName(name)) return page(404, 'GDBox', ['Not found'])
+  if (!ping && !isServedName(name)) return page(404, 'GDBox', ['Not found'])
   const game = await env.DB.prepare(
     'SELECT id, title, live_version, suspended_at, paused_at, takedown_reason FROM games WHERE host = ?'
   )
@@ -94,6 +100,10 @@ export async function handlePlay(request, env, ctx, host) {
   if (!game) return page(404, 'GDBox', ['Not found'])
   if (game.suspended_at || game.paused_at || game.takedown_reason || !game.live_version) {
     return stopped()
+  }
+  if (ping) {
+    countPlay(env, ctx, game.id)
+    return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
   }
   const fileOf = (fileName) =>
     env.DB.prepare(
@@ -174,6 +184,7 @@ async function gamePage(request, env, ctx, game, blob, cover) {
     'Cache-Control': 'no-cache'
   }
   if (matches(request, etag)) return new Response(null, { status: 304, headers })
+  if (request.method === 'HEAD') return new Response(null, { headers })
   const stream = await readBlob(env, ctx, blob)
   if (!stream) return page(404, 'GDBox', ['Not found'])
   const origin = new URL(request.url).origin
@@ -193,5 +204,5 @@ async function gamePage(request, env, ctx, game, blob, cover) {
   const html = await new Response(stream).text()
   const at = html.search(/<\/head>/i)
   const body = at < 0 ? tags + html : html.slice(0, at) + tags + html.slice(at)
-  return new Response(request.method === 'HEAD' ? null : body, { headers })
+  return new Response(body, { headers })
 }
