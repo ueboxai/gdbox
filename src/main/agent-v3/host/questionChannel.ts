@@ -178,7 +178,8 @@ export function createQuestionRequester(
         notifyAgentRun({
           type: 'question-settled',
           sessionId: req.sessionId,
-          toolCallId: req.toolCallId
+          toolCallId: req.toolCallId,
+          ...outcome
         })
         resolve(outcome)
       }
@@ -249,6 +250,12 @@ export function createQuestionRequester(
             toolCallId: req.toolCallId
           })
         }
+        // 手机上那张卡片也在倒数
+        notifyAgentRun({
+          type: 'question-held',
+          sessionId: req.sessionId,
+          toolCallId: req.toolCallId
+        })
       }
 
       ipcMain.on(REPLY_CHANNEL, handler)
@@ -285,7 +292,8 @@ export function createQuestionRequester(
         type: 'question',
         sessionId: req.sessionId,
         toolCallId: req.toolCallId,
-        questions: req.questions
+        questions: req.questions,
+        ...(autoAnswerAt !== undefined ? { autoAnswerAt } : {})
       })
     })
 }

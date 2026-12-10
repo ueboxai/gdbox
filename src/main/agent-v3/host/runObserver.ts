@@ -21,7 +21,9 @@
  * 就会牵连它们。这里收敛成七种「值得别人知道」的信号。
  */
 
-import type { AgentQuestion } from '../../../shared/agentQuestion'
+import type { AgentQuestion, AgentQuestionAction } from '../../../shared/agentQuestion'
+import { UPDATE_PLAN_TOOL_NAME, type PlanItem } from '../../../shared/agentTurnReport'
+import { pickStepTarget } from '../../../shared/stepTarget'
 
 import type { AgentV3Event } from './eventBridge'
 
@@ -31,7 +33,18 @@ export type AgentRunSignal =
   /** 助手正文增量。攒起来就是这一轮的回答 */
   | { type: 'text'; sessionId: string; text: string }
   /** 开始执行某个工具。用来说「现在在做什么」 */
-  | { type: 'tool'; sessionId: string; toolName: string }
+  | {
+      type: 'tool'
+      sessionId: string
+      toolName: string
+      /** 对什么做的（文件、命令、网址），取法同子任务的步骤。取不出就没有 */
+      target?: string
+    }
+  /**
+   * 那个工具跑完了。没有它，旁路只能一直说「正在运行 X」，哪怕模型已经在想下一步。
+   * `update_plan` 跑完时带上这一刻的整张清单
+   */
+  | { type: 'tool-done'; sessionId: string; toolName: string; plan?: PlanItem[] }
   /**
    * 长工具边跑边报的一行进度。团队模式下队员在干什么全走这条（`team_send` 的进度，
    * 文本形如「阿星 · 调用 write_local_file …」），验收员走 `team_deliver`。
@@ -42,9 +55,25 @@ export type AgentRunSignal =
   /** 团队里某个队员刚做的一步：`调用 <工具> <目标>` 或它说的话 */
   | { type: 'team-activity'; sessionId: string; member: string; text: string; at: number }
   /** agent 反问用户，正卡在这儿等答案 */
-  | { type: 'question'; sessionId: string; toolCallId: string; questions: AgentQuestion[] }
-  /** 那一问有结果了（答了、拒了、或整轮取消了） */
-  | { type: 'question-settled'; sessionId: string; toolCallId: string }
+  | {
+      type: 'question'
+      sessionId: string
+      toolCallId: string
+      questions: AgentQuestion[]
+      /** 到这个时刻（epoch 毫秒）没人答就按推荐项继续。只在全部权限档下有 */
+      autoAnswerAt?: number
+    }
+  /** 有人开始答了：那一问的自动作答撤掉，改回一直等 */
+  | { type: 'question-held'; sessionId: string; toolCallId: string }
+  /** 那一问有结果了（答了、拒了、或整轮取消了）。`auto`：到点自动选的推荐项 */
+  | {
+      type: 'question-settled'
+      sessionId: string
+      toolCallId: string
+      action?: AgentQuestionAction
+      answers?: string[]
+      auto?: boolean
+    }
   /**
    * agent 要做一件需要用户点头的事，正卡在审批上。
    *
@@ -125,12 +154,32 @@ export function toRunSignal(event: AgentV3Event): AgentRunSignal | null {
       return { type: 'started', sessionId: event.payload.sessionId }
     case 'agent-v3:text':
       return { type: 'text', sessionId: event.payload.sessionId, text: event.payload.text }
-    case 'agent-v3:tool-call':
+    case 'agent-v3:tool-call': {
+      const args = event.payload.args
+      const target =
+        args && typeof args === 'object' ? pickStepTarget(args as Record<string, unknown>) : ''
       return {
         type: 'tool',
         sessionId: event.payload.sessionId,
-        toolName: event.payload.toolName
+        toolName: event.payload.toolName,
+        ...(target ? { target } : {})
       }
+    }
+    case 'agent-v3:tool-result': {
+      const items = (event.payload.details as { items?: unknown } | undefined)?.items
+      const plan =
+        event.payload.toolName === UPDATE_PLAN_TOOL_NAME &&
+        !event.payload.isError &&
+        Array.isArray(items)
+          ? (items as PlanItem[])
+          : undefined
+      return {
+        type: 'tool-done',
+        sessionId: event.payload.sessionId,
+        toolName: event.payload.toolName,
+        ...(plan ? { plan } : {})
+      }
+    }
     case 'agent-v3:tool-progress': {
       const text = progressText(event.payload.partial)
       return text

@@ -30,6 +30,7 @@ import {
 } from '../../shared/remoteAccess'
 import type { AgentRunSignal } from '../agent-v3/host/runObserver'
 import type { TeamStateView } from '../../shared/agentTeam'
+import type { PlanItem } from '../../shared/agentTurnReport'
 import { AuthThrottle } from '../networkV2/ServerAuth'
 import { RemoteUploads } from './remoteUploads'
 import { listenOnce } from '../services/http/listen'
@@ -41,7 +42,10 @@ import {
   readRemoteChat,
   findChatOutput,
   findChatChange,
-  agentSessionIdOf
+  agentSessionIdOf,
+  answerItem,
+  type RemoteAnswer,
+  type RemoteTimelineItem
 } from './remoteData'
 import { toRemoteTeam } from './remoteTeam'
 import { remoteDiffOf } from './remoteChanges'
@@ -84,7 +88,8 @@ const FEATURES = [
   'resume',
   'team',
   'goal',
-  'changes'
+  'changes',
+  'toolDone'
 ]
 
 /** 经中转、免费档时不给的功能：费流量的那些 */
@@ -141,16 +146,41 @@ function projectRef(value: unknown): RemoteProjectRef | undefined {
   return { name: raw.name.trim(), ...(typeof raw.path === 'string' ? { path: raw.path } : {}) }
 }
 
-/** 推给手机的事件：runObserver 的信号带上对话 id 和这一轮里的序号 */
-type RemoteEvent = AgentRunSignal & { chatId: string; seq?: number }
+/**
+ * 推给手机的事件：runObserver 的信号带上对话 id 和这一轮里的序号。
+ * `question-settled` 再带上 `answered`：每一问答成了什么，手机不用自己拿提问去对
+ */
+type RemoteEvent = AgentRunSignal & {
+  chatId: string
+  seq?: number
+  answered?: RemoteAnswer[]
+  now?: number
+}
 
-/** 正在跑的这一轮到目前为止的样子：正文和工具按发生顺序。手机断线重连、重开时从这里接上 */
+/**
+ * 正在跑的这一轮到目前为止的样子：正文、工具、答过的提问按发生顺序。
+ * 手机断线重连、重开时从这里接上
+ */
 interface LiveTurn {
   seq: number
-  parts: Array<{ kind: 'text'; text: string } | { kind: 'tool'; name: string }>
+  parts: Array<Exclude<RemoteTimelineItem, { kind: 'steer' }>>
+  /** 还没跑完的工具有几个。0 就是模型在想下一步 */
+  toolsRunning: number
+  /** `update_plan` 给的清单，没调过就没有 */
+  plan?: PlanItem[]
 }
 
 const MAX_TEXT_LENGTH = 20_000
+/**
+ * 发出去的那一刻给带倒计时的提问盖上本机时间：手机的钟和这台电脑的不一定对得上，
+ * 它按 `autoAnswerAt - now` 算还剩多久
+ */
+function stamped(event: RemoteEvent): RemoteEvent {
+  return event.type === 'question' && event.autoAnswerAt !== undefined
+    ? { ...event, now: Date.now() }
+    : event
+}
+
 /** 下载产出时一片的字节数（base64 后约 680KB，塞得进中转一帧） */
 const OUTPUT_PART_BYTES = 512 * 1024
 
@@ -377,7 +407,7 @@ export class RemoteServer {
           : messages
       return res.json({
         messages: settled,
-        pending: [...this.pending.values()].filter((event) => event.chatId === chatId),
+        pending: [...this.pending.values()].filter((event) => event.chatId === chatId).map(stamped),
         ...(live ? { live } : {})
       })
     })
@@ -629,7 +659,7 @@ export class RemoteServer {
       const answers = Array.isArray(req.body?.answers)
         ? (req.body.answers as unknown[]).map((item) => String(item ?? '').slice(0, 2000))
         : undefined
-      if (!toolCallId || !['accept', 'decline', 'cancel'].includes(action)) {
+      if (!toolCallId || !['accept', 'decline', 'cancel', 'hold'].includes(action)) {
         return res.status(400).json({ error: 'badRequest' })
       }
       return run(res, {
@@ -710,7 +740,7 @@ export class RemoteServer {
   /** 记下这一轮的进度，回这个信号在这一轮里的序号 */
   private track(signal: AgentRunSignal): number {
     const sid = signal.sessionId
-    if (signal.type === 'started') this.live.set(sid, { seq: 0, parts: [] })
+    if (signal.type === 'started') this.live.set(sid, { seq: 0, parts: [], toolsRunning: 0 })
     const turn = this.live.get(sid)
     if (!turn) return 0
     turn.seq += 1
@@ -719,7 +749,19 @@ export class RemoteServer {
       if (last?.kind === 'text') last.text += signal.text
       else turn.parts.push({ kind: 'text', text: signal.text })
     } else if (signal.type === 'tool') {
-      turn.parts.push({ kind: 'tool', name: signal.toolName })
+      turn.toolsRunning += 1
+      turn.parts.push({
+        kind: 'tool',
+        name: signal.toolName,
+        ...(signal.target ? { target: signal.target } : {})
+      })
+    } else if (signal.type === 'tool-done') {
+      turn.toolsRunning = Math.max(0, turn.toolsRunning - 1)
+      if (signal.plan) turn.plan = signal.plan
+    } else if (signal.type === 'question-settled') {
+      const asked = this.pending.get(signal.toolCallId)
+      const answer = asked?.type === 'question' ? answerItem(asked.questions, signal) : null
+      if (answer) turn.parts.push(answer)
     }
     const seq = turn.seq
     if (signal.type === 'released') this.live.delete(sid)
@@ -730,7 +772,7 @@ export class RemoteServer {
   private liveOf(chatId: string): LiveTurn | null {
     for (const [sid, id] of this.chatIds) {
       const turn = id === chatId ? this.live.get(sid) : undefined
-      if (turn) return { seq: turn.seq, parts: turn.parts.map((part) => ({ ...part })) }
+      if (turn) return { ...turn, parts: turn.parts.map((part) => ({ ...part })) }
     }
     return null
   }
@@ -747,14 +789,25 @@ export class RemoteServer {
 
     if (signal.type === 'approval' || signal.type === 'question') {
       this.pending.set(signal.toolCallId, event)
-    } else if (signal.type === 'approval-settled' || signal.type === 'question-settled') {
+    } else if (signal.type === 'question-held') {
+      // 晚连上的手机拿到的那份也不该再倒数
+      const asked = this.pending.get(signal.toolCallId)
+      if (asked?.type === 'question') delete asked.autoAnswerAt
+    } else if (signal.type === 'question-settled') {
+      const asked = this.pending.get(signal.toolCallId)
+      const answer = asked?.type === 'question' ? answerItem(asked.questions, signal) : null
+      if (answer) event.answered = answer.answers
+      // 原始答案里有「交给 Agent 定」的占位值，手机只认 answered
+      delete (event as { answers?: string[] }).answers
+      this.pending.delete(signal.toolCallId)
+    } else if (signal.type === 'approval-settled') {
       this.pending.delete(signal.toolCallId)
     } else if (signal.type === 'done' || signal.type === 'stopped' || signal.type === 'error') {
       for (const [id, item] of this.pending)
         if (item.sessionId === signal.sessionId) this.pending.delete(id)
     }
 
-    const payload = JSON.stringify(event)
+    const payload = JSON.stringify(stamped(event))
     for (const client of this.clients) {
       if (client.readyState === client.OPEN) client.send(payload)
     }

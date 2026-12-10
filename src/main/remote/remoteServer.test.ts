@@ -695,7 +695,8 @@ describe('RemoteServer', () => {
         { kind: 'text', text: '写到' },
         { kind: 'tool', name: 'read_file' },
         { kind: 'text', text: '一半' }
-      ]
+      ],
+      toolsRunning: 1
     })
     expect(detail.messages.map((m) => m.id)).not.toContain('a9')
 
@@ -707,6 +708,110 @@ describe('RemoteServer', () => {
     }
     expect(after.live).toBeUndefined()
     expect(after.messages.map((m) => m.id)).toContain('a9')
+  })
+
+  it('这一轮里的工具带目标和清单；工具跑完了就不再算在跑', async () => {
+    const token = await pair('read')
+    const plan = [
+      { content: '搭场景', status: 'completed' as const },
+      { content: '写主角', status: 'in_progress' as const }
+    ]
+    emit({ type: 'started', sessionId: 'agent-1' })
+    emit({ type: 'tool', sessionId: 'agent-1', toolName: 'update_plan' })
+    emit({ type: 'tool-done', sessionId: 'agent-1', toolName: 'update_plan', plan })
+    emit({
+      type: 'tool',
+      sessionId: 'agent-1',
+      toolName: 'edit_local_file',
+      target: 'scripts/player.gd'
+    })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    const running = (await (await get('/rc/chats/chat1', token)).json()) as { live?: unknown }
+    expect(running.live).toEqual({
+      seq: 4,
+      parts: [
+        { kind: 'tool', name: 'update_plan' },
+        { kind: 'tool', name: 'edit_local_file', target: 'scripts/player.gd' }
+      ],
+      toolsRunning: 1,
+      plan
+    })
+
+    emit({ type: 'tool-done', sessionId: 'agent-1', toolName: 'edit_local_file' })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const idle = (await (await get('/rc/chats/chat1', token)).json()) as {
+      live?: { toolsRunning: number }
+    }
+    expect(idle.live?.toolsRunning).toBe(0)
+  })
+
+  it('提问：倒计时的时刻推给手机，有人开始答就撤掉；答完把每一问的结果推过去并留在这一轮里', async () => {
+    const token = await pair('operate')
+    const ws = new WebSocket(`ws://127.0.0.1:${server.port}/rc/events`)
+    const received: Record<string, unknown>[] = []
+    ws.on('message', (raw) => received.push(JSON.parse(String(raw))))
+    await new Promise((resolve) => ws.once('open', resolve))
+    ws.send(JSON.stringify({ type: 'auth', token }))
+    await vi.waitFor(() => expect(received).toHaveLength(1))
+
+    const questions = [
+      { header: '题材', question: '先定题材', multiSelect: false, options: [] },
+      { header: '画风', question: '再定画风', multiSelect: false, options: [] }
+    ]
+    emit({ type: 'started', sessionId: 'agent-1' })
+    emit({ type: 'question', sessionId: 'agent-1', toolCallId: 'q1', questions, autoAnswerAt: 99 })
+    await vi.waitFor(() => expect(received).toHaveLength(3))
+    expect(received[2]).toMatchObject({
+      type: 'question',
+      chatId: 'chat1',
+      autoAnswerAt: 99,
+      now: expect.any(Number)
+    })
+    const fresh = (await (await get('/rc/chats/chat1', token)).json()) as {
+      pending: { now?: number }[]
+    }
+    expect(fresh.pending[0].now).toEqual(expect.any(Number))
+
+    const held = await post('/rc/chats/chat1/question', token, { toolCallId: 'q1', action: 'hold' })
+    expect(held.status).toBe(200)
+    expect(sendCommand).toHaveBeenLastCalledWith({
+      type: 'question',
+      chatId: 'chat1',
+      toolCallId: 'q1',
+      action: 'hold'
+    })
+    emit({ type: 'question-held', sessionId: 'agent-1', toolCallId: 'q1' })
+    await vi.waitFor(() => expect(received).toHaveLength(4))
+    const waiting = (await (await get('/rc/chats/chat1', token)).json()) as {
+      pending: { autoAnswerAt?: number }[]
+    }
+    expect(waiting.pending).toHaveLength(1)
+    expect(waiting.pending[0].autoAnswerAt).toBeUndefined()
+
+    emit({
+      type: 'question-settled',
+      sessionId: 'agent-1',
+      toolCallId: 'q1',
+      action: 'accept',
+      answers: ['修仙', '\u0000delegate'],
+      auto: true
+    })
+    await vi.waitFor(() => expect(received).toHaveLength(5))
+    const answered = [
+      { header: '题材', text: '修仙' },
+      { header: '画风', text: '' }
+    ]
+    expect(received[4]).toMatchObject({ type: 'question-settled', auto: true, answered })
+    expect(received[4].answers).toBeUndefined()
+
+    const after = (await (await get('/rc/chats/chat1', token)).json()) as {
+      pending: unknown[]
+      live?: { parts: unknown[] }
+    }
+    expect(after.pending).toHaveLength(0)
+    expect(after.live?.parts).toEqual([{ kind: 'answer', answers: answered, auto: true }])
+    ws.close()
   })
 
   it('团队：按对话找到内核 session 读出精简的一份，报告按编号单独要；没开过团队 404', async () => {

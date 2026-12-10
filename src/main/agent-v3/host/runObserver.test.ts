@@ -30,6 +30,47 @@ describe('toRunSignal', () => {
     ).toEqual({ type: 'error', sessionId: 's', message: '炸了' })
   })
 
+  it('工具开始带上对什么做的，跑完报一声；update_plan 跑完带上清单', () => {
+    expect(
+      toRunSignal({
+        channel: 'agent-v3:tool-call',
+        payload: {
+          sessionId: 's',
+          toolCallId: 'c1',
+          toolName: 'edit_local_file',
+          args: { path: 'scripts/player.gd' }
+        }
+      })
+    ).toEqual({
+      type: 'tool',
+      sessionId: 's',
+      toolName: 'edit_local_file',
+      target: 'scripts/player.gd'
+    })
+    const result = (toolName: string, details: unknown, isError = false): unknown =>
+      toRunSignal({
+        channel: 'agent-v3:tool-result',
+        payload: { sessionId: 's', toolCallId: 'c1', toolName, isError, text: '', details }
+      })
+    expect(result('edit_local_file', { items: [] })).toEqual({
+      type: 'tool-done',
+      sessionId: 's',
+      toolName: 'edit_local_file'
+    })
+    const items = [{ content: '搭场景', status: 'in_progress' }]
+    expect(result('update_plan', { items })).toEqual({
+      type: 'tool-done',
+      sessionId: 's',
+      toolName: 'update_plan',
+      plan: items
+    })
+    expect(result('update_plan', { items }, true)).toEqual({
+      type: 'tool-done',
+      sessionId: 's',
+      toolName: 'update_plan'
+    })
+  })
+
   it('长工具的进度取出那一行字：团队队员在干什么就靠它；没字的不报', () => {
     expect(
       toRunSignal({

@@ -11,6 +11,7 @@
 import { promises as fs } from 'node:fs'
 import { basename, join } from 'node:path'
 
+import { DELEGATED_ANSWER, type AgentQuestion } from '../../shared/agentQuestion'
 import type { FileChange } from '../../shared/fileChange'
 import { fileNameFor } from '../ipc/chatSessionFiles'
 import { fileChangesOf, remoteChangesOf, type RemoteFileChange } from './remoteChanges'
@@ -47,11 +48,43 @@ export interface RemoteChatFile {
   kind: 'excel' | 'document' | 'video' | 'audio'
 }
 
-/** 回复的时间线：正文、工具、用户插进来的话，按发生的顺序 */
+/** 一次提问里一问的结果。`text` 为空：这一问没选，或者交给 Agent 自己定了 */
+export interface RemoteAnswer {
+  header: string
+  text: string
+}
+
+/** 回复的时间线：正文、工具、用户插进来的话、答过的提问，按发生的顺序 */
 export type RemoteTimelineItem =
   | { kind: 'text'; text: string }
-  | { kind: 'tool'; name: string }
+  | { kind: 'tool'; name: string; target?: string }
   | { kind: 'steer'; text: string }
+  /** 一次提问的结果。`auto`：没人答，到点按推荐项选的 */
+  | { kind: 'answer'; answers: RemoteAnswer[]; auto?: boolean }
+
+/**
+ * 一次提问答成了什么，给手机画进时间线。取消的（对话停了、卡片关了）不画，回 null；
+ * 整张交给 Agent 定的，每一问的 `text` 都是空
+ */
+export function answerItem(
+  questions: readonly AgentQuestion[] | undefined,
+  outcome: { action?: unknown; answers?: unknown; auto?: unknown }
+): Extract<RemoteTimelineItem, { kind: 'answer' }> | null {
+  if (!Array.isArray(questions) || questions.length === 0) return null
+  if (outcome.action !== 'accept' && outcome.action !== 'decline') return null
+  const given = outcome.action === 'accept' && Array.isArray(outcome.answers) ? outcome.answers : []
+  return {
+    kind: 'answer',
+    answers: questions.map((question, index) => {
+      const answer = given[index]
+      return {
+        header: str(question?.header) || str(question?.question),
+        text: typeof answer === 'string' && answer !== DELEGATED_ANSWER ? answer.trim() : ''
+      }
+    }),
+    ...(outcome.auto === true ? { auto: true } : {})
+  }
+}
 
 export interface RemoteChatMessage {
   id: string
@@ -376,7 +409,7 @@ export async function readRemoteChat(
               ...(await outputsOf(message.agentProcess, index)),
               ...changesOf(message.agentProcess, index)
             }),
-        ...timelineOf(message.agentProcess),
+        ...timelineOf(message.agentProcess, textOf(message.content)),
         ...(str(message.status) ? { status: str(message.status) } : {}),
         ...(str(message.outcome) ? { outcome: str(message.outcome) } : {})
       }))
@@ -397,9 +430,21 @@ function mediaOf(process: unknown, index: number): { media?: RemoteChatMedia[] }
     : {}
 }
 
-/** 有插话时把时间线排出来：相邻的正文并成一段，没有插话就不给（省得正文传两遍） */
-function timelineOf(process: unknown): { timeline?: RemoteTimelineItem[] } {
-  if (!Array.isArray(process) || !process.some((item) => item?.type === 'user-steer')) return {}
+/**
+ * 有插话或答过的提问时把时间线排出来：相邻的正文并成一段。
+ * 两样都没有就不给（省得正文传两遍）
+ */
+function timelineOf(process: unknown, text: string): { timeline?: RemoteTimelineItem[] } {
+  if (
+    !Array.isArray(process) ||
+    !process.some(
+      (item) =>
+        item?.type === 'user-steer' ||
+        (item?.type === 'question' && answerItem(item.data?.questions, item.data ?? {}))
+    )
+  ) {
+    return {}
+  }
   const timeline: RemoteTimelineItem[] = []
   for (const item of process) {
     if (item?.type === 'text') {
@@ -414,7 +459,12 @@ function timelineOf(process: unknown): { timeline?: RemoteTimelineItem[] } {
     } else if (item?.type === 'user-steer' && item.data?.textSynthetic !== true) {
       const text = str(item.data?.text)
       if (text) timeline.push({ kind: 'steer', text })
+    } else if (item?.type === 'question') {
+      const answer = answerItem(item.data?.questions, item.data ?? {})
+      if (answer) timeline.push(answer)
     }
   }
+  // 过程里常常不记正文（只在消息的 content 里）。手机有时间线就只画时间线，不补的话整段回答就没了
+  if (text && !timeline.some((item) => item.kind === 'text')) timeline.push({ kind: 'text', text })
   return { timeline }
 }

@@ -17,7 +17,10 @@ import { useChatMessagesStore } from '@renderer/store/modules/chatMessages'
 import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
 import { usePendingApprovalsStore } from '@renderer/store/modules/pendingApprovals'
 import { useTabsStore } from '@renderer/store/modules/tabs'
-import { answerAgentQuestion } from '@renderer/views/Assistant/composables/agentEventDispatcher'
+import {
+  answerAgentQuestion,
+  holdAgentQuestion
+} from '@renderer/views/Assistant/composables/agentEventDispatcher'
 import { appExecuteAgent } from '@renderer/views/Assistant/composables/appAgentRunner'
 import { ensureSessionWithTitle } from '@renderer/views/Assistant/composables/chatSendPrimitives'
 import { useConnectedProjects } from '@renderer/composables/useBridgeStatus'
@@ -174,7 +177,8 @@ export async function runRemoteCommand(
     }
     case 'question': {
       if (!agentSessionId) return 'notRunning'
-      answerAgentQuestion(agentSessionId, command.toolCallId, command.action, command.answers)
+      if (command.action === 'hold') holdAgentQuestion(agentSessionId, command.toolCallId)
+      else answerAgentQuestion(agentSessionId, command.toolCallId, command.action, command.answers)
       return null
     }
     default:
