@@ -105,6 +105,7 @@ import {
   type ThinkingLevelChoice
 } from './streamFn'
 import { currentTurnHasImages } from './visionRouting'
+import { readSubtaskModel } from './subtaskModel'
 import { WriteLedger } from './writeLedger'
 import {
   getTargetConnectionId,
@@ -288,7 +289,8 @@ export interface SessionContext {
   modelRequest?: ModelRequest
   /**
    * `task` 子任务改用这个模型，主对话不变（工头一个模型、工人另一个）。
-   * 现在只有本机调试端点传（`/api/debug/agent` 的 `subAgentModel`），量混搭的成本和质量；
+   * 只有本机调试端点传（`/api/debug/agent` 的 `subAgentModel`），量混搭的成本和质量。
+   * 平时走的是用户在模型设置里绑的「子任务」角色（`readSubtaskModel`），这里给了就盖过它。
    * 子 agent 自己不再派活，所以不往下传
    */
   subAgentModel?: TeamModel
@@ -1392,8 +1394,10 @@ export async function runSubAgent(
   const subId = input.member
     ? `${parent.sessionId}:mate-${memberFileBase(input.member.name)}`
     : `${parent.sessionId}:sub-${++subAgentSeq}`
-  // 队员按自己的名册走，`subAgentModel` 只管 `task` 子任务
-  const pinned = input.model ?? (input.member ? undefined : parent.subAgentModel)
+  // 队员按自己的名册走，`subAgentModel` 和「子任务」角色只管 `task` 子任务
+  const pinned =
+    input.model ??
+    (input.member ? undefined : (parent.subAgentModel ?? (await readSubtaskModel())))
 
   const { agent, allTools, compactHistory } = await createUnrealAgent({
     ...parent,
@@ -1411,7 +1415,8 @@ export async function runSubAgent(
     modelRequest: {
       ...parent.modelRequest,
       hasImages: currentTurnHasImages(input.seedMessages),
-      // 钉了模型（队员的、MCP 调用方点名的）就用它（带图时仍按能力位换视觉模型，同主对话）。
+      // 钉了模型（队员的、MCP 调用方点名的、设置里「子任务」绑的）就用它
+      // （带图时仍按能力位换视觉模型，同主对话）。
       // 老名册的 `fast` 档走用户绑的对话模型；没绑会按角色回落链退回 agent 模型。
       // 会话钉住的是 agent 那一档，不能带过来 —— 带着的话钉子会顶掉 chat 的绑定
       ...(pinned
@@ -1492,6 +1497,8 @@ export async function runSubAgent(
   const ledger = input.ledger ?? new WriteLedger()
   // 按每条回复的结束事件累计，不按最后的消息列表数：中途压缩过的话列表已经换了一份
   let spent: TeamUsage = EMPTY_TEAM_USAGE
+  // 实际回话的模型。按回复记，不按钉的那个报：带图的那一轮会换成视觉模型
+  const answeredBy = new Set<string>()
   // 按这次的参数算（dry_run 预演不算写）
   const metaByName = new Map(allTools.map((tool) => [tool.name, tool.unrealBox]))
 
@@ -1510,8 +1517,15 @@ export async function runSubAgent(
     // 子 agent 两步之间说的话（「先看车辆结构」）也冒泡上去：只有工具名的话，
     // 用户看得到它在调什么，看不出它为什么调、打算干嘛
     if (event.type === 'message_end') {
-      const message = event.message as { role?: string; usage?: Parameters<typeof teamUsageOf>[0] }
-      if (message.role === 'assistant') spent = addTeamUsage(spent, teamUsageOf(message.usage))
+      const message = event.message as {
+        role?: string
+        model?: string
+        usage?: Parameters<typeof teamUsageOf>[0]
+      }
+      if (message.role === 'assistant') {
+        spent = addTeamUsage(spent, teamUsageOf(message.usage))
+        if (message.model) answeredBy.add(message.model)
+      }
       const narration = readNarration(event.message)
       if (narration) input.onProgress?.(narration)
       return
@@ -1571,7 +1585,8 @@ export async function runSubAgent(
           writeToolCalls: ledger.counts(),
           writes: ledger.list(),
           readOnly: Boolean(input.readOnly),
-          usage: spent
+          usage: spent,
+          ...(answeredBy.size ? { models: [...answeredBy] } : {})
         }
       }
     )

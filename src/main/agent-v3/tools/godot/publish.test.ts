@@ -180,3 +180,13 @@ describe('manage_playtest', () => {
     )
   })
 })
+
+describe('playtest_status 的项目目录', () => {
+  it('对不上本机项目时不写目录，免得说成「项目不在了」', () => {
+    const text = describeOverview(
+      { tier: 'free', paid_until: null, limits: { games: 1, bytes: 1 }, games: [game] },
+      []
+    )
+    expect(text).not.toContain('Project folder')
+  })
+})

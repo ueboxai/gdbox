@@ -170,11 +170,13 @@ export function describeOverview(overview: PlaytestOverview, projects: LocalProj
           : game.status === 'taken_down'
             ? `taken down${game.takedown_reason ? `: ${game.takedown_reason}` : ''}`
             : 'no live version'
+    // 对不上本机项目时不写这一行：可能是在别的电脑或别的目录发的，也可能只是这次没读到项目列表
+    const folder = folders.get(game.project_key)
     lines.push(
       '',
       `- ${game.title} (id ${game.id}): ${state}`,
       `  Link: ${game.url}`,
-      `  Project folder: ${folders.get(game.project_key) ?? 'not in My Projects on this computer'}`,
+      ...(folder ? [`  Project folder: ${folder}`] : []),
       '  Versions, newest first:',
       ...game.versions.map(
         (v) => `    ${v.id}  ${when(v.published_at)}  ${mb(v.bytes)}${v.live ? '  (live)' : ''}`

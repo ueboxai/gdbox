@@ -593,6 +593,13 @@ export type ModelRole =
   | 'agent'
   | 'vision'
   | 'summary'
+  /**
+   * `task` 子任务用的模型（主对话一个模型、子任务另一个）。
+   *
+   * **不回落**：没绑就是老样子，子任务跟主对话用同一个模型（含输入框里手选的那个）。
+   * 回落到 agent / chat 反而会顶掉对话自己选的模型。读它的地方只有 `runSubAgent`
+   */
+  | 'subtask'
   | 'embedding'
   | 'image'
   | 'video'
@@ -629,6 +636,7 @@ export const MODEL_ROLES: readonly ModelRole[] = Object.freeze([
   'agent',
   'vision',
   'summary',
+  'subtask',
   'embedding',
   'image',
   'video',
@@ -655,6 +663,7 @@ export const ROLE_KIND: Readonly<Record<ModelRole, ProviderKind>> = Object.freez
   agent: 'chat',
   vision: 'chat',
   summary: 'chat',
+  subtask: 'chat',
   embedding: 'embedding',
   image: 'image',
   video: 'video',

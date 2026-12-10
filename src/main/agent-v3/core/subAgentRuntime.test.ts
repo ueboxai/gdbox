@@ -13,6 +13,8 @@ import { defineTool } from '../tools/defineTool'
 
 const resolveModel = vi.hoisted(() => vi.fn())
 const buildTools = vi.hoisted(() => vi.fn(() => [] as unknown[]))
+const subtaskModel = vi.hoisted(() => vi.fn())
+vi.mock('./subtaskModel', () => ({ readSubtaskModel: subtaskModel }))
 vi.mock('./streamFn', () => ({ resolveAgentModel: resolveModel }))
 vi.mock('../tools/registry', () => ({ buildAllTools: buildTools }))
 vi.mock('../tools/builtin/browser', () => ({ createBrowserTools: () => [] }))
@@ -50,6 +52,7 @@ const parent = { sessionId: 'parent', ueConnected: false, skills: [] }
 beforeEach(() => {
   resolveModel.mockReset().mockResolvedValue(runtime)
   buildTools.mockReset().mockReturnValue([])
+  subtaskModel.mockReset().mockResolvedValue(undefined)
 })
 
 describe('真实子任务运行边界', () => {
@@ -185,6 +188,48 @@ describe('真实子任务运行边界', () => {
     faux.setResponses([fauxAssistantMessage('done')])
     expect(await runSubAgent(parent, { prompt: 'work', seedMessages: [] })).toMatchObject({
       text: 'done'
+    })
+  })
+
+  it('结果带上实际回话的模型', async () => {
+    faux.setResponses([fauxAssistantMessage('done')])
+    const result = await runSubAgent(parent, { prompt: 'work', seedMessages: [] })
+    expect(result.models).toEqual([faux.getModel().id])
+  })
+
+  it('设置里绑了子任务模型，子任务钉在它上面', async () => {
+    subtaskModel.mockResolvedValue({ providerId: 'ds', modelId: 'deepseek-chat' })
+    faux.setResponses([fauxAssistantMessage('done')])
+    await runSubAgent(
+      { ...parent, modelRequest: { pin: { providerId: 'codex', modelId: 'gpt-5' } } },
+      { prompt: 'work', seedMessages: [] }
+    )
+    expect(resolveModel.mock.calls[0][0]).toMatchObject({
+      pin: { providerId: 'ds', modelId: 'deepseek-chat' }
+    })
+  })
+
+  it('没绑子任务模型，子任务跟主对话用同一个', async () => {
+    faux.setResponses([fauxAssistantMessage('done')])
+    await runSubAgent(
+      { ...parent, modelRequest: { pin: { providerId: 'codex', modelId: 'gpt-5' } } },
+      { prompt: 'work', seedMessages: [] }
+    )
+    expect(resolveModel.mock.calls[0][0]).toMatchObject({
+      pin: { providerId: 'codex', modelId: 'gpt-5' }
+    })
+  })
+
+  it('调用方点名的模型盖过设置里的子任务模型', async () => {
+    subtaskModel.mockResolvedValue({ providerId: 'ds', modelId: 'deepseek-chat' })
+    faux.setResponses([fauxAssistantMessage('done')])
+    await runSubAgent(parent, {
+      prompt: 'work',
+      seedMessages: [],
+      model: { providerId: 'kimi', modelId: 'k2' }
+    })
+    expect(resolveModel.mock.calls[0][0]).toMatchObject({
+      pin: { providerId: 'kimi', modelId: 'k2' }
     })
   })
 

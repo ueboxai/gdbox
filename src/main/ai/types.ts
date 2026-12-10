@@ -169,6 +169,8 @@ export const ROLE_FALLBACK: Readonly<Record<ModelRole, readonly ModelRole[]>> = 
   agent: Object.freeze<ModelRole[]>(['agent', 'chat']),
   summary: Object.freeze<ModelRole[]>(['summary', 'chat', 'agent']),
   vision: Object.freeze<ModelRole[]>(['vision']),
+  /** 不回落：没绑时子任务跟主对话走，见 `ModelRole` 上的注释 */
+  subtask: Object.freeze<ModelRole[]>(['subtask']),
   // 嵌入模型不是对话模型，走的是另一套接口、返回的是向量。
   // 把对话模型顶上来只会拿到一句厂商报错，不如直接说缺什么。
   embedding: Object.freeze<ModelRole[]>(['embedding']),

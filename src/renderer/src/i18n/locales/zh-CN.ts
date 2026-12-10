@@ -725,6 +725,8 @@ export default {
       visionMissing: '图片请求会报错',
       summary: '轻量任务',
       summaryDesc: '用于总结、起标题、判断意图等；未选择时使用主模型。',
+      subtask: '子任务',
+      subtaskDesc: '助手派出的子任务用这个模型；未选择时与主对话相同。',
       embedding: '嵌入',
       embeddingDesc: '为知识库内容建立索引，供助手检索。',
       embeddingMore: '更换模型会自动重建索引；使用 Ollama 本地模型可避免云端费用。',

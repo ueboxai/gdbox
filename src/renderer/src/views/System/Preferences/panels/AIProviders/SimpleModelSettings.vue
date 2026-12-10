@@ -101,6 +101,8 @@ const OTHER_ROLES: readonly ModelRole[] = MODEL_ROLES.filter(
 )
 /** 空着时用主模型顶上的角色：下拉框里的空值写「同主模型」，不写「未设置」 */
 const FOLLOWS_CHAT: readonly ModelRole[] = ['vision', 'summary']
+/** 空值写「同主模型」的角色。子任务空着也是跟主对话，但改主模型时不跟着改绑定 */
+const SAME_AS_MAIN_WHEN_EMPTY: readonly ModelRole[] = [...FOLLOWS_CHAT, 'subtask']
 
 interface RoleOption extends ModelOption {
   label: string
@@ -359,7 +361,7 @@ onUnmounted(() => unsubscribeLink?.())
             option-filter-prop="label"
             :disabled="!!pending[role]?.checking"
             :placeholder="
-              FOLLOWS_CHAT.includes(role)
+              SAME_AS_MAIN_WHEN_EMPTY.includes(role)
                 ? $t('aiProvider.simple.sameAsMain')
                 : $t('aiProvider.roles.unset')
             "

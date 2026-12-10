@@ -99,10 +99,20 @@ export interface SubAgentResult {
   /** 这一路是不是以只读模式跑的 */
   readOnly?: boolean
   /**
+   * 这一路实际回话的模型 id，按出现顺序。没有它，用户问「子任务用的是哪个模型」，
+   * 父 agent 只能猜，真机上就猜错过
+   */
+  models?: string[]
+  /**
    * 这一路花掉的 token。跟着结果进主会话记录：子任务的请求不写进主会话，
    * 不留这一份，事后查用量时子任务那部分是看不见的（真机上它是主对话的 1.8 倍）。
    */
   usage?: TeamUsage
+}
+
+/** 子任务用了哪个模型，写成一行给模型看的话。没记到就不写，不替它猜 */
+export function formatModelLine(result: SubAgentResult): string {
+  return result.models?.length ? `【本次子任务的模型】${result.models.join('、')}` : ''
 }
 
 /**
@@ -224,7 +234,8 @@ function withModelInput(catalog: string): TaskInputWithModel {
       .string()
       .optional()
       .describe(
-        '子任务用哪个模型，填下面名单里行首的 id。省略则用盒子设置里的默认模型。\n' + catalog
+        '子任务用哪个模型，填下面名单里行首的 id。省略则用盒子设置里的子任务模型，没设就用默认模型。\n' +
+          catalog
       )
   })
 }
@@ -306,9 +317,9 @@ export function createTaskTool(deps: TaskToolDeps): UnrealAgentTool<SubAgentResu
       // 审计那一行跟着结论走。子 agent 的结论是它自己写的，可能与事实不符；
       // 这一行不是它写的，是记账记出来的
       return {
-        text: `${result.text}
-
-${formatWriteAudit(result)}`,
+        text: [result.text, formatModelLine(result), formatWriteAudit(result)]
+          .filter(Boolean)
+          .join('\n\n'),
         details: result
       }
     }

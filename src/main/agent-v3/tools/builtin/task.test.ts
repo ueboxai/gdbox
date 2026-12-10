@@ -175,6 +175,21 @@ describe('task 子 agent 工具', () => {
     expect(result.details).toEqual({ text: '完成', messageCount: 4 })
   })
 
+  it('正文写明子任务实际用的模型', async () => {
+    const runSubAgent = vi.fn(async () => ({
+      text: '完成',
+      messageCount: 2,
+      models: ['deepseek-chat']
+    }))
+    const tool = createTaskTool({ runSubAgent, getParentMessages: () => PARENT })
+
+    const result = await tool.execute('c1', { prompt: 'x' })
+
+    expect(result.content[0]).toMatchObject({
+      text: expect.stringContaining('【本次子任务的模型】deepseek-chat')
+    })
+  })
+
   it('read_only 一路传到 runSubAgent，不传就是普通子任务', async () => {
     const { runSubAgent, tool } = makeTool()
 
