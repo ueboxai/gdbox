@@ -8,6 +8,7 @@
 import { ipcMain } from 'electron'
 
 import { broadcastProgress, playtests } from '../playtest/instance'
+import { setTouchControls, touchControlsFor } from '../playtest/prefs'
 import { projectDirOf } from '../services/project/openProject'
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
@@ -18,14 +19,22 @@ export function registerPlaytestIPC(): void {
   ipcMain.handle('playtest:state', (_event, projectPath: unknown) =>
     playtests().state(dirOf(projectPath))
   )
+  ipcMain.handle('playtest:overview', () => playtests().overview())
   ipcMain.handle('playtest:running', (_event, projectPath: unknown) =>
     playtests().isRunning(dirOf(projectPath))
   )
-  ipcMain.handle('playtest:publish', (_event, projectPath: unknown, title: unknown) =>
-    // 进度里带回界面给的原路径，弹窗按它认是不是自己这个项目
-    playtests().publish(dirOf(projectPath), text(title) || 'Game', (progress) =>
-      broadcastProgress(text(projectPath), progress)
-    )
+  ipcMain.handle(
+    'playtest:publish',
+    async (_event, projectPath: unknown, title: unknown, note: unknown) => {
+      const dir = dirOf(projectPath)
+      return playtests().publish(
+        dir,
+        text(title) || 'Game',
+        // 进度里带回界面给的原路径，弹窗按它认是不是自己这个项目
+        (progress) => broadcastProgress(text(projectPath), progress),
+        { note: text(note), touchControls: await touchControlsFor(dir) }
+      )
+    }
   )
   ipcMain.handle('playtest:cancel', (_event, projectPath: unknown) => {
     playtests().cancel(dirOf(projectPath))
@@ -34,5 +43,13 @@ export function registerPlaytestIPC(): void {
     playtests().rollback(text(gameId), text(versionId))
   )
   ipcMain.handle('playtest:rotate', (_event, gameId: unknown) => playtests().rotate(text(gameId)))
+  ipcMain.handle('playtest:pause', (_event, gameId: unknown) => playtests().pause(text(gameId)))
+  ipcMain.handle('playtest:resume', (_event, gameId: unknown) => playtests().resume(text(gameId)))
   ipcMain.handle('playtest:stop', (_event, gameId: unknown) => playtests().stop(text(gameId)))
+  ipcMain.handle('playtest:touchControls', (_event, projectPath: unknown) =>
+    touchControlsFor(dirOf(projectPath))
+  )
+  ipcMain.handle('playtest:setTouchControls', (_event, projectPath: unknown, on: unknown) =>
+    setTouchControls(dirOf(projectPath), on !== false)
+  )
 }

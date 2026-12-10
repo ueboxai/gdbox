@@ -13,6 +13,7 @@ import { z } from 'zod'
 
 import type { PlaytestFailure, PlaytestGame, PlaytestOverview } from '../../../../shared/playtest'
 import { broadcastProgress, playtests } from '../../../playtest/instance'
+import { touchControlsFor } from '../../../playtest/prefs'
 import { projectKey, type PlaytestService } from '../../../playtest/service'
 import { defineTool, type ToolOutcome, type UnrealAgentTool } from '../defineTool'
 import { resolveProjectDir } from './project'
@@ -55,13 +56,15 @@ export function describeFailure(error: PlaytestFailure): string {
         ...(d.lines ?? [])
       ].join('\n')
     case 'games_limit':
-      return `The account already has ${d.limit} playtest(s), its limit. Check playtest_status; with the user's agreement stop one with manage_playtest, or the user can subscribe for more.`
+      return `The account already has ${d.limit} playtest(s), its limit. Check playtest_status; with the user's agreement delete one with manage_playtest (unpublishing keeps the slot), or the user can subscribe for more.`
     case 'too_large':
       return `This build is ${mb(d.bytes ?? 0)}, over the ${mb(d.limit ?? 0)} limit per playtest.`
     case 'suspended':
       return 'This playtest is suspended because the subscription ended. Renewing restores it.'
     case 'taken_down':
       return `This playtest was taken down${d.reason ? `: ${d.reason}` : ''}.`
+    case 'rate_limited':
+      return `Too many publishes in the last hour. Try again in ${Math.ceil((d.retry_after ?? 60) / 60)} min.`
     case 'busy':
       return 'This project is already being published. Wait for that to finish.'
     case 'cancelled':
@@ -77,7 +80,10 @@ function describeGame(game: PlaytestGame): string {
   const live = game.versions.find((v) => v.live)
   return [
     `Published. Anyone with this link can play it in a browser: ${game.url}`,
-    live ? `This version: ${mb(live.bytes)}. Versions kept: ${game.versions.length}.` : '',
+    live
+      ? `This version: ${live.label ? `${live.label}, ` : ''}${mb(live.bytes)}. Versions kept: ${game.versions.length}. ` +
+        'Players get it the next time they open or reload the link.'
+      : '',
     'Give the user the link exactly as written.'
   ]
     .filter(Boolean)
@@ -97,7 +103,8 @@ export function createPublishPlaytestTool(
     description:
       'Publish the Godot project as a web playtest and return a public link anyone can open to play in a browser. ' +
       'Exports a single-threaded web build, checks that it starts in a browser, then uploads it; ' +
-      'publishing the same project again replaces the game behind the same link. ' +
+      'publishing the same project again releases a new version behind the same link; ' +
+      'the version number comes from the project setting application/config/version. ' +
       'Needs Box Plan. Only when the user asks to publish or share a playable build: the link is public.',
     input: z.object({
       project_path: z
@@ -106,7 +113,18 @@ export function createPublishPlaytestTool(
         .describe(
           'Godot project directory (contains project.godot). Defaults to the project of this chat'
         ),
-      title: z.string().optional().describe('Game title. Defaults to the project folder name')
+      title: z.string().optional().describe('Game title. Defaults to the project folder name'),
+      note: z
+        .string()
+        .optional()
+        .describe("What changed in this version, in the user's words. Shown in the version list"),
+      touch_controls: z
+        .boolean()
+        .optional()
+        .describe(
+          "Show on-screen touch buttons for the game's keyboard controls when opened on a phone. " +
+            "Defaults to the project's saved choice (on unless the user turned it off)"
+        )
     }),
     async execute(args, ctx) {
       const dir = resolveProjectDir(args.project_path)
@@ -114,11 +132,17 @@ export function createPublishPlaytestTool(
       const stop = (): void => playtest.cancel(dir)
       ctx.signal?.addEventListener('abort', stop, { once: true })
       try {
-        const result = await playtest.publish(dir, args.title?.trim() || basename(dir), (p) => {
-          broadcastProgress(dir, p)
-          const share = p.total ? ` ${Math.floor(((p.done ?? 0) / p.total) * 100)}%` : ''
-          ctx.report({ text: `${STAGES[p.stage] ?? p.stage}${share}` })
-        })
+        const touchControls = args.touch_controls ?? (await touchControlsFor(dir))
+        const result = await playtest.publish(
+          dir,
+          args.title?.trim() || basename(dir),
+          (p) => {
+            broadcastProgress(dir, p)
+            const share = p.total ? ` ${Math.floor(((p.done ?? 0) / p.total) * 100)}%` : ''
+            ctx.report({ text: `${STAGES[p.stage] ?? p.stage}${share}` })
+          },
+          { note: args.note, touchControls }
+        )
         return result.ok
           ? { text: describeGame(result.data), details: result.data }
           : { text: describeFailure(result.error), isError: true, details: result.error }
@@ -165,11 +189,13 @@ export function describeOverview(overview: PlaytestOverview, projects: LocalProj
     const state =
       game.status === 'live'
         ? 'live'
-        : game.status === 'suspended'
-          ? `stopped because the subscription ended; deleted on ${when(game.delete_after)} unless renewed`
-          : game.status === 'taken_down'
-            ? `taken down${game.takedown_reason ? `: ${game.takedown_reason}` : ''}`
-            : 'no live version'
+        : game.status === 'paused'
+          ? 'unpublished by the user (link does not open; still uses a slot)'
+          : game.status === 'suspended'
+            ? `stopped because the subscription ended; deleted on ${when(game.delete_after)} unless renewed`
+            : game.status === 'taken_down'
+              ? `taken down${game.takedown_reason ? `: ${game.takedown_reason}` : ''}`
+              : 'no live version'
     // 对不上本机项目时不写这一行：可能是在别的电脑或别的目录发的，也可能只是这次没读到项目列表
     const folder = folders.get(game.project_key)
     lines.push(
@@ -177,9 +203,14 @@ export function describeOverview(overview: PlaytestOverview, projects: LocalProj
       `- ${game.title} (id ${game.id}): ${state}`,
       `  Link: ${game.url}`,
       ...(folder ? [`  Project folder: ${folder}`] : []),
+      ...(game.plays
+        ? [`  Opened ${game.plays.total} times, ${game.plays.last_7_days} in the last 7 days`]
+        : []),
       '  Versions, newest first:',
       ...game.versions.map(
-        (v) => `    ${v.id}  ${when(v.published_at)}  ${mb(v.bytes)}${v.live ? '  (live)' : ''}`
+        (v) =>
+          `    ${v.id}  ${v.label ? `${v.label}  ` : ''}${when(v.published_at)}  ${mb(v.bytes)}` +
+          `${v.live ? '  (live)' : ''}${v.note ? `  — ${v.note}` : ''}`
       )
     )
   }
@@ -195,7 +226,8 @@ export function createPlaytestStatusTool(
     namespace: 'godot.publish',
     risk: 'safe',
     description:
-      "List the user's published web playtests: link, status, versions and sizes, which local project each came from, " +
+      "List the user's published web playtests: link, status, how many times each was opened, versions (number, date, size, notes), " +
+      'which local project each came from, ' +
       'and the Box Plan quota (playtests used / allowed, size limit, subscription end). Read-only.',
     input: z.object({}),
     async execute(): Promise<ToolOutcome> {
@@ -218,12 +250,14 @@ export function createManagePlaytestTool(
     concurrency: 'sequential',
     description:
       'Change a published playtest. Get ids from playtest_status first. ' +
-      'stop: take it offline and delete all its versions; the link stops working and the slot is freed. ' +
+      'unpublish: take it offline; the link stops working, versions are kept and it still uses a slot. ' +
+      'republish: put an unpublished one back online at the same link. ' +
+      'delete: delete it and all its versions; the link stops working and the slot is freed. ' +
       'new_link: give it a new link; the old link stops working at once (to withdraw a link that was shared too widely). ' +
       'rollback: make an older version the live one (needs version_id); the link stays the same. ' +
       'Only when the user asks for it.',
     input: z.object({
-      action: z.enum(['stop', 'new_link', 'rollback']),
+      action: z.enum(['unpublish', 'republish', 'delete', 'new_link', 'rollback']),
       game_id: z.string().describe('Playtest id from playtest_status'),
       version_id: z.string().optional().describe('For rollback: the version to make live')
     }),
@@ -232,22 +266,26 @@ export function createManagePlaytestTool(
         return { text: 'rollback needs version_id (see playtest_status).', isError: true }
       }
       const playtest = service()
-      const result =
-        args.action === 'stop'
-          ? await playtest.stop(args.game_id)
-          : args.action === 'new_link'
-            ? await playtest.rotate(args.game_id)
-            : await playtest.rollback(args.game_id, args.version_id as string)
+      const run = {
+        unpublish: () => playtest.pause(args.game_id),
+        republish: () => playtest.resume(args.game_id),
+        delete: () => playtest.stop(args.game_id),
+        new_link: () => playtest.rotate(args.game_id),
+        rollback: () => playtest.rollback(args.game_id, args.version_id as string)
+      }[args.action]
+      const result = await run()
       if (!result.ok) {
         return { text: describeFailure(result.error), isError: true, details: result.error }
       }
       const game = result.data
-      const text =
-        args.action === 'stop'
-          ? 'Stopped. The link no longer works and all versions were deleted.'
-          : args.action === 'new_link'
-            ? `New link: ${game?.url}\nThe old link no longer works. Give the user the new link exactly as written.`
-            : `Version ${args.version_id} is live now at the same link: ${game?.url}`
+      const text = {
+        unpublish:
+          'Unpublished. The link no longer opens; versions are kept and it still uses a slot.',
+        republish: `Back online at the same link: ${game?.url}`,
+        delete: 'Deleted. The link no longer works, all versions are gone and the slot is free.',
+        new_link: `New link: ${game?.url}\nThe old link no longer works. Give the user the new link exactly as written.`,
+        rollback: `Version ${args.version_id} is live now at the same link: ${game?.url}`
+      }[args.action]
       return { text, details: game }
     }
   })

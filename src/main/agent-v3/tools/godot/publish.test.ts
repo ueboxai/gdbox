@@ -162,7 +162,11 @@ describe('manage_playtest', () => {
       data: { ...game, url: 'https://new.gdbox.app/' }
     }))
     const rollback = vi.fn(async () => ({ ok: true as const, data: game }))
-    const tool = createManagePlaytestTool(() => ({ stop, rotate, rollback }) as never)
+    const pause = vi.fn(async () => ({
+      ok: true as const,
+      data: { ...game, status: 'paused' as const }
+    }))
+    const tool = createManagePlaytestTool(() => ({ stop, rotate, rollback, pause }) as never)
     expect(tool.unrealBox.risk).toBe('destructive')
     expect(tool.unrealBox.requiresExplicitApproval).toBe(true)
 
@@ -173,7 +177,9 @@ describe('manage_playtest', () => {
     expect(await text({ action: 'new_link', game_id: 'g1' })).toContain('https://new.gdbox.app/')
     expect(await text({ action: 'rollback', game_id: 'g1', version_id: 'v0' })).toContain('v0')
     expect(rollback).toHaveBeenCalledWith('g1', 'v0')
-    expect(await text({ action: 'stop', game_id: 'g1' })).toContain('Stopped')
+    expect(await text({ action: 'delete', game_id: 'g1' })).toContain('Deleted')
+    expect(await text({ action: 'unpublish', game_id: 'g1' })).toContain('Unpublished')
+    expect(pause).toHaveBeenCalledWith('g1')
     expect(stop).toHaveBeenCalledWith('g1')
     await expect(tool.execute('c', { action: 'rollback', game_id: 'g1' } as never)).rejects.toThrow(
       'version_id'

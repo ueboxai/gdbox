@@ -1850,10 +1850,14 @@ declare global {
           import('../shared/playtest').PlaytestProjectState
         >
       >
+      overview: () => Promise<
+        import('../shared/playtest').PlaytestResult<import('../shared/playtest').PlaytestOverview>
+      >
       running: (projectPath: string) => Promise<boolean>
       publish: (
         projectPath: string,
-        title: string
+        title: string,
+        note?: string
       ) => Promise<
         import('../shared/playtest').PlaytestResult<import('../shared/playtest').PlaytestGame>
       >
@@ -1869,7 +1873,19 @@ declare global {
       ) => Promise<
         import('../shared/playtest').PlaytestResult<import('../shared/playtest').PlaytestGame>
       >
+      pause: (
+        gameId: string
+      ) => Promise<
+        import('../shared/playtest').PlaytestResult<import('../shared/playtest').PlaytestGame>
+      >
+      resume: (
+        gameId: string
+      ) => Promise<
+        import('../shared/playtest').PlaytestResult<import('../shared/playtest').PlaytestGame>
+      >
       stop: (gameId: string) => Promise<import('../shared/playtest').PlaytestResult<null>>
+      touchControls: (projectPath: string) => Promise<boolean>
+      setTouchControls: (projectPath: string, on: boolean) => Promise<void>
       onProgress: (
         handler: (progress: import('../shared/playtest').PlaytestProgress) => void
       ) => () => void

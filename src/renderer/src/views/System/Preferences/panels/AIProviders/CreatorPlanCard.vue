@@ -17,6 +17,7 @@ import AppCheckbox from '@renderer/components/AppCheckbox.vue'
 import AppModal from '@renderer/components/AppModal.vue'
 import CreatorPlanStorageRow from './CreatorPlanStorageRow.vue'
 import CreatorPlanPrices from './CreatorPlanPrices.vue'
+import PlaytestListModal from './PlaytestListModal.vue'
 import { Z_CONFIRM } from './modalLayers'
 import { message } from '@renderer/utils/messageManager'
 import { creatorPlanAPI } from '@renderer/api/creatorPlan'
@@ -45,6 +46,7 @@ const selected = ref<ModelRole[]>([])
 const storageSelected = ref(false)
 const applying = ref(false)
 const confirmingDisconnect = ref(false)
+const showPlaytests = ref(false)
 /** 断开时服务端没吊销成功：网页端 Key 列表的地址，提示用户手动吊销 */
 const revokeFailedUrl = ref<string | null>(null)
 
@@ -324,6 +326,9 @@ defineExpose({ startConnect })
           <AppButton variant="soft" @click="reimport">
             {{ $t('aiProvider.creatorPlan.reimport') }}
           </AppButton>
+          <AppButton variant="soft" @click="showPlaytests = true">
+            {{ $t('playtest.listTitle') }}
+          </AppButton>
         </template>
         <!-- Key 失效了也得能断开：不然要移除套餐、还原原绑定，只能先重新授权一遍 -->
         <AppButton
@@ -336,6 +341,8 @@ defineExpose({ startConnect })
         </AppButton>
       </div>
     </div>
+
+    <PlaytestListModal v-if="showPlaytests" v-model:open="showPlaytests" />
 
     <CreatorPlanPrices
       v-if="

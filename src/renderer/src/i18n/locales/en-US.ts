@@ -4798,8 +4798,16 @@ First work out why the install failed from the output above. If you can run comm
     rollback: 'Roll back',
     rotate: 'New link',
     rotateConfirm: 'Replace the link? The old link stops working right away',
-    stop: 'Stop publishing',
-    stopConfirm: 'Stop publishing? The link stops working and all versions are deleted',
+    pause: 'Unpublish',
+    resume: 'Republish',
+    delete: 'Delete',
+    deleteConfirm: 'Delete this playtest? The link stops working and all versions are deleted',
+    notePlaceholder: 'What changed',
+    plays: 'Opened {total} times · {recent} in the last 7 days',
+    touchControls: 'Show touch controls on phones',
+    quota: '{used} of {limit} playtests published',
+    listTitle: 'My playtests',
+    listEmpty: 'No playtests yet',
     stage: {
       template: 'Downloading export template',
       export: 'Exporting',
@@ -4808,6 +4816,7 @@ First work out why the install failed from the output above. If you can run comm
       publish: 'Publishing'
     },
     status: {
+      paused: 'Unpublished. The link does not open',
       suspended:
         'Your plan has expired. This playtest is stopped and will be deleted on {date}. Renew to restore it',
       takenDown: 'Taken down: {reason}'
@@ -4823,8 +4832,9 @@ First work out why the install failed from the output above. If you can run comm
       export_failed: 'Export failed',
       check_failed: 'The web export does not run',
       gamesLimitFree:
-        'Free users can publish {limit} playtest. Stop the existing one, or get a plan',
-      gamesLimit: 'You can publish up to {limit} playtests. Stop one first',
+        'Free users can publish {limit} playtest. Delete the existing one, or get a plan',
+      gamesLimit: 'You can publish up to {limit} playtests. Delete one first',
+      rateLimited: 'Too many publishes. Try again in {minutes} min',
       tooLarge: 'This version is {size}; the limit is {limit}',
       busy: 'This project is already publishing',
       unknown: 'Publish failed: {code}'

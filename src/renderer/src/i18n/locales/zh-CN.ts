@@ -4643,8 +4643,16 @@ export default {
     rollback: '回滚',
     rotate: '换链接',
     rotateConfirm: '换链接？旧链接会立刻失效',
-    stop: '停止发布',
-    stopConfirm: '停止发布？链接失效，全部版本删除',
+    pause: '下架',
+    resume: '重新上架',
+    delete: '删除',
+    deleteConfirm: '删除这个试玩？链接失效，全部版本删除',
+    notePlaceholder: '这次改了什么',
+    plays: '打开 {total} 次 · 近 7 天 {recent} 次',
+    touchControls: '手机上显示触屏按键',
+    quota: '已发布 {used} / {limit} 个试玩',
+    listTitle: '我的试玩',
+    listEmpty: '还没有发布试玩',
     stage: {
       template: '正在下载导出模板',
       export: '正在导出',
@@ -4653,6 +4661,7 @@ export default {
       publish: '正在发布'
     },
     status: {
+      paused: '已下架，链接打不开',
       suspended: '套餐已到期，这个试玩已停止，{date} 删除。续订后恢复',
       takenDown: '已被下架：{reason}'
     },
@@ -4666,8 +4675,9 @@ export default {
       template_unavailable: '没有这个 Godot 版本的网页导出模板',
       export_failed: '导出失败',
       check_failed: '导出的网页版运行不起来',
-      gamesLimitFree: '免费用户只能发 {limit} 个试玩：停掉已有的那个，或开通套餐',
-      gamesLimit: '最多发 {limit} 个试玩，先停掉一个',
+      gamesLimitFree: '免费用户只能发 {limit} 个试玩：删除已有的那个，或开通套餐',
+      gamesLimit: '最多发 {limit} 个试玩，先删除一个',
+      rateLimited: '发布太频繁，{minutes} 分钟后再试',
       tooLarge: '这个版本 {size}，上限 {limit}',
       busy: '这个项目正在发布',
       unknown: '发布失败：{code}'

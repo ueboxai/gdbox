@@ -91,11 +91,18 @@ project_organize(action: "group_projects", collection: "Godot 4.3", projects: [.
 - 失败时照工具的原话告诉用户原因（没连 Box Plan、超过大小上限、C# 项目等），不要换别的办法硬发。
 - 「我发了哪些」「还能发几个」「链接是什么」用 `playtest_status`（只读）：每个试玩的链接、状态、版本、
   对应的本机项目，以及额度和套餐到期日。被停的试玩会写明哪天删除。
-- 停止发布、换链接、回滚用 `manage_playtest`，`game_id`、`version_id` 先从 `playtest_status` 拿：
-  - `stop` 删掉全部版本、链接失效、腾出名额；
+- 下架、删除、换链接、回滚用 `manage_playtest`，`game_id`、`version_id` 先从 `playtest_status` 拿：
+  - `unpublish` 下架：链接打不开，版本留着，仍占名额；`republish` 原链接重新上架；
+  - `delete` 删掉全部版本、链接失效、腾出名额；
   - `new_link` 换一条新链接，旧链接马上失效，用来收回发得太广的链接；
   - `rollback` 把旧版本设成线上版本，链接不变。
-  只在用户要求时调用，每次都要用户当场批准。额度满了想发新的，先问用户停哪个，别自己挑。
+  只在用户要求时调用，每次都要用户当场批准。额度满了想发新的，先问用户删哪个，别自己挑；
+  下架不腾名额，要腾名额只能删除。
+- 更新版本：同一个项目再 `publish_playtest` 就是发新版本，链接不变，玩家下次打开就是新版。
+  用户说了这次改了什么就填进 `note`；版本号取项目设置里的 `application/config/version`，
+  用户要「标成 1.2 版」时先改这个设置再发布。
+- 手机：发布的网页版自带手机适配（手机纹理格式、按游戏的键盘绑定生成的触屏按键、横屏提示）。
+  用户不要触屏按键时 `touch_controls: false`。
 
 ### 把资产库的资产放进项目
 

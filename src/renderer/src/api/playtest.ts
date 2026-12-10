@@ -7,6 +7,7 @@
 
 import type {
   PlaytestGame,
+  PlaytestOverview,
   PlaytestProgress,
   PlaytestProjectState,
   PlaytestResult
@@ -16,11 +17,18 @@ export const playtestAPI = {
   state(projectPath: string): Promise<PlaytestResult<PlaytestProjectState>> {
     return window.api.playtest.state(projectPath)
   },
+  overview(): Promise<PlaytestResult<PlaytestOverview>> {
+    return window.api.playtest.overview()
+  },
   running(projectPath: string): Promise<boolean> {
     return window.api.playtest.running(projectPath)
   },
-  publish(projectPath: string, title: string): Promise<PlaytestResult<PlaytestGame>> {
-    return window.api.playtest.publish(projectPath, title)
+  publish(
+    projectPath: string,
+    title: string,
+    note?: string
+  ): Promise<PlaytestResult<PlaytestGame>> {
+    return window.api.playtest.publish(projectPath, title, note)
   },
   cancel(projectPath: string): Promise<void> {
     return window.api.playtest.cancel(projectPath)
@@ -31,8 +39,20 @@ export const playtestAPI = {
   rotate(gameId: string): Promise<PlaytestResult<PlaytestGame>> {
     return window.api.playtest.rotate(gameId)
   },
+  pause(gameId: string): Promise<PlaytestResult<PlaytestGame>> {
+    return window.api.playtest.pause(gameId)
+  },
+  resume(gameId: string): Promise<PlaytestResult<PlaytestGame>> {
+    return window.api.playtest.resume(gameId)
+  },
   stop(gameId: string): Promise<PlaytestResult<null>> {
     return window.api.playtest.stop(gameId)
+  },
+  touchControls(projectPath: string): Promise<boolean> {
+    return window.api.playtest.touchControls(projectPath)
+  },
+  setTouchControls(projectPath: string, on: boolean): Promise<void> {
+    return window.api.playtest.setTouchControls(projectPath, on)
   },
   onProgress(handler: (progress: PlaytestProgress) => void): () => void {
     return window.api.playtest.onProgress(handler)

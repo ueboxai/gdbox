@@ -2174,14 +2174,21 @@ const api = {
   /** 发布试玩（项目右键）。每个调用回 { ok, data | error } */
   playtest: {
     state: (projectPath: string) => ipcRenderer.invoke('playtest:state', projectPath),
+    overview: () => ipcRenderer.invoke('playtest:overview'),
     running: (projectPath: string) => ipcRenderer.invoke('playtest:running', projectPath),
-    publish: (projectPath: string, title: string) =>
-      ipcRenderer.invoke('playtest:publish', projectPath, title),
+    publish: (projectPath: string, title: string, note?: string) =>
+      ipcRenderer.invoke('playtest:publish', projectPath, title, note),
     cancel: (projectPath: string) => ipcRenderer.invoke('playtest:cancel', projectPath),
     rollback: (gameId: string, versionId: string) =>
       ipcRenderer.invoke('playtest:rollback', gameId, versionId),
     rotate: (gameId: string) => ipcRenderer.invoke('playtest:rotate', gameId),
+    pause: (gameId: string) => ipcRenderer.invoke('playtest:pause', gameId),
+    resume: (gameId: string) => ipcRenderer.invoke('playtest:resume', gameId),
     stop: (gameId: string) => ipcRenderer.invoke('playtest:stop', gameId),
+    touchControls: (projectPath: string) =>
+      ipcRenderer.invoke('playtest:touchControls', projectPath),
+    setTouchControls: (projectPath: string, on: boolean) =>
+      ipcRenderer.invoke('playtest:setTouchControls', projectPath, on),
     onProgress: (handler: (progress: unknown) => void) => {
       const listener = (_event: unknown, progress: unknown): void => handler(progress)
       ipcRenderer.on('playtest:progress', listener)

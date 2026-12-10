@@ -17,6 +17,7 @@ import type {
 } from '@core/shared/playtest'
 import { playtestAPI } from '@renderer/api/playtest'
 import AppButton from '@renderer/components/AppButton.vue'
+import AppCheckbox from '@renderer/components/AppCheckbox.vue'
 import AppModal from '@renderer/components/AppModal.vue'
 import AppProgress from '@renderer/components/AppProgress.vue'
 import { confirmDialog } from '@renderer/utils/dialog'
@@ -34,6 +35,8 @@ const progress = ref<PlaytestProgress | null>(null)
 const publishing = ref(false)
 const showMore = ref(false)
 const acting = ref(false)
+const note = ref('')
+const touchControls = ref(true)
 
 const game = computed<PlaytestGame | null>(() => (state.value?.connected ? state.value.game : null))
 
@@ -47,12 +50,14 @@ async function load(): Promise<void> {
   loading.value = true
   failure.value = null
   try {
-    const [result, running] = await Promise.all([
+    const [result, running, touch] = await Promise.all([
       playtestAPI.state(path),
-      playtestAPI.running(path)
+      playtestAPI.running(path),
+      playtestAPI.touchControls(path)
     ])
     if (path !== props.projectPath) return
     publishing.value = running
+    touchControls.value = touch
     if (result.ok) state.value = result.data
     else failure.value = result.error
   } finally {
@@ -64,6 +69,7 @@ watch(
   () => [props.open, props.projectPath] as const,
   ([open]) => {
     showMore.value = false
+    note.value = ''
     if (open) void load()
   }
 )
@@ -96,6 +102,10 @@ function failureText(f: PlaytestFailure): string {
         : t('playtest.errors.gamesLimit', { limit: d.limit })
     case 'too_large':
       return t('playtest.errors.tooLarge', { size: mb(d.bytes ?? 0), limit: mb(d.limit ?? 0) })
+    case 'rate_limited':
+      return t('playtest.errors.rateLimited', {
+        minutes: Math.max(1, Math.ceil((d.retry_after ?? 60) / 60))
+      })
     case 'suspended':
       return t('playtest.status.suspended', { date: date(d.delete_after ?? 0) })
     case 'taken_down':
@@ -131,8 +141,9 @@ async function publish(): Promise<void> {
   failure.value = null
   progress.value = null
   try {
-    const result = await playtestAPI.publish(path, props.projectName)
+    const result = await playtestAPI.publish(path, props.projectName, note.value)
     if (result.ok) {
+      note.value = ''
       if (state.value?.connected) state.value = { ...state.value, game: result.data }
       if (!props.open || path !== props.projectPath) message.success(t('playtest.published'))
     } else if (result.error.code !== 'cancelled') {
@@ -188,10 +199,25 @@ function rotate(): void {
   })
 }
 
+const pause = (): Promise<void> => act(() => playtestAPI.pause(game.value!.id))
+const resume = (): Promise<void> => act(() => playtestAPI.resume(game.value!.id))
+
+async function setTouch(on: boolean): Promise<void> {
+  touchControls.value = on
+  if (props.projectPath) await playtestAPI.setTouchControls(props.projectPath, on)
+}
+
+const plays = computed(() => game.value?.plays)
+const quota = computed(() =>
+  state.value?.connected
+    ? t('playtest.quota', { used: state.value.activeGames, limit: state.value.limits.games })
+    : ''
+)
+
 function stop(): void {
   confirmDialog({
-    title: t('playtest.stopConfirm'),
-    okText: t('playtest.stop'),
+    title: t('playtest.deleteConfirm'),
+    okText: t('playtest.delete'),
     cancelText: t('common.cancel'),
     danger: true,
     focusCancel: true,
@@ -200,7 +226,8 @@ function stop(): void {
       act(async () => {
         const result = await playtestAPI.stop(game.value!.id)
         return result.ok ? { ok: true as const, data: null } : result
-      })
+        // 名额数跟着变，重读一遍
+      }).then(load)
   })
 }
 </script>
@@ -237,7 +264,11 @@ function stop(): void {
             <a class="link" href="#" @click.prevent="openLink">{{ game.url }}</a>
             <AppButton size="small" @click="copyLink">{{ t('playtest.copy') }}</AppButton>
           </div>
-          <p v-if="game.status === 'suspended'" class="error">
+          <p v-if="plays && plays.total" class="muted">
+            {{ t('playtest.plays', { total: plays.total, recent: plays.last_7_days }) }}
+          </p>
+          <p v-if="game.status === 'paused'" class="muted">{{ t('playtest.status.paused') }}</p>
+          <p v-else-if="game.status === 'suspended'" class="error">
             {{ t('playtest.status.suspended', { date: date(game.delete_after ?? 0) }) }}
           </p>
           <p v-else-if="game.status === 'taken_down'" class="error">
@@ -260,6 +291,15 @@ function stop(): void {
           <pre v-if="failureLines.length" class="lines">{{ failureLines.join('\n') }}</pre>
         </div>
 
+        <textarea
+          v-if="!publishing && (!game || ['live', 'paused', 'empty'].includes(game.status))"
+          v-model="note"
+          class="note"
+          rows="2"
+          maxlength="500"
+          :placeholder="t('playtest.notePlaceholder')"
+        />
+
         <div class="actions">
           <AppButton
             v-if="game && game.status !== 'empty' && !publishing"
@@ -269,24 +309,29 @@ function stop(): void {
             {{ t('playtest.more') }}
           </AppButton>
           <AppButton v-if="publishing" @click="cancel">{{ t('common.cancel') }}</AppButton>
-          <AppButton
-            v-else-if="!game || game.status === 'live' || game.status === 'empty'"
-            variant="primary"
-            :disabled="acting"
-            @click="publish"
-          >
-            {{ game && game.status === 'live' ? t('playtest.publishNew') : t('playtest.publish') }}
-          </AppButton>
+          <template v-else-if="!game || ['live', 'paused', 'empty'].includes(game.status)">
+            <AppButton v-if="game?.status === 'paused'" :disabled="acting" @click="resume">
+              {{ t('playtest.resume') }}
+            </AppButton>
+            <AppButton variant="primary" :disabled="acting" @click="publish">
+              {{
+                game && game.status !== 'empty' ? t('playtest.publishNew') : t('playtest.publish')
+              }}
+            </AppButton>
+          </template>
         </div>
 
         <div v-if="showMore && game" class="more">
           <ul v-if="game.versions.length" class="versions">
             <li v-for="v in game.versions" :key="v.id">
-              <span>{{ dateTime(v.published_at) }}</span>
+              <span class="version">
+                <span>{{ v.label ? `${v.label} · ` : '' }}{{ dateTime(v.published_at) }}</span>
+                <span v-if="v.note" class="muted">{{ v.note }}</span>
+              </span>
               <span class="muted">{{ mb(v.bytes) }}</span>
               <span v-if="v.live" class="muted">{{ t('playtest.current') }}</span>
               <AppButton
-                v-else-if="game.status === 'live'"
+                v-else-if="game.status === 'live' || game.status === 'paused'"
                 size="small"
                 :disabled="acting"
                 @click="rollback(v.id)"
@@ -295,6 +340,10 @@ function stop(): void {
               </AppButton>
             </li>
           </ul>
+          <AppCheckbox :checked="touchControls" @update:checked="setTouch">
+            {{ t('playtest.touchControls') }}
+          </AppCheckbox>
+          <p v-if="quota" class="muted">{{ quota }}</p>
           <div class="more-actions">
             <AppButton
               v-if="game.status !== 'taken_down'"
@@ -304,8 +353,11 @@ function stop(): void {
             >
               {{ t('playtest.rotate') }}
             </AppButton>
+            <AppButton v-if="game.status === 'live'" size="small" :disabled="acting" @click="pause">
+              {{ t('playtest.pause') }}
+            </AppButton>
             <AppButton size="small" danger :disabled="acting" @click="stop">
-              {{ t('playtest.stop') }}
+              {{ t('playtest.delete') }}
             </AppButton>
           </div>
         </div>
@@ -401,6 +453,24 @@ function stop(): void {
 
 .versions li > :first-child {
   flex: 1;
+}
+
+.version {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.note {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-sunken);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  resize: vertical;
 }
 
 .more-actions {
