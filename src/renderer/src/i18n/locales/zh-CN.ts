@@ -4675,7 +4675,7 @@ export default {
     fact: {
       version: '版本',
       opens: '打开次数',
-      recent: '近 7 天 {n}',
+      recent: '近 7 天',
       mirror: '国内加速',
       quota: '名额',
       sizeLimit: '每个最大 {size}'

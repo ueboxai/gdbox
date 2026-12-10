@@ -4831,7 +4831,7 @@ First work out why the install failed from the output above. If you can run comm
     fact: {
       version: 'Version',
       opens: 'Opens',
-      recent: '{n} in 7 days',
+      recent: 'Last 7 days',
       mirror: 'China speed-up',
       quota: 'Quota',
       sizeLimit: 'up to {size} each'

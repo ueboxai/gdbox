@@ -60,12 +60,47 @@ const TIMEOUT_MS = 90_000
 const COVER_DELAY_MS = 4_000
 const COVER_WIDTH = 1200
 
+/**
+ * 去掉四周纯黑的边，回剩下那块的位置。`bitmap` 是 BGRA，每像素 4 字节。
+ * 整张都黑（还没画出来）时原样返回。隔 4 个像素抽查一次，够用也快
+ */
+export function contentBounds(
+  bitmap: Buffer,
+  size: { width: number; height: number }
+): { x: number; y: number; width: number; height: number } {
+  const { width, height } = size
+  const dark = (x: number, y: number): boolean => {
+    const i = (y * width + x) * 4
+    return bitmap[i] < 16 && bitmap[i + 1] < 16 && bitmap[i + 2] < 16
+  }
+  const rowDark = (y: number): boolean => {
+    for (let x = 0; x < width; x += 4) if (!dark(x, y)) return false
+    return true
+  }
+  const colDark = (x: number, top: number, bottom: number): boolean => {
+    for (let y = top; y < bottom; y += 4) if (!dark(x, y)) return false
+    return true
+  }
+  let top = 0
+  while (top < height && rowDark(top)) top++
+  if (top === height) return { x: 0, y: 0, width, height }
+  let bottom = height
+  while (bottom > top && rowDark(bottom - 1)) bottom--
+  let left = 0
+  while (left < width && colDark(left, top, bottom)) left++
+  let right = width
+  while (right > left && colDark(right - 1, top, bottom)) right--
+  return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
 async function captureCover(window: BrowserWindow, signal?: AbortSignal): Promise<Buffer | null> {
   await new Promise((resolve) => setTimeout(resolve, COVER_DELAY_MS))
   if (signal?.aborted || window.isDestroyed()) return null
   try {
-    const image = await window.webContents.capturePage(undefined, { stayHidden: true })
-    if (image.isEmpty()) return null
+    const captured = await window.webContents.capturePage(undefined, { stayHidden: true })
+    if (captured.isEmpty()) return null
+    // Godot 按比例放大时四周留黑边，封面只要画面本身
+    const image = captured.crop(contentBounds(captured.toBitmap(), captured.getSize()))
     const { width } = image.getSize()
     return (width > COVER_WIDTH ? image.resize({ width: COVER_WIDTH }) : image).toJPEG(82)
   } catch {

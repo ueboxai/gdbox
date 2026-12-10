@@ -4,20 +4,27 @@
  * 设计见 docs/云端工作台设计-2026-12-08.md 第 12 节，服务端见 apps/playtest-host。
  *
  * 三种样子：
- * - 没发布过：项目、版本、名额、手机触屏开关、发布规范，主按钮「发布」；
+ * - 没发布过：横幅（项目名）、版本 / Godot / 名额三格、手机触屏开关、发布规范，主按钮「发布」；
  * - 发布中：六步各自的状态，上传带进度；
- * - 发布过：封面、状态、版本、打开次数、国内加速、扫码试玩和链接，主按钮「复制链接」；
- *   版本记录和设置分两页，「发布新版本」展开后才出更新说明。
+ * - 发布过：封面横幅（标题、状态、版本叠在上面，右上角「⋯」里是换链接 / 下架 / 删除）、
+ *   打开次数 / 当前版本 / 国内加速三格、链接和扫码、版本记录；主按钮「复制链接」，
+ *   「发布新版本」展开后才出更新说明和触屏开关（它是导出选项，只影响下一次发布）。
+ * 名额放在底栏左边。
  *
  * 弹窗常驻在项目区里，关掉不打断正在进行的发布；再打开同一个项目接着看进度。
  */
 import {
   PhArrowSquareOut,
+  PhArrowsClockwise,
   PhCheck,
   PhCircle,
   PhCircleNotch,
   PhCopy,
-  PhGameController
+  PhDotsThree,
+  PhEyeSlash,
+  PhGameController,
+  PhPlay,
+  PhTrash
 } from '@phosphor-icons/vue'
 import { encode } from 'uqr'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -36,8 +43,10 @@ import AppAlert from '@renderer/components/AppAlert.vue'
 import AppButton from '@renderer/components/AppButton.vue'
 import AppCheckbox from '@renderer/components/AppCheckbox.vue'
 import AppModal from '@renderer/components/AppModal.vue'
+import AppDropdown from '@renderer/components/AppDropdown.vue'
+import AppMenu from '@renderer/components/AppMenu.vue'
+import AppMenuItem from '@renderer/components/AppMenuItem.vue'
 import AppProgress from '@renderer/components/AppProgress.vue'
-import AppSegmented from '@renderer/components/AppSegmented.vue'
 import AppSwitch from '@renderer/components/AppSwitch.vue'
 import AppTag from '@renderer/components/AppTag.vue'
 import type { TagTone } from '@renderer/components/AppTag.types'
@@ -60,7 +69,6 @@ const touchControls = ref(true)
 const agreed = ref(false)
 /** 已发布时点了「发布新版本」：展开更新说明，主按钮换成「发布」 */
 const composing = ref(false)
-const tab = ref<'versions' | 'settings'>('versions')
 const coverFailed = ref(false)
 
 const connected = computed(() => (state.value?.connected ? state.value : null))
@@ -110,7 +118,6 @@ watch(
     note.value = ''
     agreed.value = false
     composing.value = false
-    tab.value = 'versions'
     if (open) void load()
   }
 )
@@ -157,9 +164,12 @@ const statusTone = computed<TagTone>(() => {
   }
 })
 
-const coverUrl = computed(() =>
-  game.value && !coverFailed.value ? `${game.value.url}index.cover.jpg` : null
-)
+// 封面跟着当前版本换，带上版本号免得显示上一版的缓存
+const coverUrl = computed(() => {
+  if (!game.value || coverFailed.value) return null
+  const version = game.value.versions.find((v) => v.live)?.id ?? ''
+  return `${game.value.url}index.cover.jpg?v=${version}`
+})
 
 /** 扫码试玩。黑块拼一条 path，纠错用 L：屏幕上的码不缺角，越疏越好对焦 */
 const qr = computed(() => {
@@ -182,7 +192,9 @@ const quota = computed(() =>
       })
     : ''
 )
-const sizeLimit = computed(() => (connected.value ? mb(connected.value.limits.bytes) : ''))
+const sizeLimit = computed(() =>
+  connected.value ? `${Math.round(connected.value.limits.bytes / 1024 / 1024)} MB` : ''
+)
 
 // ── 错误 ─────────────────────────────────────────────────────────────────────
 
@@ -332,6 +344,13 @@ async function setTouch(on: boolean): Promise<void> {
   if (props.projectPath) await playtestAPI.setTouchControls(props.projectPath, on)
 }
 
+function onMenu(key: string): void {
+  if (key === 'rotate') rotate()
+  else if (key === 'pause') void pause()
+  else if (key === 'resume') void resume()
+  else if (key === 'delete') remove()
+}
+
 function remove(): void {
   confirmDialog({
     title: t('playtest.deleteConfirm'),
@@ -354,7 +373,7 @@ function remove(): void {
   <AppModal
     :open="open"
     :title="t('playtest.title')"
-    :width="640"
+    :width="600"
     @update:open="(v: boolean) => emit('update:open', v)"
   >
     <div class="playtest">
@@ -362,7 +381,7 @@ function remove(): void {
 
       <!-- 没连 Box Plan -->
       <div v-else-if="needsConnect" class="connect">
-        <PhGameController :size="32" weight="duotone" class="connect-icon" />
+        <PhGameController :size="40" weight="duotone" class="connect-icon" />
         <p>
           {{
             t(
@@ -375,73 +394,154 @@ function remove(): void {
       </div>
 
       <!-- 发布中 -->
-      <ol v-else-if="publishing" class="steps">
-        <li v-for="stage in STAGES" :key="stage" :class="`step step--${stageState(stage)}`">
-          <span class="step-icon">
-            <PhCheck v-if="stageState(stage) === 'done'" :size="14" weight="bold" />
-            <PhCircleNotch
-              v-else-if="stageState(stage) === 'active'"
-              :size="16"
-              class="spin"
-              weight="bold"
-            />
-            <PhCircle v-else :size="12" />
-          </span>
-          <span class="step-body">
-            <span class="step-name">{{ t(`playtest.step.${stage}`) }}</span>
-            <template v-if="stageState(stage) === 'active' && stageAmount">
-              <AppProgress
-                v-if="stagePercent !== null"
-                :percent="stagePercent"
-                size="small"
-                :show-info="false"
+      <section v-else-if="publishing" class="publishing">
+        <div class="banner banner--blank">
+          <div class="banner-foot">
+            <span class="banner-title">{{ game?.title || projectName }}</span>
+          </div>
+        </div>
+        <ol class="steps">
+          <li v-for="stage in STAGES" :key="stage" :class="`step step--${stageState(stage)}`">
+            <span class="step-icon">
+              <PhCheck v-if="stageState(stage) === 'done'" :size="12" weight="bold" />
+              <PhCircleNotch
+                v-else-if="stageState(stage) === 'active'"
+                :size="16"
+                class="spin"
+                weight="bold"
               />
-              <span class="muted small">{{ stageAmount }}</span>
-            </template>
-          </span>
-        </li>
-      </ol>
+              <PhCircle v-else :size="8" weight="fill" />
+            </span>
+            <span class="step-name">{{ t(`playtest.step.${stage}`) }}</span>
+            <span v-if="stageState(stage) === 'active' && stageAmount" class="step-amount">
+              {{ stageAmount }}
+            </span>
+            <AppProgress
+              v-if="stageState(stage) === 'active' && stagePercent !== null"
+              class="step-bar"
+              :percent="stagePercent"
+              size="small"
+              :show-info="false"
+            />
+          </li>
+        </ol>
+      </section>
 
       <template v-else>
-        <AppAlert v-if="statusAlert" type="warning" :message="statusAlert" show-icon />
-
-        <!-- 已发布：封面、信息、扫码 -->
-        <section v-if="published && game" class="hero">
-          <div class="cover">
-            <img v-if="coverUrl" :src="coverUrl" alt="" @error="coverFailed = true" />
-            <PhGameController v-else :size="36" weight="duotone" />
-          </div>
-          <div class="facts">
-            <div class="title-row">
-              <span class="title">{{ game.title }}</span>
-              <AppTag :tone="statusTone" size="small">
+        <!-- 横幅：发布过的是封面，没发布过的是项目名 -->
+        <div class="banner" :class="{ 'banner--blank': !published || !coverUrl }">
+          <template v-if="published && coverUrl">
+            <img class="banner-ambient" :src="coverUrl" alt="" aria-hidden="true" />
+            <img
+              class="banner-image"
+              :src="coverUrl"
+              :alt="game?.title"
+              @error="coverFailed = true"
+            />
+          </template>
+          <PhGameController v-else class="banner-icon" :size="44" weight="duotone" />
+          <div class="banner-foot">
+            <div class="banner-heading">
+              <span class="banner-title">{{ published ? game?.title : projectName }}</span>
+              <AppTag v-if="published && game" :tone="statusTone" size="small">
                 {{ t(`playtest.statusName.${game.status}`) }}
               </AppTag>
             </div>
-            <dl class="fact-list">
-              <dt>{{ t('playtest.fact.version') }}</dt>
-              <dd>
-                {{ live?.label || '—' }}
-                <span v-if="live" class="muted">
-                  · {{ dateTime(live.published_at) }} · {{ mb(live.bytes) }}</span
-                >
-              </dd>
-              <dt>{{ t('playtest.fact.opens') }}</dt>
-              <dd>
-                {{ game.plays?.total ?? 0 }}
-                <span class="muted">
-                  · {{ t('playtest.fact.recent', { n: game.plays?.last_7_days ?? 0 }) }}
-                </span>
-              </dd>
-              <template v-if="game.mirror">
-                <dt>{{ t('playtest.fact.mirror') }}</dt>
-                <dd :class="{ muted: game.mirror !== 'on' }">
-                  {{ t(`playtest.mirrorState.${game.mirror}`) }}
-                </dd>
-              </template>
-            </dl>
+            <span v-if="published && live" class="banner-meta">
+              <template v-if="live.label">{{ live.label }} · </template
+              >{{ dateTime(live.published_at) }} · {{ mb(live.bytes) }}
+            </span>
           </div>
-          <div v-if="qr" class="qr-frame" :title="t('playtest.scan')">
+          <div v-if="published && game" class="banner-menu">
+            <AppDropdown :trigger="['click']" placement="bottomRight">
+              <button class="icon-button" type="button" :aria-label="t('playtest.more')">
+                <PhDotsThree :size="20" weight="bold" />
+              </button>
+              <template #overlay>
+                <AppMenu @click="(info: { key: string | number }) => onMenu(String(info.key))">
+                  <AppMenuItem item-key="rotate" :disabled="acting || game.status === 'taken_down'">
+                    <template #icon><PhArrowsClockwise /></template>
+                    {{ t('playtest.rotate') }}
+                  </AppMenuItem>
+                  <AppMenuItem v-if="game.status === 'paused'" item-key="resume" :disabled="acting">
+                    <template #icon><PhPlay /></template>
+                    {{ t('playtest.resume') }}
+                  </AppMenuItem>
+                  <AppMenuItem v-else item-key="pause" :disabled="acting || game.status !== 'live'">
+                    <template #icon><PhEyeSlash /></template>
+                    {{ t('playtest.pause') }}
+                  </AppMenuItem>
+                  <AppMenuItem item-key="delete" danger :disabled="acting">
+                    <template #icon><PhTrash /></template>
+                    {{ t('playtest.delete') }}
+                  </AppMenuItem>
+                </AppMenu>
+              </template>
+            </AppDropdown>
+          </div>
+        </div>
+
+        <AppAlert v-if="statusAlert" type="warning" :message="statusAlert" show-icon />
+
+        <!-- 三格数字 -->
+        <div class="stats">
+          <template v-if="published && game">
+            <div class="stat">
+              <span class="stat-value">{{ game.plays?.total ?? 0 }}</span>
+              <span class="stat-label">{{ t('playtest.fact.opens') }}</span>
+            </div>
+            <div class="stat">
+              <span class="stat-value">{{ game.plays?.last_7_days ?? 0 }}</span>
+              <span class="stat-label">{{ t('playtest.fact.recent') }}</span>
+            </div>
+            <div v-if="game.mirror" class="stat">
+              <span class="stat-value" :class="{ 'stat-value--off': game.mirror !== 'on' }">
+                {{ t(`playtest.mirrorState.${game.mirror}`) }}
+              </span>
+              <span class="stat-label">{{ t('playtest.fact.mirror') }}</span>
+            </div>
+          </template>
+          <template v-else>
+            <div class="stat">
+              <span class="stat-value">{{ connected?.projectVersion || '—' }}</span>
+              <span class="stat-label">{{ t('playtest.fact.version') }}</span>
+            </div>
+            <div class="stat">
+              <span class="stat-value">
+                {{ connected?.godotVersion?.split('.').slice(0, 3).join('.') || '—' }}
+              </span>
+              <span class="stat-label">Godot</span>
+            </div>
+            <div class="stat">
+              <span class="stat-value">
+                {{ connected ? `${connected.activeGames} / ${connected.limits.games}` : '—' }}
+              </span>
+              <span class="stat-label">
+                {{ t('playtest.fact.quota') }}
+                <span class="stat-sub"
+                  >· {{ t('playtest.fact.sizeLimit', { size: sizeLimit }) }}</span
+                >
+              </span>
+            </div>
+          </template>
+        </div>
+
+        <!-- 链接和扫码 -->
+        <div v-if="published && game" class="share">
+          <div class="share-main">
+            <span class="share-url" :title="game.url">{{ game.url }}</span>
+            <div class="share-actions">
+              <AppButton size="small" variant="soft" @click="copyLink">
+                <template #icon><PhCopy /></template>
+                {{ t('playtest.copy') }}
+              </AppButton>
+              <AppButton size="small" variant="text" @click="openLink">
+                <template #icon><PhArrowSquareOut /></template>
+                {{ t('playtest.open') }}
+              </AppButton>
+            </div>
+          </div>
+          <div v-if="qr" class="share-qr">
             <svg
               class="qr"
               :viewBox="`0 0 ${qr.size} ${qr.size}`"
@@ -451,43 +551,8 @@ function remove(): void {
             >
               <path :d="qr.d" />
             </svg>
-            <span class="qr-label">{{ t('playtest.scan') }}</span>
           </div>
-        </section>
-
-        <!-- 链接 -->
-        <div v-if="published && game" class="link-bar">
-          <span class="link-text" :title="game.url">{{ game.url }}</span>
-          <AppButton size="small" variant="text" :aria-label="t('playtest.copy')" @click="copyLink">
-            <PhCopy :size="16" />
-          </AppButton>
-          <AppButton size="small" variant="text" :aria-label="t('playtest.open')" @click="openLink">
-            <PhArrowSquareOut :size="16" />
-          </AppButton>
         </div>
-
-        <!-- 没发布过：要发布的是什么、名额 -->
-        <section v-if="!published" class="hero hero--new">
-          <div class="cover"><PhGameController :size="36" weight="duotone" /></div>
-          <div class="facts">
-            <div class="title-row">
-              <span class="title">{{ projectName }}</span>
-            </div>
-            <dl class="fact-list">
-              <dt>{{ t('playtest.fact.version') }}</dt>
-              <dd>{{ connected?.projectVersion || '—' }}</dd>
-              <dt>Godot</dt>
-              <dd>{{ connected?.godotVersion?.split('.').slice(0, 3).join('.') || '—' }}</dd>
-              <dt>{{ t('playtest.fact.quota') }}</dt>
-              <dd>
-                {{ quota
-                }}<span class="muted">
-                  · {{ t('playtest.fact.sizeLimit', { size: sizeLimit }) }}</span
-                >
-              </dd>
-            </dl>
-          </div>
-        </section>
 
         <AppAlert v-if="failure" type="error" :message="failureText(failure)" show-icon>
           <template v-if="failureLines.length" #description>
@@ -495,47 +560,51 @@ function remove(): void {
           </template>
         </AppAlert>
 
-        <!-- 发布新版本时的更新说明 -->
-        <textarea
-          v-if="composing"
-          v-model="note"
-          class="note"
-          rows="3"
-          maxlength="500"
-          :placeholder="t('playtest.notePlaceholder')"
-        />
-
-        <!-- 没发布过：发布前的两项 -->
-        <div v-if="!published" class="options">
-          <div class="option-row">
+        <!-- 发布选项：第一次发布，或点了「发布新版本」 -->
+        <div v-if="!published || composing" class="panel">
+          <textarea
+            v-if="composing"
+            v-model="note"
+            class="note"
+            rows="3"
+            maxlength="500"
+            :placeholder="t('playtest.notePlaceholder')"
+          />
+          <label class="panel-row">
             <span>{{ t('playtest.touchControls') }}</span>
             <AppSwitch :checked="touchControls" size="small" @update:checked="setTouch" />
+          </label>
+          <div v-if="rules" class="panel-row">
+            <AppCheckbox v-model:checked="agreed">
+              {{ t('playtest.rulesAgree') }}
+              <a href="#" class="inline-link" @click.prevent.stop="openRules">{{
+                t('playtest.rulesName')
+              }}</a>
+            </AppCheckbox>
           </div>
-          <AppCheckbox v-if="rules" v-model:checked="agreed">
-            {{ t('playtest.rulesAgree') }}
-            <a href="#" @click.prevent.stop="openRules">{{ t('playtest.rulesName') }}</a>
-          </AppCheckbox>
         </div>
 
-        <!-- 已发布：版本记录 / 设置 -->
-        <template v-if="published && game && !composing">
-          <AppSegmented v-model="tab" :options="['versions', 'settings'] as const">
-            <template #default="{ option }">{{ t(`playtest.tab.${option}`) }}</template>
-          </AppSegmented>
-
-          <ul v-if="tab === 'versions'" class="versions">
+        <!-- 版本记录 -->
+        <section v-if="published && game && !composing" class="history">
+          <header class="section-head">
+            <span>{{ t('playtest.tab.versions') }}</span>
+            <span class="muted">{{ game.versions.length }}</span>
+          </header>
+          <ul class="versions">
             <li v-for="v in game.versions" :key="v.id" :class="{ current: v.live }">
+              <span class="version-dot" />
               <div class="version-main">
                 <span class="version-title">
                   {{ v.label || dateTime(v.published_at) }}
-                  <span v-if="v.label" class="muted small">{{ dateTime(v.published_at) }}</span>
+                  <span v-if="v.label" class="version-time">{{ dateTime(v.published_at) }}</span>
                 </span>
                 <span v-if="v.note" class="version-note">{{ v.note }}</span>
               </div>
-              <span class="muted small">{{ mb(v.bytes) }}</span>
+              <span class="version-size">{{ mb(v.bytes) }}</span>
               <AppTag v-if="v.live" tone="info" size="small">{{ t('playtest.current') }}</AppTag>
               <AppButton
                 v-else-if="game.status === 'live' || game.status === 'paused'"
+                class="version-rollback"
                 size="small"
                 variant="text"
                 :disabled="acting"
@@ -545,54 +614,16 @@ function remove(): void {
               </AppButton>
             </li>
           </ul>
-
-          <div v-else class="settings">
-            <div class="option-row">
-              <span>{{ t('playtest.touchControls') }}</span>
-              <AppSwitch :checked="touchControls" size="small" @update:checked="setTouch" />
-            </div>
-            <div class="option-row">
-              <span>{{ t('playtest.fact.quota') }}</span>
-              <span class="muted"
-                >{{ quota }} · {{ t('playtest.fact.sizeLimit', { size: sizeLimit }) }}</span
-              >
-            </div>
-            <div class="danger-row">
-              <AppButton
-                size="small"
-                :disabled="acting || game.status === 'taken_down'"
-                @click="rotate"
-              >
-                {{ t('playtest.rotate') }}
-              </AppButton>
-              <AppButton
-                v-if="game.status === 'paused'"
-                size="small"
-                :disabled="acting"
-                @click="resume"
-              >
-                {{ t('playtest.resume') }}
-              </AppButton>
-              <AppButton
-                v-else
-                size="small"
-                :disabled="acting || game.status !== 'live'"
-                @click="pause"
-              >
-                {{ t('playtest.pause') }}
-              </AppButton>
-              <span class="spacer" />
-              <AppButton size="small" danger :disabled="acting" @click="remove">
-                {{ t('playtest.delete') }}
-              </AppButton>
-            </div>
-          </div>
-        </template>
+        </section>
       </template>
     </div>
 
     <template #footer>
       <div class="footer">
+        <span v-if="published && !publishing && !needsConnect" class="footer-quota">
+          {{ quota }}
+        </span>
+        <span class="spacer" />
         <template v-if="needsConnect">
           <AppButton variant="primary" @click="connect">{{ t('playtest.connect') }}</AppButton>
         </template>
@@ -626,9 +657,6 @@ function remove(): void {
           >
             {{ t('playtest.resume') }}
           </AppButton>
-          <AppButton v-else variant="primary" @click="copyLink">
-            {{ t('playtest.copy') }}
-          </AppButton>
         </template>
       </div>
     </template>
@@ -652,8 +680,8 @@ function remove(): void {
   color: var(--color-text-muted);
 }
 
-.small {
-  font-size: var(--font-size-xs);
+.spacer {
+  flex: 1;
 }
 
 /* ── 没连 Box Plan ── */
@@ -662,7 +690,8 @@ function remove(): void {
   flex-direction: column;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-6) 0;
+  padding: var(--space-8) 0 var(--space-6);
+  color: var(--color-text-secondary);
   text-align: center;
 }
 
@@ -670,76 +699,209 @@ function remove(): void {
   color: var(--color-text-muted);
 }
 
-/* ── 封面 + 信息 + 扫码 ── */
-.hero {
-  display: flex;
-  gap: var(--space-4);
-  align-items: stretch;
-}
-
-.cover {
-  flex: none;
+/* ── 横幅 ── */
+.banner {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 192px;
-  aspect-ratio: 16 / 9;
+  height: 208px;
   overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-sunken);
+  isolation: isolate;
+}
+
+/* 没有封面时：一层很淡的强调色光晕，不是一块死灰 */
+.banner--blank {
+  background:
+    radial-gradient(
+      120% 90% at 20% 0%,
+      color-mix(in srgb, var(--color-accent-solid) 22%, transparent),
+      transparent 60%
+    ),
+    var(--color-bg-sunken);
+}
+
+.publishing .banner {
+  height: 112px;
+}
+
+/* 截图常带黑边：后面垫一层放大、模糊的同一张图，前面完整放截图 */
+.banner-ambient {
+  position: absolute;
+  inset: -24px;
+  width: calc(100% + 48px);
+  height: calc(100% + 48px);
+  object-fit: cover;
+  filter: blur(24px) saturate(1.2);
+  opacity: 0.55;
+  z-index: -2;
+}
+
+.banner-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  z-index: -1;
+}
+
+.banner-icon {
+  color: var(--color-text-muted);
+  margin-bottom: var(--space-8);
+}
+
+.banner-foot {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-8) var(--space-4) var(--space-3);
+}
+
+/* 压在截图上的字：底下垫一层暗色渐变，字用白色，深浅主题都一样 */
+.banner:not(.banner--blank) .banner-foot {
+  background: linear-gradient(to top, var(--color-bg-overlay), transparent);
+  color: var(--color-text-on-solid);
+}
+
+.banner:not(.banner--blank) .banner-meta {
+  color: color-mix(in srgb, var(--color-text-on-solid) 75%, transparent);
+}
+
+.banner-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.banner-title {
+  overflow: hidden;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.banner-meta {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.banner-menu {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-bg-overlay) 70%, transparent);
+  color: var(--color-text-on-solid);
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: background-color 0.15s ease;
+}
+
+.icon-button:hover {
+  background: var(--color-bg-overlay);
+}
+
+.icon-button:focus-visible {
+  outline: 2px solid var(--color-accent-solid);
+  outline-offset: 2px;
+}
+
+/* ── 三格数字 ── */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-md);
   background: var(--color-bg-sunken);
+}
+
+.stat-value {
+  overflow: hidden;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stat-value--off {
   color: var(--color-text-muted);
 }
 
-.cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.stat-label {
+  overflow: hidden;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.facts {
+.stat-sub {
+  color: var(--color-text-muted);
+  opacity: 0.8;
+}
+
+/* ── 链接和扫码 ── */
+.share {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.share-main {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  justify-content: center;
+  gap: var(--space-3);
+  padding-left: var(--space-1);
 }
 
-.title-row {
+.share-url {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-actions {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
+  gap: var(--space-1);
 }
 
-.title {
-  overflow: hidden;
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.fact-list {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  column-gap: var(--space-3);
-  row-gap: var(--space-1);
-  margin: 0;
-}
-
-.fact-list dt {
-  color: var(--color-text-muted);
-}
-
-.fact-list dd {
-  margin: 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.qr-frame {
+.share-qr {
   flex: none;
   display: flex;
   flex-direction: column;
@@ -748,64 +910,186 @@ function remove(): void {
 }
 
 .qr {
-  width: 96px;
-  height: 96px;
-  padding: var(--space-1);
-  border-radius: var(--radius-md);
+  width: 76px;
+  height: 76px;
+  padding: 3px;
+  border-radius: var(--radius-sm);
   background: var(--color-text-on-solid);
-  fill: var(--color-bg-overlay);
+  fill: var(--n-950);
 }
 
-.qr-label {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-}
-
-/* ── 链接 ── */
-.link-bar {
+/* ── 发布选项 ── */
+.panel {
   display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
   background: var(--color-bg-sunken);
 }
 
-.link-text {
+.panel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 28px;
+  cursor: default;
+}
+
+.inline-link {
+  color: var(--color-accent-solid);
+}
+
+.note {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  resize: vertical;
+  transition: border-color 0.15s ease;
+}
+
+.note:focus {
+  border-color: var(--color-accent-solid);
+  outline: none;
+}
+
+/* ── 版本记录 ── */
+.history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.section-head {
+  display: flex;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.versions {
+  display: flex;
+  flex-direction: column;
+  max-height: 196px;
+  margin: 0;
+  padding: var(--space-1) 0;
+  overflow-y: auto;
+  list-style: none;
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-sunken);
+}
+
+.versions li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+}
+
+.version-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-border);
+}
+
+.versions li.current .version-dot {
+  background: var(--color-success-solid);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-success-solid) 25%, transparent);
+}
+
+.version-main {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  font-family: var(--font-mono);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.version-title {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  font-weight: 500;
+}
+
+.version-time,
+.version-size {
   font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.version-note {
+  overflow: hidden;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.version-rollback {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.versions li:hover .version-rollback,
+.version-rollback:focus-visible {
+  opacity: 1;
+}
+
 /* ── 发布中 ── */
+.publishing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
 .steps {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
   margin: 0;
   padding: var(--space-2) 0;
   list-style: none;
 }
 
 .step {
-  display: flex;
-  gap: var(--space-3);
-  align-items: flex-start;
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  align-items: center;
+  column-gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+/* 步骤之间的竖线 */
+.step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 11.5px;
+  top: calc(50% + 12px);
+  height: calc(100% - 24px);
+  width: 1px;
+  background: var(--color-border-subtle);
 }
 
 .step-icon {
-  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
+  color: var(--color-text-muted);
 }
 
 .step--done .step-icon {
@@ -817,24 +1101,32 @@ function remove(): void {
   color: var(--color-accent-solid);
 }
 
-.step--pending {
+.step-name {
   color: var(--color-text-muted);
 }
 
-.step-body {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
+.step--done .step-name {
+  color: var(--color-text-secondary);
 }
 
 .step--active .step-name {
+  color: var(--color-text-primary);
   font-weight: 600;
 }
 
+.step-amount {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.step-bar {
+  grid-column: 2 / 4;
+  margin-top: var(--space-1);
+}
+
 .spin {
-  animation: spin 1s linear infinite;
+  animation: spin 0.9s linear infinite;
 }
 
 @keyframes spin {
@@ -843,93 +1135,7 @@ function remove(): void {
   }
 }
 
-/* ── 选项、设置 ── */
-.options,
-.settings {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.option-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: 28px;
-}
-
-.danger-row {
-  display: flex;
-  gap: var(--space-2);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--color-border-subtle);
-}
-
-.spacer {
-  flex: 1;
-}
-
-.settings .option-row + .option-row {
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--color-border-subtle);
-}
-
-/* ── 版本记录 ── */
-.versions {
-  display: flex;
-  flex-direction: column;
-  max-height: 220px;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.versions li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) 0;
-}
-
-.versions li + li {
-  border-top: 1px solid var(--color-border-subtle);
-}
-
-.version-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.version-title {
-  display: flex;
-  gap: var(--space-2);
-  align-items: baseline;
-}
-
-.version-note {
-  overflow: hidden;
-  color: var(--color-text-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* ── 输入、错误 ── */
-.note {
-  width: 100%;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-sunken);
-  color: var(--color-text-primary);
-  font-family: inherit;
-  font-size: var(--font-size-sm);
-  resize: vertical;
-}
-
+/* ── 错误、底栏 ── */
 .lines {
   margin: var(--space-2) 0 0;
   max-height: 160px;
@@ -942,7 +1148,12 @@ function remove(): void {
 
 .footer {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
   gap: var(--space-2);
+}
+
+.footer-quota {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
 }
 </style>
