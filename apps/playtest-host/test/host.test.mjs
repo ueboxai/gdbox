@@ -548,3 +548,28 @@ describe('分享卡片', () => {
     expect(again.status).toBe(304)
   })
 })
+
+describe('版本号和更新说明', () => {
+  it('建版本时带上，列表里按版本返回；超长的截断，空的存成 null', async () => {
+    let res = await call('free-key', 'POST', '/v1/playtests', { project_key: 'p', title: 'P' })
+    const game = await res.json()
+    const files = build('v1')
+    res = await call('free-key', 'POST', `/v1/playtests/${game.id}/versions`, {
+      files: files.map(({ name, size, sha256 }) => ({ name, size, sha256 })),
+      label: '1.2.0',
+      note: '加了第二关' + 'x'.repeat(600)
+    })
+    const draft = await res.json()
+    for (const sha of draft.missing) {
+      await call('free-key', 'PUT', `/v1/blobs/${sha}`, files.find((f) => f.sha256 === sha).bytes)
+    }
+    await call('free-key', 'POST', `/v1/playtests/${game.id}/versions/${draft.version.id}/publish`)
+    env.NOW = T0 + 60
+    const { game: second } = await publish('free-key', 'p', build('v2'))
+    const [newest, oldest] = second.versions
+    expect(newest.label).toBeNull()
+    expect(oldest.label).toBe('1.2.0')
+    expect(oldest.note.startsWith('加了第二关')).toBe(true)
+    expect(oldest.note.length).toBe(500)
+  })
+})

@@ -42,7 +42,10 @@ CREATE TABLE IF NOT EXISTS versions (
   game_id TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   published_at INTEGER,
-  bytes INTEGER NOT NULL
+  bytes INTEGER NOT NULL,
+  -- 版本号（取项目设置 application/config/version）和作者写的更新说明，都可以为空
+  label TEXT,
+  note TEXT
 );
 CREATE INDEX IF NOT EXISTS versions_game ON versions (game_id);
 CREATE INDEX IF NOT EXISTS versions_created ON versions (created_at);

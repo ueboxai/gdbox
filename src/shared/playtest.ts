@@ -2,12 +2,17 @@
  * 发布试玩：主进程和界面共用的形状。服务端协议见 apps/playtest-host/README.md。
  */
 
-export type PlaytestStatus = 'live' | 'empty' | 'suspended' | 'taken_down'
+/** paused：作者下架（链接打不开、版本留着、仍占名额）；suspended：套餐到期被停；taken_down：被运营下架 */
+export type PlaytestStatus = 'live' | 'empty' | 'paused' | 'suspended' | 'taken_down'
 
 export interface PlaytestVersion {
   id: string
   published_at: number
   bytes: number
+  /** 版本号，取项目设置 application/config/version；没设就是 null */
+  label?: string | null
+  /** 作者写的更新说明 */
+  note?: string | null
   live: boolean
 }
 
@@ -21,6 +26,8 @@ export interface PlaytestGame {
   published_at: number | null
   delete_after: number | null
   takedown_reason: string | null
+  /** 游戏包被加载的次数（打开一次算一次）。旧服务端没有这一项 */
+  plays?: { total: number; last_7_days: number }
   versions: PlaytestVersion[]
 }
 
@@ -74,6 +81,7 @@ export interface PlaytestFailure {
     | 'suspended'
     | 'taken_down'
     | 'busy'
+    | 'rate_limited'
     | 'cancelled'
     | string
   detail?: {
@@ -83,6 +91,7 @@ export interface PlaytestFailure {
     reason?: string
     delete_after?: number
     message?: string
+    retry_after?: number
   }
 }
 

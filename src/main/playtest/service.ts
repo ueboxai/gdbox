@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { rm } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 
 import type {
   PlaytestFailure,
@@ -24,6 +24,8 @@ import type {
 } from '../../shared/playtest'
 import { PlaytestClient, PlaytestError, type LocalFile } from './client'
 import { ensureTemplate, exportWeb, unsupportedReason, webTemplateVersion } from './exporter'
+
+const COVER = 'index.cover.jpg'
 
 export interface PlaytestDeps {
   /** Box Plan 的 Key；没连或 Key 读不出来回 null */
@@ -37,7 +39,8 @@ export interface PlaytestDeps {
   exportWeb?: typeof exportWeb
   ensureTemplate?: typeof ensureTemplate
   unsupportedReason?: typeof unsupportedReason
-  checkWebBuild: (dir: string, signal?: AbortSignal) => Promise<void>
+  /** 引擎起不来就抛；起来了回封面截图（JPEG），截不到回 null */
+  checkWebBuild: (dir: string, signal?: AbortSignal) => Promise<Buffer | null | void>
 }
 
 /** 项目在服务端的标识：本机路径的哈希。挪了位置算新项目 */
@@ -45,6 +48,13 @@ export function projectKey(projectPath: string): string {
   const normalized = projectPath.replace(/\\/g, '/').replace(/\/+$/, '')
   const key = process.platform === 'win32' ? normalized.toLowerCase() : normalized
   return createHash('sha256').update(key).digest('hex').slice(0, 32)
+}
+
+/** 项目设置里的版本号（application/config/version），当这次发布的版本号；没设回 null */
+export async function projectVersion(projectPath: string): Promise<string | null> {
+  const text = await readFile(join(projectPath, 'project.godot'), 'utf8').catch(() => '')
+  const m = /^config\/version="((?:[^"\\]|\\.)*)"/m.exec(text)
+  return m?.[1]?.trim() || null
 }
 
 function failure(error: unknown): PlaytestFailure {
@@ -109,7 +119,8 @@ export class PlaytestService {
   async publish(
     projectPath: string,
     title: string,
-    onProgress: (progress: PlaytestProgress) => void
+    onProgress: (progress: PlaytestProgress) => void,
+    options: { touchControls?: boolean; note?: string } = {}
   ): Promise<PlaytestResult<PlaytestGame>> {
     const key = projectKey(projectPath)
     if (this.running.has(key)) return { ok: false, error: { code: 'busy' } }
@@ -160,6 +171,7 @@ export class PlaytestService {
         projectDir: projectPath,
         templatePath,
         workDir,
+        touchControls: options.touchControls,
         signal
       })
       const bytes = files.reduce((n, f) => n + f.size, 0)
@@ -168,10 +180,26 @@ export class PlaytestService {
       }
 
       report('check')
-      await this.deps.checkWebBuild(outDir, signal)
+      const cover = await this.deps.checkWebBuild(outDir, signal)
+      if (cover) {
+        // 分享卡片的封面，和游戏文件一起传；名字服务端认得
+        const path = join(outDir, COVER)
+        await writeFile(path, cover)
+        files.push({
+          name: COVER,
+          path,
+          size: cover.length,
+          sha256: createHash('sha256').update(cover).digest('hex')
+        })
+      }
 
       game ??= await client.create(key, title)
-      const draft = await client.draft(game.id, files, signal)
+      const draft = await client.draft(
+        game.id,
+        files,
+        { label: await projectVersion(projectPath), note: options.note?.trim() || null },
+        signal
+      )
       const missing = new Map<string, LocalFile>()
       for (const file of files)
         if (draft.missing.includes(file.sha256)) missing.set(file.sha256, file)
@@ -214,6 +242,16 @@ export class PlaytestService {
     return this.withClient((client) => client.rotate(gameId))
   }
 
+  /** 下架：链接打不开，版本留着，还占名额 */
+  pause(gameId: string): Promise<PlaytestResult<PlaytestGame>> {
+    return this.withClient((client) => client.pause(gameId))
+  }
+
+  resume(gameId: string): Promise<PlaytestResult<PlaytestGame>> {
+    return this.withClient((client) => client.resume(gameId))
+  }
+
+  /** 删除：全部版本删掉，腾出名额 */
   stop(gameId: string): Promise<PlaytestResult<null>> {
     return this.withClient(async (client) => {
       await client.stop(gameId)

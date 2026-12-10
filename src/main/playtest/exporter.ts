@@ -18,6 +18,7 @@ import { pipeline } from 'node:stream/promises'
 
 import { runGodot } from '../godot/run'
 import { PlaytestError, type LocalFile } from './client'
+import { adaptForMobile } from './mobile'
 
 /** `godot --version` → 模板版本（"4.6.1.stable"）。C# 版和 4.3 以前的给不出单线程网页模板 */
 export function webTemplateVersion(
@@ -127,11 +128,14 @@ export function presetText(templatePath: string): string {
     'variant/thread_support=false',
     'variant/extensions_support=false',
     'progressive_web_app/enabled=false',
+    // 电脑和手机两套显卡纹理格式都导出，3D 贴图在手机浏览器里才显示得出来（mobile.ts）
+    'vram_texture_compression/for_desktop=true',
+    'vram_texture_compression/for_mobile=true',
     ''
   ].join('\n')
 }
 
-const SERVED = /^index(?:\.[a-z0-9_-]+)*\.(?:html|js|wasm|pck|png)$/
+const SERVED = /^index(?:\.[a-z0-9_-]+)*\.(?:html|js|wasm|pck|png|jpg)$/
 
 async function sha256File(path: string): Promise<string> {
   const hash = createHash('sha256')
@@ -169,8 +173,10 @@ export async function exportWeb(options: {
   projectDir: string
   templatePath: string
   workDir: string
+  /** 手机上打开时加触屏按键（项目有键盘绑定时才加）。默认加 */
+  touchControls?: boolean
   signal?: AbortSignal
-}): Promise<{ outDir: string; files: LocalFile[] }> {
+}): Promise<{ outDir: string; files: LocalFile[]; touchControls?: boolean }> {
   const copy = join(options.workDir, 'project')
   const outDir = join(options.workDir, 'out')
   await rm(options.workDir, { recursive: true, force: true })
@@ -185,6 +191,7 @@ export async function exportWeb(options: {
     }
   })
   await writeFile(join(copy, 'export_presets.cfg'), presetText(options.templatePath), 'utf8')
+  const mobile = await adaptForMobile(copy, { touchControls: options.touchControls !== false })
 
   const run = async (args: string[]): Promise<string> => {
     const result = await runGodot(options.godotPath, ['--headless', '--path', copy, ...args], {
@@ -206,5 +213,5 @@ export async function exportWeb(options: {
       lines: lines.length ? lines : output.trim().split(/\r?\n/).slice(-12)
     })
   }
-  return { outDir, files }
+  return { outDir, files, touchControls: mobile.touchControls }
 }

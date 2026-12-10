@@ -14,23 +14,23 @@ GDBox「发布试玩」的服务端：一个 Cloudflare Worker，D1 记元数据
 管理接口在 `API_HOST` 下，都要 `Authorization: Bearer <Box Plan Key>`。出错统一回
 `{"error": {"code": "...", ...}}`。
 
-| 方法与路径 | 做什么 |
-|---|---|
-| `GET /v1/playtests` | `{tier, paid_until, limits: {games, bytes}, games: [game]}` |
-| `POST /v1/playtests` `{project_key, title}` | 建一个试玩；同一个 `project_key` 已有就返回那个。超过个数回 403 `games_limit {limit}` |
-| `POST /v1/playtests/{id}/versions` `{files: [{name, size, sha256}]}` | 登记一个草稿版本，回 `{version: {id, bytes}, missing: [sha256], part_bytes}`。超大小回 413 `too_large {limit, bytes}`；一小时内发布超过 `PUBLISHES_PER_HOUR`（默认 30）回 429 `rate_limited {limit, retry_after}` |
-| `PUT /v1/blobs/{sha256}` | 上传 `missing` 里的一个文件（不超过 `part_bytes`），R2 按哈希校验 |
-| `POST /v1/blobs/{sha256}/uploads` | 大文件分片上传开始，回 `{upload_id, part_bytes}`，已存在回 `{exists: true}` |
-| `PUT /v1/blobs/{sha256}/uploads/{upload_id}/{n}` | 第 n 片（从 1 开始），回 `{part_number, etag}` |
-| `POST /v1/blobs/{sha256}/uploads/{upload_id}/complete` `{parts}` | 拼好后读回来校验哈希 |
-| `POST /v1/playtests/{id}/versions/{vid}/publish` | 设为当前版本，下架着的一并重新上架；缺文件回 409 `missing_files {names}` |
-| `POST /v1/playtests/{id}/rollback` `{version}` | 回滚到保留的某个版本 |
-| `POST /v1/playtests/{id}/rotate` | 换链接，旧链接立刻失效 |
-| `POST /v1/playtests/{id}/pause`、`/resume` | 下架 / 重新上架：链接打不开，版本留着，仍占名额 |
-| `DELETE /v1/playtests/{id}` | 删除：删掉全部版本和打开次数，腾出名额 |
-| `GET /v1/templates/{godot 版本}/web_nothreads_release.zip` | 单线程网页导出模板（不要鉴权），版本写 `godot --version` 的前两段，如 `4.6.1.stable` |
+| 方法与路径                                                                          | 做什么                                                                                                                                                                                                            |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/playtests`                                                                 | `{tier, paid_until, limits: {games, bytes}, games: [game]}`                                                                                                                                                       |
+| `POST /v1/playtests` `{project_key, title}`                                         | 建一个试玩；同一个 `project_key` 已有就返回那个。超过个数回 403 `games_limit {limit}`                                                                                                                             |
+| `POST /v1/playtests/{id}/versions` `{files: [{name, size, sha256}], label?, note?}` | 登记一个草稿版本，回 `{version: {id, bytes}, missing: [sha256], part_bytes}`。超大小回 413 `too_large {limit, bytes}`；一小时内发布超过 `PUBLISHES_PER_HOUR`（默认 30）回 429 `rate_limited {limit, retry_after}` |
+| `PUT /v1/blobs/{sha256}`                                                            | 上传 `missing` 里的一个文件（不超过 `part_bytes`），R2 按哈希校验                                                                                                                                                 |
+| `POST /v1/blobs/{sha256}/uploads`                                                   | 大文件分片上传开始，回 `{upload_id, part_bytes}`，已存在回 `{exists: true}`                                                                                                                                       |
+| `PUT /v1/blobs/{sha256}/uploads/{upload_id}/{n}`                                    | 第 n 片（从 1 开始），回 `{part_number, etag}`                                                                                                                                                                    |
+| `POST /v1/blobs/{sha256}/uploads/{upload_id}/complete` `{parts}`                    | 拼好后读回来校验哈希                                                                                                                                                                                              |
+| `POST /v1/playtests/{id}/versions/{vid}/publish`                                    | 设为当前版本，下架着的一并重新上架；缺文件回 409 `missing_files {names}`                                                                                                                                          |
+| `POST /v1/playtests/{id}/rollback` `{version}`                                      | 回滚到保留的某个版本                                                                                                                                                                                              |
+| `POST /v1/playtests/{id}/rotate`                                                    | 换链接，旧链接立刻失效                                                                                                                                                                                            |
+| `POST /v1/playtests/{id}/pause`、`/resume`                                          | 下架 / 重新上架：链接打不开，版本留着，仍占名额                                                                                                                                                                   |
+| `DELETE /v1/playtests/{id}`                                                         | 删除：删掉全部版本和打开次数，腾出名额                                                                                                                                                                            |
+| `GET /v1/templates/{godot 版本}/web_nothreads_release.zip`                          | 单线程网页导出模板（不要鉴权），版本写 `godot --version` 的前两段，如 `4.6.1.stable`                                                                                                                              |
 
-`game`：`{id, project_key, title, url, status, live_version, published_at, delete_after, takedown_reason, plays: {total, last_7_days}, versions: [{id, published_at, bytes, live}]}`，
+`game`：`{id, project_key, title, url, status, live_version, published_at, delete_after, takedown_reason, plays: {total, last_7_days}, versions: [{id, published_at, bytes, label, note, live}]}`，
 `status` 是 `live` / `empty`（还没发布过）/ `paused`（作者下架）/ `suspended`（套餐到期被停）/ `taken_down`（被运营下架）。
 `plays` 是游戏包 `index.pck` 被加载的次数，按 UTC 日期分天；只取网页的链接预览不算。
 

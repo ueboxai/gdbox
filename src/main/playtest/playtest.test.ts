@@ -121,7 +121,7 @@ describe('发布试玩', () => {
     )
 
     const page = await workerFetch(result.data.url)
-    expect(await page.text()).toBe('<html>game')
+    expect(await page.text()).toMatch(/<html>game$/)
 
     const state = await service.state('C:/Games/Jumper')
     expect(state.ok && state.data.connected && state.data.game?.id).toBe(result.data.id)
@@ -134,6 +134,30 @@ describe('发布试玩', () => {
     const second = await service.publish('C:/B', 'B', () => {})
     expect(second).toEqual({ ok: false, error: { code: 'games_limit', detail: { limit: 1 } } })
     expect(d.exported).toHaveBeenCalledTimes(1)
+  })
+
+  it('自检截到的封面跟游戏一起传上去，网页里带分享卡片', async () => {
+    const d = deps({ checkWebBuild: async () => Buffer.from('jpeg-cover') })
+    const result = await new PlaytestService(d).publish('C:/A', 'Cover Game', () => {})
+    if (!result.ok) throw new Error(result.error.code)
+    const cover = await workerFetch(result.data.url + 'index.cover.jpg')
+    expect(await cover.text()).toBe('jpeg-cover')
+    const page = await (await workerFetch(result.data.url)).text()
+    expect(page).toContain('og:image')
+    expect(page).toContain('content="Cover Game"')
+  })
+
+  it('版本号取项目设置，带上更新说明；触屏按键的开关传给导出', async () => {
+    const dir = tempDir()
+    writeFileSync(join(dir, 'project.godot'), '[application]\n\nconfig/version="0.9.1"\n')
+    const d = deps()
+    const result = await new PlaytestService(d).publish(dir, 'V', () => {}, {
+      note: '  加了第二关  ',
+      touchControls: false
+    })
+    if (!result.ok) throw new Error(result.error.code)
+    expect(result.data.versions[0]).toMatchObject({ label: '0.9.1', note: '加了第二关' })
+    expect(d.exported.mock.calls[0][0]).toMatchObject({ touchControls: false })
   })
 
   it('超过大小上限在自检和上传之前就拦下，写明超了多少', async () => {

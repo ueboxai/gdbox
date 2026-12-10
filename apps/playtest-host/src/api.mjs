@@ -50,7 +50,7 @@ async function playCounts(env, gameId) {
 
 async function gameView(env, game) {
   const { results } = await env.DB.prepare(
-    'SELECT id, published_at, bytes FROM versions WHERE game_id = ? AND published_at IS NOT NULL ' +
+    'SELECT id, published_at, bytes, label, note FROM versions WHERE game_id = ? AND published_at IS NOT NULL ' +
       'ORDER BY published_at DESC'
   )
     .bind(game.id)
@@ -70,6 +70,8 @@ async function gameView(env, game) {
       id: v.id,
       published_at: v.published_at,
       bytes: v.bytes,
+      label: v.label ?? null,
+      note: v.note ?? null,
       live: v.id === game.live_version
     }))
   }
@@ -167,14 +169,19 @@ async function createVersion(request, env, account, gameId) {
   const game = await ownGame(env, account, gameId)
   assertWritable(game)
   await assertPublishRate(env, account)
-  const { files, bytes } = parseFiles((await body(request)).files)
+  const input = await body(request)
+  const { files, bytes } = parseFiles(input.files)
+  const text = (value, max) =>
+    typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null
+  const label = text(input.label, 32)
+  const note = text(input.note, 500)
   const limit = limitsFor(env, isPaid(env, account)).bytes
   if (bytes > limit) throw new ApiError(413, 'too_large', { limit, bytes })
   const id = crypto.randomUUID()
   await env.DB.batch([
     env.DB.prepare(
-      'INSERT INTO versions (id, game_id, created_at, published_at, bytes) VALUES (?, ?, ?, NULL, ?)'
-    ).bind(id, game.id, nowSec(env), bytes),
+      'INSERT INTO versions (id, game_id, created_at, published_at, bytes, label, note) VALUES (?, ?, ?, NULL, ?, ?, ?)'
+    ).bind(id, game.id, nowSec(env), bytes, label, note),
     ...files.map((file) =>
       env.DB.prepare(
         'INSERT INTO version_files (version_id, name, sha256, bytes) VALUES (?, ?, ?, ?)'

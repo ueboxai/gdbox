@@ -96,11 +96,20 @@ export class PlaytestClient {
     return this.json('POST', '/v1/playtests', { project_key: projectKey, title })
   }
 
-  draft(gameId: string, files: LocalFile[], signal?: AbortSignal): Promise<DraftVersion> {
+  draft(
+    gameId: string,
+    files: LocalFile[],
+    meta: { label?: string | null; note?: string | null } = {},
+    signal?: AbortSignal
+  ): Promise<DraftVersion> {
     return this.json(
       'POST',
       `/v1/playtests/${gameId}/versions`,
-      { files: files.map(({ name, size, sha256 }) => ({ name, size, sha256 })) },
+      {
+        files: files.map(({ name, size, sha256 }) => ({ name, size, sha256 })),
+        label: meta.label ?? undefined,
+        note: meta.note ?? undefined
+      },
       signal
     )
   }
@@ -120,6 +129,14 @@ export class PlaytestClient {
 
   rotate(gameId: string): Promise<PlaytestGame> {
     return this.json('POST', `/v1/playtests/${gameId}/rotate`)
+  }
+
+  pause(gameId: string): Promise<PlaytestGame> {
+    return this.json('POST', `/v1/playtests/${gameId}/pause`)
+  }
+
+  resume(gameId: string): Promise<PlaytestGame> {
+    return this.json('POST', `/v1/playtests/${gameId}/resume`)
   }
 
   async stop(gameId: string): Promise<void> {
