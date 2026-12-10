@@ -57,7 +57,7 @@ describe('手机适配', () => {
     expect(script).toContain('OS.has_feature("web_android")')
   })
 
-  it('关掉触屏按键、竖屏游戏：只开纹理格式，不加脚本', async () => {
+  it('关掉触屏按键、竖屏游戏：脚本照样加（全屏按钮），配置里两项都关', async () => {
     const dir = project(
       '[display]\n\nwindow/size/viewport_width=720\nwindow/size/viewport_height=1280\n'
     )
@@ -67,7 +67,10 @@ describe('手机适配', () => {
     })
     const text = readFileSync(join(dir, 'project.godot'), 'utf8')
     expect(text).toContain('import_etc2_astc=true')
-    expect(text).not.toContain('[autoload]')
+    expect(text).toContain('[autoload]')
+    const script = readFileSync(join(dir, 'addons/gdbox_web/touch_controls.gd'), 'utf8')
+    expect(script).toContain('const CONFIG = {"touchControls":false,"landscape":false}')
+    expect(script).toContain('document.fullscreenEnabled')
   })
 
   it('脚本用 tab 缩进（GDScript 不许混用）', () => {

@@ -8,6 +8,8 @@
  *   按下时发出绑定的那个键，游戏代码不用改。没有自定义键盘绑定的游戏（鼠标、触屏操作）不加。
  *   只在手机浏览器里出现（Godot 的 web_android / web_ios 特性），电脑上打开看不到。
  * - 横屏：横版游戏在竖着的手机上盖一层提示，让人横过来。
+ * - 全屏：右上角一个全屏按钮，点了藏起浏览器地址栏；横版游戏在 Android 上顺带转成横屏。
+ *   浏览器不支持网页全屏（iPhone 的 Safari）时不出现。
  */
 
 import { readFile, mkdir, writeFile } from 'node:fs/promises'
@@ -84,6 +86,7 @@ var _dpad: Array[TouchScreenButton] = []
 var _dpad_directions: Array[String] = []
 var _buttons: Array[TouchScreenButton] = []
 var _rotate: Control
+var _fullscreen: TouchScreenButton
 
 
 func _ready() -> void:
@@ -100,6 +103,8 @@ func _ready() -> void:
 		await get_tree().process_frame
 		await get_tree().process_frame
 		_build_controls()
+	if JavaScriptBridge.eval("!!document.fullscreenEnabled", true):
+		_fullscreen = _fullscreen_button()
 	if _rotate:
 		# 横屏提示盖在按键上面
 		move_child(_rotate, -1)
@@ -110,6 +115,41 @@ func _process(_delta: float) -> void:
 	if _rotate:
 		var size := DisplayServer.window_get_size()
 		_rotate.visible = size.y > size.x
+	if _fullscreen:
+		_fullscreen.visible = not JavaScriptBridge.eval("!!document.fullscreenElement", true)
+
+
+## 全屏按钮：四个角的折线。浏览器只认「在点击事件里」发起的全屏，而 Godot 到下一帧才处理触摸，
+## 到那时已经不算用户点击了（手机 Chrome 报 Permissions check failed）。所以按钮只管画，
+## 真正的全屏由网页自己的 touchend 监听发起：按钮在画布上的位置每次布局时告诉网页。
+const FULLSCREEN_JS = "(function () {" + \
+	"var c = document.querySelector('canvas'); if (!c || window.__gdboxFsBound) return; window.__gdboxFsBound = true;" + \
+	"c.addEventListener('touchend', function (e) {" + \
+	"var r = window.__gdboxFs; if (!r || document.fullscreenElement) return;" + \
+	"var b = c.getBoundingClientRect(), sx = c.width / b.width, sy = c.height / b.height;" + \
+	"for (var i = 0; i < e.changedTouches.length; i++) { var t = e.changedTouches[i];" + \
+	"var x = (t.clientX - b.left) * sx, y = (t.clientY - b.top) * sy;" + \
+	"if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {" + \
+	"document.documentElement.requestFullscreen().then(function () {" + \
+	"if (r.landscape && screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(function () {});" + \
+	"}).catch(function () {}); break; } } }, true); })()"
+
+
+func _fullscreen_button() -> TouchScreenButton:
+	JavaScriptBridge.eval(FULLSCREEN_JS)
+	var button := TouchScreenButton.new()
+	var icon := Node2D.new()
+	icon.draw.connect(func():
+		var r := _radius * 0.32
+		var l := r * 0.6
+		var w := maxf(_radius * 0.08, 1.5)
+		for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			var tip: Vector2 = corner * r
+			icon.draw_polyline(PackedVector2Array([tip - Vector2(corner.x * l, 0), tip, tip - Vector2(0, corner.y * l)]), Color(1, 1, 1, 0.9), w))
+	button.add_child(icon)
+	add_child(button)
+	return button
+
 
 
 func _keys_of(action: StringName) -> Array[int]:
@@ -208,7 +248,7 @@ func _layout() -> void:
 	var rect := get_viewport().get_visible_rect()
 	_radius = minf(rect.size.x, rect.size.y) * 0.085
 	var margin := _radius * 0.6
-	if not _dpad.is_empty() or not _buttons.is_empty():
+	if not _dpad.is_empty() or not _buttons.is_empty() or _fullscreen:
 		var normal := _circle(_radius, 0.35)
 		var pressed := _circle(_radius, 0.6)
 		var pad := rect.position + Vector2(margin + _radius * 2.2, rect.size.y - margin - _radius * 2.2)
@@ -220,6 +260,19 @@ func _layout() -> void:
 			var row := int(i / 2.0)
 			var at := rect.position + rect.size - Vector2(margin + _radius * (1.0 + column * 2.4), margin + _radius * (1.0 + row * 2.4))
 			_place(_buttons[i], at, normal, pressed)
+	if _fullscreen:
+		var small := _radius * 0.7
+		_fullscreen.texture_normal = _circle(small, 0.35)
+		_fullscreen.texture_pressed = _circle(small, 0.6)
+		_fullscreen.position = rect.position + Vector2(rect.size.x - margin - small * 2.0, margin)
+		var icon := _fullscreen.get_child(0) as Node2D
+		icon.position = Vector2(small, small)
+		icon.queue_redraw()
+		# 按钮在画布像素里的位置，给网页的 touchend 监听判断点没点中
+		var to_window := get_viewport().get_final_transform()
+		var corner := to_window * _fullscreen.position
+		var extent := to_window.basis_xform(Vector2(small, small) * 2.0)
+		JavaScriptBridge.eval("window.__gdboxFs = {x: %f, y: %f, w: %f, h: %f, landscape: %s}" % [corner.x, corner.y, extent.x, extent.y, "true" if CONFIG.landscape else "false"])
 	if _rotate:
 		_rotate.size = rect.size
 		_rotate.position = rect.position
@@ -265,7 +318,7 @@ func _rotate_hint() -> Control:
 `
 }
 
-/** 改导出副本：打开手机纹理格式，加上触屏按键和横屏提示的自动加载脚本 */
+/** 改导出副本：打开手机纹理格式，加上全屏按钮、触屏按键和横屏提示的自动加载脚本 */
 export async function adaptForMobile(
   copyDir: string,
   options: { touchControls: boolean }
@@ -274,15 +327,14 @@ export async function adaptForMobile(
   let text = await readFile(file, 'utf8')
   text = setSetting(text, 'rendering', 'textures/vram_compression/import_etc2_astc', 'true')
   const landscape = isLandscape(text)
-  if (options.touchControls || landscape) {
-    await mkdir(join(copyDir, SCRIPT_DIR), { recursive: true })
-    await writeFile(
-      join(copyDir, SCRIPT),
-      touchScript({ touchControls: options.touchControls, landscape }),
-      'utf8'
-    )
-    text = setSetting(text, 'autoload', AUTOLOAD, `"*res://${SCRIPT}"`)
-  }
+  // 全屏按钮人人都要，所以脚本总是加；触屏按键和横屏提示按配置开关
+  await mkdir(join(copyDir, SCRIPT_DIR), { recursive: true })
+  await writeFile(
+    join(copyDir, SCRIPT),
+    touchScript({ touchControls: options.touchControls, landscape }),
+    'utf8'
+  )
+  text = setSetting(text, 'autoload', AUTOLOAD, `"*res://${SCRIPT}"`)
   await writeFile(file, text, 'utf8')
   return { touchControls: options.touchControls, landscape }
 }

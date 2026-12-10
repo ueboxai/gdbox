@@ -116,14 +116,25 @@ export async function handlePlay(request, env, ctx, host) {
     // 文件名不随版本变，每次都回来问一下；没变就是 304，不重新下载
     'Cache-Control': 'no-cache'
   }
-  if (request.headers.get('If-None-Match') === etag)
-    return new Response(null, { status: 304, headers })
+  if (matches(request, etag)) return new Response(null, { status: 304, headers })
   if (request.method === 'HEAD') {
     return new Response(null, { headers: { ...headers, 'Content-Length': String(blob.bytes) } })
   }
   const stream = await readBlob(env, ctx, blob)
   if (!stream) return page(404, 'GDBox', ['Not found'])
   return new Response(stream, { headers: { ...headers, 'Content-Length': String(blob.bytes) } })
+}
+
+/**
+ * 浏览器带来的 If-None-Match 对得上就回 304。Cloudflare 压缩响应时会把 ETag 改成弱的（W/"…"），
+ * 浏览器回传的也是弱的；只比强的就永远对不上，9 MB 的引擎每次都重新下载。
+ */
+function matches(request, etag) {
+  const header = request.headers.get('If-None-Match')
+  if (!header) return false
+  return header
+    .split(',')
+    .some((tag) => tag.trim().replace(/^W\//, '') === etag || tag.trim() === '*')
 }
 
 const COVER = 'index.cover.jpg'
@@ -158,8 +169,7 @@ async function gamePage(request, env, ctx, game, blob, cover) {
     ETag: etag,
     'Cache-Control': 'no-cache'
   }
-  if (request.headers.get('If-None-Match') === etag)
-    return new Response(null, { status: 304, headers })
+  if (matches(request, etag)) return new Response(null, { status: 304, headers })
   const stream = await readBlob(env, ctx, blob)
   if (!stream) return page(404, 'GDBox', ['Not found'])
   const origin = new URL(request.url).origin

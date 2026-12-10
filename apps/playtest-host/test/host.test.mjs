@@ -606,3 +606,20 @@ describe('发布规范', () => {
     expect(await rules.text()).toContain('GDBox 试玩发布规范')
   })
 })
+
+describe('缓存', () => {
+  it('Cloudflare 压缩后浏览器回传弱 ETag（W/"…"）也认，回 304', async () => {
+    const { game } = await publish('free-key', 'p', build())
+    const wasm = await play(game.url + 'index.wasm')
+    const etag = wasm.headers.get('ETag')
+    expect((await play(game.url + 'index.wasm', { 'If-None-Match': 'W/' + etag })).status).toBe(304)
+    expect(
+      (await play(game.url + 'index.wasm', { 'If-None-Match': `"x", W/${etag}` })).status
+    ).toBe(304)
+    expect((await play(game.url + 'index.wasm', { 'If-None-Match': '"other"' })).status).toBe(200)
+    const page = await play(game.url)
+    expect(
+      (await play(game.url, { 'If-None-Match': 'W/' + page.headers.get('ETag') })).status
+    ).toBe(304)
+  })
+})

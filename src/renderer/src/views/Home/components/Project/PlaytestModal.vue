@@ -163,6 +163,8 @@ async function publish(): Promise<void> {
     if (result.ok) {
       note.value = ''
       if (state.value?.connected) state.value = { ...state.value, game: result.data }
+      // 第一次发布多占一个名额，重读一遍
+      if (path === props.projectPath) void load()
       if (!props.open || path !== props.projectPath) message.success(t('playtest.published'))
     } else if (result.error.code !== 'cancelled') {
       if (path === props.projectPath) failure.value = result.error
@@ -314,7 +316,7 @@ function stop(): void {
         </div>
 
         <textarea
-          v-if="!publishing && (!game || ['live', 'paused', 'empty'].includes(game.status))"
+          v-if="!publishing && game && ['live', 'paused'].includes(game.status)"
           v-model="note"
           class="note"
           rows="2"
