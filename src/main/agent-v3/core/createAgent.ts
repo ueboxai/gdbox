@@ -1396,8 +1396,7 @@ export async function runSubAgent(
     : `${parent.sessionId}:sub-${++subAgentSeq}`
   // 队员按自己的名册走，`subAgentModel` 和「子任务」角色只管 `task` 子任务
   const pinned =
-    input.model ??
-    (input.member ? undefined : (parent.subAgentModel ?? (await readSubtaskModel())))
+    input.model ?? (input.member ? undefined : (parent.subAgentModel ?? (await readSubtaskModel())))
 
   const { agent, allTools, compactHistory } = await createUnrealAgent({
     ...parent,
