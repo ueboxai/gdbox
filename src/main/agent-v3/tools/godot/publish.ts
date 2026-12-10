@@ -26,7 +26,8 @@ const STAGES: Record<string, string> = {
   export: 'Exporting the web build',
   check: 'Starting the exported game in a browser',
   upload: 'Uploading',
-  publish: 'Publishing'
+  publish: 'Publishing',
+  mirror: 'Copying to the mirror for players in China'
 }
 
 /** 失败原因写成模型能据此行动的话。不认识的 code 原样带出 */

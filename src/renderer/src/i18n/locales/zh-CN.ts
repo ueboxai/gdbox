@@ -4660,7 +4660,8 @@ export default {
       export: '正在导出',
       check: '正在检查能否运行',
       upload: '正在上传',
-      publish: '正在发布'
+      publish: '正在发布',
+      mirror: '正在为国内玩家加速'
     },
     status: {
       paused: '已下架，链接打不开',

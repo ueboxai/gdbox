@@ -4,6 +4,7 @@
 
 import { dayOf, nowSec, sha256Hex } from './common.mjs'
 import { contentType, isServedName } from './files.mjs'
+import { mirrorMap, mirrorScript } from './mirror.mjs'
 import { rulesHtml } from './rules.mjs'
 
 const PAGE_HEADERS = {
@@ -162,7 +163,10 @@ const escapeAttr = (value) =>
  * 链接贴到 QQ、Discord、Telegram 这些地方会显示成卡片。微信不读这些标签。
  */
 async function gamePage(request, env, ctx, game, blob, cover) {
-  const etag = `"${await sha256Hex([blob.sha256, game.title, cover?.sha256 ?? ''].join('|'))}"`
+  // 大陆玩家的网页里多一段脚本，把引擎和游戏包换到国内镜像下载；网页内容因此按地区不同，ETag 也带上
+  const mirror = request.cf?.country === 'CN' ? await mirrorMap(env, game.live_version) : {}
+  const mirrorKey = Object.values(mirror).sort().join(',')
+  const etag = `"${await sha256Hex([blob.sha256, game.title, cover?.sha256 ?? '', mirrorKey].join('|'))}"`
   const headers = {
     ...PAGE_HEADERS,
     'Content-Type': 'text/html; charset=utf-8',
@@ -183,7 +187,8 @@ async function gamePage(request, env, ctx, game, blob, cover) {
           `<meta property="og:image" content="${origin}/${COVER}">`,
           `<meta name="twitter:card" content="summary_large_image">`
         ]
-      : [])
+      : []),
+    ...(Object.keys(mirror).length ? [mirrorScript(mirror)] : [])
   ].join('')
   const html = await new Response(stream).text()
   const at = html.search(/<\/head>/i)

@@ -29,6 +29,13 @@ API_HOST = "playtest.uebox.ai"
 PLAY_DOMAIN = "gdbox.app"
 PLAN_ORIGIN = "https://token.uebox.ai"
 REPORT_EMAIL = ""
+# 国内镜像（src/mirror.mjs）：大陆玩家从这里下载引擎和游戏包。S3 兼容、桶要公开读、允许跨域。
+# 不填就不启用。密钥用 wrangler secret put MIRROR_S3_ACCESS_KEY_ID / MIRROR_S3_SECRET_ACCESS_KEY
+# MIRROR_S3_ENDPOINT = "cn-sy1.rains3.com"
+# MIRROR_S3_REGION = "cn-sy1"
+# MIRROR_S3_BUCKET = "uebox"
+# MIRROR_PUBLIC_BASE = "https://uebox.cn-sy1.rains3.com"
+# MIRROR_PREFIX = "gdbox/play"
 # 额度，单位：个、字节。不填用默认（免费 1 个 100 MB，套餐 10 个 500 MB）
 # FREE_GAMES = "1"
 # FREE_BYTES = "104857600"

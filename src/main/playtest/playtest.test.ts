@@ -195,6 +195,54 @@ describe('发布试玩', () => {
     expect((await service.publish('C:/A', 'A', () => {})).ok).toBe(true)
   })
 
+  it('发布后把引擎和游戏包传国内镜像，服务端核对过后大陆玩家从镜像下载', async () => {
+    const objects = new Map<string, { body: Uint8Array; headers: Record<string, string> }>()
+    const keyOf = (url: string): string =>
+      decodeURIComponent(new URL(url).pathname.replace(/^\/bucket\//, '').replace(/^\//, ''))
+    Object.assign(env, {
+      MIRROR_S3_ENDPOINT: 'mirror.test',
+      MIRROR_S3_BUCKET: 'bucket',
+      MIRROR_S3_ACCESS_KEY_ID: 'ak',
+      MIRROR_S3_SECRET_ACCESS_KEY: 'sk',
+      MIRROR_PUBLIC_BASE: 'https://bucket.mirror.test',
+      MIRROR_FETCH: async (
+        url: string,
+        init: { method?: string; headers?: Record<string, string> } = {}
+      ) => {
+        const key = keyOf(url)
+        if (init.method === 'PUT') {
+          const source = init.headers?.['x-amz-copy-source']
+          const from = source && objects.get(decodeURIComponent(source.replace(/^\/bucket\//, '')))
+          if (from) objects.set(key, { body: from.body, headers: init.headers ?? {} })
+          return new Response(null)
+        }
+        if (init.method === 'DELETE') {
+          objects.delete(key)
+          return new Response(null, { status: 204 })
+        }
+        const found = objects.get(key)
+        return found ? new Response(found.body as BodyInit) : new Response(null, { status: 404 })
+      }
+    })
+    const mirrorPut = vi.fn(async (url: string, path: string) => {
+      objects.set(keyOf(url), { body: new Uint8Array(await readFile(path)), headers: {} })
+    })
+    const d = deps({ mirrorPut })
+    const stages: string[] = []
+    const result = await new PlaytestService(d).publish('C:/M', 'M', (p) => stages.push(p.stage))
+    if (!result.ok) throw new Error(result.error.code)
+    expect(stages).toContain('mirror')
+    expect(mirrorPut).toHaveBeenCalledTimes(2)
+    const finals = [...objects.keys()].filter((k) => k.startsWith('gdbox/play/b/'))
+    expect(finals).toHaveLength(2)
+
+    const request = new Request(result.data.url)
+    Object.defineProperty(request, 'cf', { value: { country: 'CN' } })
+    const html = await (await worker.handle(request, env, {})).text()
+    expect(html).toContain('"index.wasm":"https://bucket.mirror.test/gdbox/play/b/')
+    expect(html).toContain('"index.pck":"https://bucket.mirror.test/gdbox/play/b/')
+  })
+
   it('没连 Box Plan 不发请求', async () => {
     const fetchImpl = vi.fn()
     const service = new PlaytestService(deps({ apiKey: async () => null, fetchImpl }))

@@ -24,6 +24,7 @@ import type {
 } from '../../shared/playtest'
 import { PlaytestClient, PlaytestError, type LocalFile } from './client'
 import { ensureTemplate, exportWeb, unsupportedReason, webTemplateVersion } from './exporter'
+import { mirrorFiles, type putFile } from './mirrorUpload'
 
 const COVER = 'index.cover.jpg'
 
@@ -41,6 +42,8 @@ export interface PlaytestDeps {
   unsupportedReason?: typeof unsupportedReason
   /** 引擎起不来就抛；起来了回封面截图（JPEG），截不到回 null */
   checkWebBuild: (dir: string, signal?: AbortSignal) => Promise<Buffer | null | void>
+  /** 国内镜像的上传（测试里换成假的） */
+  mirrorPut?: typeof putFile
 }
 
 /** 项目在服务端的标识：本机路径的哈希。挪了位置算新项目 */
@@ -227,7 +230,15 @@ export class PlaytestService {
       }
 
       report('publish')
-      return { ok: true, data: await client.publish(game.id, draft.version.id, signal) }
+      const published = await client.publish(game.id, draft.version.id, signal)
+      // 给大陆玩家加速：传国内镜像。出错只是慢，不算发布失败
+      report('mirror')
+      await mirrorFiles(client, files, workDir, {
+        put: this.deps.mirrorPut,
+        signal,
+        log: (message) => console.warn('[playtest]', message)
+      })
+      return { ok: true, data: published }
     } catch (error) {
       if (signal.aborted) return { ok: false, error: { code: 'cancelled' } }
       return { ok: false, error: failure(error) }

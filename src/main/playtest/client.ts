@@ -131,6 +131,20 @@ export class PlaytestClient {
     return this.json('POST', `/v1/playtests/${gameId}/rotate`)
   }
 
+  /** 国内镜像：已有回 exists；没配回 enabled:false；否则给临时位置的上传地址 */
+  startMirror(sha256: string): Promise<{
+    enabled?: false
+    exists?: true
+    upload_id?: string
+    url?: string
+  }> {
+    return this.json('POST', `/v1/mirror/${sha256}`)
+  }
+
+  completeMirror(sha256: string, uploadId: string): Promise<{ mirrored?: true; exists?: true }> {
+    return this.json('POST', `/v1/mirror/${sha256}/${uploadId}/complete`)
+  }
+
   async acceptRules(version: string): Promise<void> {
     await this.request('POST', '/v1/rules', { version })
   }

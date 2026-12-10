@@ -59,7 +59,8 @@ export type PlaytestProjectState =
       game: PlaytestGame | null
     }
 
-export type PlaytestStage = 'template' | 'export' | 'check' | 'upload' | 'publish'
+/** mirror：发布后传国内镜像，给大陆玩家加速；失败不影响发布 */
+export type PlaytestStage = 'template' | 'export' | 'check' | 'upload' | 'publish' | 'mirror'
 
 export interface PlaytestProgress {
   projectPath: string

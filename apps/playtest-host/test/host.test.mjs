@@ -623,3 +623,143 @@ describe('缓存', () => {
     ).toBe(304)
   })
 })
+
+describe('国内镜像', () => {
+  /** 内存里的 S3：预签名 PUT 存进去，公开地址取，复制、删除 */
+  function fakeMirror() {
+    const objects = new Map()
+    const keyOf = (url) => decodeURIComponent(new URL(url).pathname.replace(/^\/(bucket\/)?/, ''))
+    return {
+      objects,
+      fetch: async (url, init = {}) => {
+        const method = init.method ?? 'GET'
+        const key = keyOf(url)
+        if (method === 'PUT') {
+          const source = init.headers?.['x-amz-copy-source']
+          if (source) {
+            const from = objects.get(decodeURIComponent(source.replace(/^\/bucket\//, '')))
+            if (!from) return new Response('NoSuchKey', { status: 404 })
+            objects.set(key, { body: from.body, headers: init.headers })
+            return new Response('<CopyObjectResult/>')
+          }
+          objects.set(key, {
+            body: new Uint8Array(await new Response(init.body).arrayBuffer()),
+            headers: {}
+          })
+          return new Response(null)
+        }
+        if (method === 'DELETE') {
+          objects.delete(key)
+          return new Response(null, { status: 204 })
+        }
+        const found = objects.get(key)
+        return found
+          ? new Response(found.body, { headers: { 'Content-Length': String(found.body.length) } })
+          : new Response(null, { status: 404 })
+      }
+    }
+  }
+
+  const gzip = async (bytes) =>
+    new Uint8Array(
+      await new Response(
+        new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))
+      ).arrayBuffer()
+    )
+
+  let mirror
+  beforeEach(() => {
+    mirror = fakeMirror()
+    Object.assign(env, {
+      MIRROR_S3_ENDPOINT: 'mirror.example',
+      MIRROR_S3_BUCKET: 'bucket',
+      MIRROR_S3_ACCESS_KEY_ID: 'ak',
+      MIRROR_S3_SECRET_ACCESS_KEY: 'sk',
+      MIRROR_PUBLIC_BASE: 'https://bucket.mirror.example',
+      MIRROR_FETCH: mirror.fetch
+    })
+  })
+
+  const playFrom = (url, country) => {
+    const request = new Request(url)
+    Object.defineProperty(request, 'cf', { value: { country } })
+    return handle(request, env, {})
+  }
+
+  it('传到临时位置、核对通过后才进正式位置；大陆玩家的网页从镜像下载，其他地区不变', async () => {
+    const files = build()
+    const { game } = await publish('free-key', 'p', files)
+    const wasm = files.find((f) => f.name === 'index.wasm')
+    const start = await (await call('free-key', 'POST', `/v1/mirror/${wasm.sha256}`)).json()
+    expect(start.encoding).toBe('gzip')
+    expect(start.url).toContain('/bucket/gdbox/play/up/')
+    await mirror.fetch(start.url, { method: 'PUT', body: await gzip(wasm.bytes) })
+
+    const done = await call(
+      'free-key',
+      'POST',
+      `/v1/mirror/${wasm.sha256}/${start.upload_id}/complete`
+    )
+    expect(await done.json()).toEqual({ mirrored: true })
+    const final = mirror.objects.get(`gdbox/play/b/${wasm.sha256}`)
+    expect(final.headers['content-encoding']).toBe('gzip')
+    expect(final.headers['content-type']).toBe('application/wasm')
+    expect([...mirror.objects.keys()].some((k) => k.includes('/up/'))).toBe(false)
+
+    const cn = await (await playFrom(game.url, 'CN')).text()
+    expect(cn).toContain(`"index.wasm":"https://bucket.mirror.example/gdbox/play/b/${wasm.sha256}"`)
+    expect(await (await playFrom(game.url, 'US')).text()).not.toContain('mirror.example')
+
+    // 同一份内容第二次不用再传
+    expect(await (await call('free-key', 'POST', `/v1/mirror/${wasm.sha256}`)).json()).toEqual({
+      exists: true
+    })
+  })
+
+  it('内容对不上就不收，临时文件删掉', async () => {
+    const files = build()
+    await publish('free-key', 'p', files)
+    const pck = files.find((f) => f.name === 'index.pck')
+    const start = await (await call('free-key', 'POST', `/v1/mirror/${pck.sha256}`)).json()
+    await mirror.fetch(start.url, { method: 'PUT', body: await gzip(text('something else')) })
+    const done = await call(
+      'free-key',
+      'POST',
+      `/v1/mirror/${pck.sha256}/${start.upload_id}/complete`
+    )
+    expect(done.status).toBe(422)
+    expect(mirror.objects.size).toBe(0)
+  })
+
+  it('只能给自己试玩里的引擎和游戏包开上传', async () => {
+    const files = build()
+    await publish('free-key', 'p', files)
+    const wasm = files.find((f) => f.name === 'index.wasm')
+    const html = files.find((f) => f.name === 'index.html')
+    expect((await call('paid-key', 'POST', `/v1/mirror/${wasm.sha256}`)).status).toBe(404)
+    expect((await call('free-key', 'POST', `/v1/mirror/${html.sha256}`)).status).toBe(404)
+  })
+
+  it('试玩删了，镜像在一天后由定时任务删掉', async () => {
+    const files = build()
+    const { game } = await publish('free-key', 'p', files)
+    const wasm = files.find((f) => f.name === 'index.wasm')
+    const start = await (await call('free-key', 'POST', `/v1/mirror/${wasm.sha256}`)).json()
+    await mirror.fetch(start.url, { method: 'PUT', body: await gzip(wasm.bytes) })
+    await call('free-key', 'POST', `/v1/mirror/${wasm.sha256}/${start.upload_id}/complete`)
+    await call('free-key', 'DELETE', `/v1/playtests/${game.id}`)
+    env.NOW = T0 + 2 * DAY
+    await runScheduled(env)
+    expect(mirror.objects.size).toBe(0)
+  })
+
+  it('没配镜像时整个不启用', async () => {
+    delete env.MIRROR_S3_ENDPOINT
+    const files = build()
+    await publish('free-key', 'p', files)
+    const wasm = files.find((f) => f.name === 'index.wasm')
+    expect(await (await call('free-key', 'POST', `/v1/mirror/${wasm.sha256}`)).json()).toEqual({
+      enabled: false
+    })
+  })
+})

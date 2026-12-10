@@ -5,6 +5,7 @@
 import { refreshAccount } from './account.mjs'
 import { deleteGameRows } from './api.mjs'
 import { limitsFor, nowSec } from './common.mjs'
+import { collectMirrors } from './mirror.mjs'
 
 const DAY = 24 * 60 * 60
 const BATCH = 100
@@ -94,4 +95,5 @@ export async function runScheduled(env) {
   await deleteStaleDrafts(env, now)
   await abortStaleUploads(env, now)
   await collectBlobs(env, now)
+  await collectMirrors(env, now)
 }

@@ -14,6 +14,7 @@ import {
   randomLabel
 } from './common.mjs'
 import { parseFiles } from './files.mjs'
+import { completeMirror, startMirror } from './mirror.mjs'
 import { RULES_VERSION } from './rules.mjs'
 import { serveTemplate } from './templates.mjs'
 
@@ -486,6 +487,15 @@ export async function handleApi(request, env, path, hash) {
   }
   if ((m = new RegExp(`^/v1/playtests/(${ID})/(pause|resume)$`).exec(path)) && method === 'POST') {
     return setPaused(env, account, m[1], m[2] === 'pause')
+  }
+  if ((m = /^\/v1\/mirror\/([0-9a-f]{64})$/.exec(path)) && method === 'POST') {
+    return json(await startMirror(env, account, m[1]))
+  }
+  if (
+    (m = /^\/v1\/mirror\/([0-9a-f]{64})\/([0-9a-f-]{36})\/complete$/.exec(path)) &&
+    method === 'POST'
+  ) {
+    return json(await completeMirror(env, account, m[1], m[2]))
   }
   if ((m = /^\/v1\/blobs\/([0-9a-f]{64})$/.exec(path)) && method === 'PUT') {
     return putBlob(request, env, account, m[1])

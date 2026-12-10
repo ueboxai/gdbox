@@ -4816,7 +4816,8 @@ First work out why the install failed from the output above. If you can run comm
       export: 'Exporting',
       check: 'Checking that it runs',
       upload: 'Uploading',
-      publish: 'Publishing'
+      publish: 'Publishing',
+      mirror: 'Speeding up for players in China'
     },
     status: {
       paused: 'Unpublished. The link does not open',
