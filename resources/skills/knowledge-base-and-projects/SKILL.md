@@ -1,6 +1,6 @@
 ---
 name: knowledge-base-and-projects
-description: Read and add sources to the user's knowledge base, list the Godot projects registered in 我的项目, tidy that project list into collections and pins, bring assets from the box's library into a Godot project, and check or manage the box itself (its assistant's past conversations, stuck imports, skills, third-party MCP servers, backups). Use when the user wants researched material saved to a knowledge base, wants to recall material from the bound knowledge base, wants their projects grouped, sorted or pinned on the home screen ("按 Godot 版本把工程分个组"), wants assets from their library put into a Godot project, or asks about the box itself ("盒子里刚才那个对话", "导入卡住了", "关掉这个技能"). Do not use for a standalone note: notes are an internal knowledge-base source type and have no separate user-facing entrance.
+description: Read and add sources to the user's knowledge base, list the Godot projects registered in 我的项目, tidy that project list into collections and pins, publish a project as a web playtest link, bring assets from the box's library into a Godot project, and check or manage the box itself (its assistant's past conversations, stuck imports, skills, third-party MCP servers, backups). Use when the user wants researched material saved to a knowledge base, wants to recall material from the bound knowledge base, wants their projects grouped, sorted or pinned on the home screen ("按 Godot 版本把工程分个组"), wants a link friends can open to play the game ("发布试玩", "发个链接给朋友玩"), wants assets from their library put into a Godot project, or asks about the box itself ("盒子里刚才那个对话", "导入卡住了", "关掉这个技能"). Do not use for a standalone note: notes are an internal knowledge-base source type and have no separate user-facing entrance.
 ---
 
 # 知识库与项目
@@ -79,6 +79,17 @@ project_organize(action: "group_projects", collection: "Godot 4.3", projects: [.
 如实说做不到，不要假装做了。
 
 文件夹已不在磁盘上的项目，`project_list` 会如实标出；照实告诉用户，不要当成正常项目汇报。
+
+### 发布试玩
+
+"发个链接给朋友玩""把 Jumper 发布试玩"用 `publish_playtest`：导出单线程网页版，在浏览器里确认游戏能启动，
+再上传，回一条谁都能打开的链接。同一个项目再发一次是换掉链接背后的游戏，链接不变。
+
+- 链接是公开的，只在用户要发布或分享时调用；每次发布都要用户当场批准。
+- 不知道是哪个项目时先 `project_list`，把项目文件夹传给 `project_path`。
+- 改过脚本或场景先跑 `godot_check`，别把报错的版本发出去。
+- 失败时照工具的原话告诉用户原因（没连 Box Plan、超过大小上限、C# 项目等），不要换别的办法硬发。
+- 回滚旧版本、换链接、停止发布在「我的项目」→ 项目右键 →「发布试玩」里，没有对应的工具。
 
 ### 把资产库的资产放进项目
 

@@ -154,6 +154,8 @@ const DOMAIN_TERMS: Record<string, string> = {
     '编辑器 选中 场景树 节点 打开场景 运行游戏 停止 保存 editor selection scene tree node open play stop save',
   'godot.asset':
     '生成 精灵 帧动画 序列帧 绿幕 抠图 特效 瓦片 地图块 音效 音乐 循环 配音 语音 音色 角色声音 听 声音 sprite animation spritesheet green screen vfx tileset tile sfx sound music loop voice audio',
+  'godot.publish':
+    '发布 试玩 公开 链接 分享 网页版 发给朋友 上线 publish share link web build playtest online',
   'godot.style': '美术风格 画风 调色板 像素 风格 art style palette pixel',
   'core.result':
     '存档 大结果 目录 编号 查行 筛选 翻页 完整的行 archived ref result query rows filter page',

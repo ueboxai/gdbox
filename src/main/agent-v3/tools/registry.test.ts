@@ -164,6 +164,7 @@ describe('buildAllTools', () => {
       'godot.asset',
       // 用户开着的那个编辑器：要 GDBox Link 连着（见 toolNames.ts 的 needsEditor）
       'godot.editor',
+      'godot.publish',
       // 工程的美术风格包
       'godot.style',
       // 本地文件读写 / 查找 / 搜索

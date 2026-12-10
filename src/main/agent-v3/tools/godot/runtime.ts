@@ -35,6 +35,7 @@ import { versionHintsForErrors } from '../../../godot/versionNotes'
 import { describeProbe, parseProbes } from '../../core/regression/assert'
 import { runInputSchema } from '../../core/regression/inputSchema'
 import { createImportToProjectTool } from './importAssets'
+import { createPublishPlaytestTool } from './publish'
 import {
   EDITOR_SCREENSHOT_SKIPPED_NOTE,
   editorScreenshotAllowed
@@ -633,6 +634,7 @@ export function godotRuntimeTools(): UnrealAgentTool<never>[] {
     createGodotRunTool(),
     createGodotScreenshotTool(),
     createGodotPlayTool(),
-    createImportToProjectTool()
+    createImportToProjectTool(),
+    createPublishPlaytestTool()
   ] as unknown as UnrealAgentTool<never>[]
 }
