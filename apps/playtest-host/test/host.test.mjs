@@ -106,7 +106,7 @@ describe('发布', () => {
 
     const page = await play(first.game.url)
     expect(page.status).toBe(200)
-    expect(await page.text()).toBe('<html>v1')
+    expect(await page.text()).toMatch(/<html>v1$/)
     expect(page.headers.get('X-Robots-Tag')).toContain('noindex')
     const wasm = await play(first.game.url + 'index.wasm')
     expect(wasm.headers.get('Content-Type')).toBe('application/wasm')
@@ -118,7 +118,7 @@ describe('发布', () => {
     const second = await publish('free-key', 'p1', build('v2'))
     expect(second.draft.missing).toHaveLength(2)
     expect(second.game.versions).toHaveLength(2)
-    expect(await (await play(first.game.url)).text()).toBe('<html>v2')
+    expect(await (await play(first.game.url)).text()).toMatch(/<html>v2$/)
   })
 
   it('内容和登记的哈希对不上就拒收', async () => {
@@ -255,7 +255,7 @@ describe('发布', () => {
       version: oldest.id
     })
     expect((await res.json()).live_version).toBe(oldest.id)
-    expect(await (await play(last.game.url)).text()).toBe('<html>v3')
+    expect(await (await play(last.game.url)).text()).toMatch(/<html>v3$/)
   })
 
   it('换链接后旧链接打不开；停止发布后新链接也打不开', async () => {
@@ -452,5 +452,99 @@ describe('导出模板镜像', () => {
 
   it('目录里没有这一项时返回 null', () => {
     expect(findEntry(new Uint8Array(0), 'x')).toBeNull()
+  })
+})
+
+describe('下架、删除、打开次数', () => {
+  it('下架后链接打不开、仍占名额；重新上架恢复；发新版本自动上架', async () => {
+    const { game } = await publish('free-key', 'p', build())
+    const paused = await (await call('free-key', 'POST', `/v1/playtests/${game.id}/pause`)).json()
+    expect(paused.status).toBe('paused')
+    expect((await play(game.url)).status).toBe(410)
+    const second = await call('free-key', 'POST', '/v1/playtests', { project_key: 'q', title: 'Q' })
+    expect(second.status).toBe(403)
+    const resumed = await (await call('free-key', 'POST', `/v1/playtests/${game.id}/resume`)).json()
+    expect(resumed.status).toBe('live')
+    expect((await play(game.url)).status).toBe(200)
+
+    await call('free-key', 'POST', `/v1/playtests/${game.id}/pause`)
+    const { game: again } = await publish('free-key', 'p', build('v2'))
+    expect(again.status).toBe('live')
+    expect((await play(game.url)).status).toBe(200)
+  })
+
+  it('删除后腾出名额，打开次数一起删', async () => {
+    const { game } = await publish('free-key', 'p', build())
+    await play(game.url + 'index.pck')
+    expect((await call('free-key', 'DELETE', `/v1/playtests/${game.id}`)).status).toBe(204)
+    expect(env.DB.raw.prepare('SELECT COUNT(*) AS n FROM plays').get().n).toBe(0)
+    const { game: next } = await publish('free-key', 'q', build())
+    expect(next.status).toBe('live')
+  })
+
+  it('游戏包每加载一次算一次打开，只取网页不算；分今天和近 7 天', async () => {
+    const { game } = await publish('free-key', 'p', build())
+    await play(game.url)
+    await play(game.url + 'index.pck')
+    await play(game.url + 'index.pck')
+    env.NOW = T0 + 10 * DAY
+    await play(game.url + 'index.pck')
+    const list = await (await call('free-key', 'GET', '/v1/playtests')).json()
+    expect(list.games[0].plays).toEqual({ total: 3, last_7_days: 1 })
+  })
+})
+
+describe('发布频率', () => {
+  it('每小时发布次数超过上限回 429，写明多久后能再发', async () => {
+    env.PUBLISHES_PER_HOUR = '2'
+    await publish('free-key', 'p', build('v1'))
+    await publish('free-key', 'p', build('v2'))
+    const { res } = await publish('free-key', 'p', build('v3'))
+    expect(res.status).toBe(429)
+    const error = (await res.json()).error
+    expect(error.code).toBe('rate_limited')
+    expect(error.retry_after).toBeGreaterThan(0)
+    env.NOW = T0 + 3601
+    expect((await publish('free-key', 'p', build('v4'))).res.status).toBe(200)
+  })
+})
+
+describe('分享卡片', () => {
+  it('网页里加上游戏名和封面；没有封面就不写图片', async () => {
+    const cover = text('jpeg bytes')
+    const { game } = await publish('free-key', 'p', build('v1', { 'index.cover.jpg': cover }))
+    const html = await (await play(game.url)).text()
+    expect(html).toContain('<meta property="og:title" content="Game p">')
+    expect(html).toContain(`<meta property="og:image" content="${game.url}index.cover.jpg">`)
+    const image = await play(game.url + 'index.cover.jpg')
+    expect(image.headers.get('Content-Type')).toBe('image/jpeg')
+
+    const { game: plain } = await publish('paid-key', 'q', build('v1'))
+    expect(await (await play(plain.url)).text()).not.toContain('og:image')
+  })
+
+  it('标题里的引号和尖括号转义；网页没变时回 304', async () => {
+    let res = await call('free-key', 'POST', '/v1/playtests', {
+      project_key: 'x',
+      title: 'A "B" <c>'
+    })
+    const created = await res.json()
+    const files = build('v1')
+    res = await call('free-key', 'POST', `/v1/playtests/${created.id}/versions`, {
+      files: files.map(({ name, size, sha256 }) => ({ name, size, sha256 }))
+    })
+    const draft = await res.json()
+    for (const sha of draft.missing) {
+      await call('free-key', 'PUT', `/v1/blobs/${sha}`, files.find((f) => f.sha256 === sha).bytes)
+    }
+    await call(
+      'free-key',
+      'POST',
+      `/v1/playtests/${created.id}/versions/${draft.version.id}/publish`
+    )
+    const first = await play(created.url)
+    expect(await first.text()).toContain('content="A &quot;B&quot; &lt;c&gt;"')
+    const again = await play(created.url, { 'If-None-Match': first.headers.get('ETag') })
+    expect(again.status).toBe(304)
   })
 })

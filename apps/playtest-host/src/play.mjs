@@ -2,6 +2,7 @@
 // 试玩页面：<随机串>.<试玩域名>/ 出当前版本的 index.html，同目录出其余文件。
 // 每个试玩一个子域名：游戏的存档（IndexedDB）按来源隔开，作者的脚本也碰不到别的试玩。
 
+import { dayOf, nowSec, sha256Hex } from './common.mjs'
 import { contentType, isServedName } from './files.mjs'
 
 const PAGE_HEADERS = {
@@ -72,19 +73,28 @@ export async function handlePlay(request, env, ctx, host) {
   const name = path === '/' ? 'index.html' : path.slice(1)
   if (!isServedName(name)) return page(404, 'GDBox', ['Not found'])
   const game = await env.DB.prepare(
-    'SELECT live_version, suspended_at, takedown_reason FROM games WHERE host = ?'
+    'SELECT id, title, live_version, suspended_at, paused_at, takedown_reason FROM games WHERE host = ?'
   )
     .bind(label)
     .first()
   if (!game) return page(404, 'GDBox', ['Not found'])
-  if (game.suspended_at || game.takedown_reason || !game.live_version) return stopped()
-  const blob = await env.DB.prepare(
-    'SELECT b.sha256 AS sha256, b.r2_key AS r2_key, b.bytes AS bytes FROM version_files f ' +
-      'JOIN blobs b ON b.sha256 = f.sha256 WHERE f.version_id = ? AND f.name = ?'
-  )
-    .bind(game.live_version, name)
-    .first()
+  if (game.suspended_at || game.paused_at || game.takedown_reason || !game.live_version) {
+    return stopped()
+  }
+  const fileOf = (fileName) =>
+    env.DB.prepare(
+      'SELECT b.sha256 AS sha256, b.r2_key AS r2_key, b.bytes AS bytes FROM version_files f ' +
+        'JOIN blobs b ON b.sha256 = f.sha256 WHERE f.version_id = ? AND f.name = ?'
+    )
+      .bind(game.live_version, fileName)
+      .first()
+  const blob = await fileOf(name)
   if (!blob) return page(404, 'GDBox', ['Not found'])
+  // 游戏包每被加载一次算一次打开：链接预览只取网页，不会取它
+  if (name === 'index.pck' && request.method === 'GET') countPlay(env, ctx, game.id)
+
+  if (name === 'index.html') return gamePage(request, env, ctx, game, blob, await fileOf(COVER))
+
   const etag = `"${blob.sha256}"`
   const headers = {
     ...PAGE_HEADERS,
@@ -101,4 +111,59 @@ export async function handlePlay(request, env, ctx, host) {
   const stream = await readBlob(env, ctx, blob)
   if (!stream) return page(404, 'GDBox', ['Not found'])
   return new Response(stream, { headers: { ...headers, 'Content-Length': String(blob.bytes) } })
+}
+
+const COVER = 'index.cover.jpg'
+
+function countPlay(env, ctx, gameId) {
+  const write = env.DB.prepare(
+    'INSERT INTO plays (game_id, day, n) VALUES (?, ?, 1) ON CONFLICT (game_id, day) DO UPDATE SET n = n + 1'
+  )
+    .bind(gameId, dayOf(nowSec(env)))
+    .run()
+    .catch((error) => console.error('count play', error))
+  if (ctx?.waitUntil) ctx.waitUntil(write)
+  return write
+}
+
+const escapeAttr = (value) =>
+  String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+
+/**
+ * 游戏网页：在 Godot 导出的 index.html 里加分享卡片的标签（游戏名、封面），
+ * 链接贴到 QQ、Discord、Telegram 这些地方会显示成卡片。微信不读这些标签。
+ */
+async function gamePage(request, env, ctx, game, blob, cover) {
+  const etag = `"${await sha256Hex([blob.sha256, game.title, cover?.sha256 ?? ''].join('|'))}"`
+  const headers = {
+    ...PAGE_HEADERS,
+    'Content-Type': 'text/html; charset=utf-8',
+    ETag: etag,
+    'Cache-Control': 'no-cache'
+  }
+  if (request.headers.get('If-None-Match') === etag)
+    return new Response(null, { status: 304, headers })
+  const stream = await readBlob(env, ctx, blob)
+  if (!stream) return page(404, 'GDBox', ['Not found'])
+  const origin = new URL(request.url).origin
+  const title = escapeAttr(game.title)
+  const tags = [
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:title" content="${title}">`,
+    `<meta property="og:url" content="${origin}/">`,
+    ...(cover
+      ? [
+          `<meta property="og:image" content="${origin}/${COVER}">`,
+          `<meta name="twitter:card" content="summary_large_image">`
+        ]
+      : [])
+  ].join('')
+  const html = await new Response(stream).text()
+  const at = html.search(/<\/head>/i)
+  const body = at < 0 ? tags + html : html.slice(0, at) + tags + html.slice(at)
+  return new Response(request.method === 'HEAD' ? null : body, { headers })
 }

@@ -25,6 +25,9 @@ export class ApiError extends Error {
 export const nowSec = (env) =>
   env.NOW !== undefined ? Number(env.NOW) : Math.floor(Date.now() / 1000)
 
+/** UTC 日期。打开次数按它分天 */
+export const dayOf = (seconds) => new Date(seconds * 1000).toISOString().slice(0, 10)
+
 const num = (value, fallback) => {
   const n = Number(value)
   return Number.isFinite(n) && n > 0 ? n : fallback

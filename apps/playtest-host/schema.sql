@@ -1,5 +1,6 @@
 -- 试玩托管的 D1 表。用户在 Box Plan（token.uebox.ai）上的 user_id 是唯一身份。
--- 部署：wrangler d1 execute gdbox-playtests --remote --file schema.sql（全是 IF NOT EXISTS，可重复跑）
+-- 新库：wrangler d1 execute gdbox-playtest-host --remote --file schema.sql（全是 IF NOT EXISTS，可重复跑）
+-- 已部署的库加列走 migrations/ 下的文件，按编号各跑一次
 
 -- 套餐到期时间，来自 Box Plan。paid_until > 现在 = 有套餐
 CREATE TABLE IF NOT EXISTS accounts (
@@ -28,6 +29,8 @@ CREATE TABLE IF NOT EXISTS games (
   suspended_at INTEGER,
   delete_after INTEGER,
   takedown_reason TEXT,
+  -- 作者自己下架：链接打不开，版本留着，可以重新上架；仍占名额
+  paused_at INTEGER,
   UNIQUE (user_id, project_key)
 );
 CREATE INDEX IF NOT EXISTS games_user ON games (user_id);
@@ -42,6 +45,7 @@ CREATE TABLE IF NOT EXISTS versions (
   bytes INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS versions_game ON versions (game_id);
+CREATE INDEX IF NOT EXISTS versions_created ON versions (created_at);
 
 CREATE TABLE IF NOT EXISTS version_files (
   version_id TEXT NOT NULL,
@@ -68,4 +72,12 @@ CREATE TABLE IF NOT EXISTS pending_uploads (
   user_id INTEGER NOT NULL,
   bytes INTEGER NOT NULL,
   created_at INTEGER NOT NULL
+);
+
+-- 打开次数：游戏包（index.pck）每被加载一次记一次，按 UTC 日期分天。链接预览只取网页，不算
+CREATE TABLE IF NOT EXISTS plays (
+  game_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  n INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (game_id, day)
 );

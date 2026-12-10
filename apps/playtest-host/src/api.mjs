@@ -5,6 +5,7 @@ import { authenticate, isPaid } from './account.mjs'
 import {
   ApiError,
   KEEP_VERSIONS,
+  dayOf,
   PART_BYTES,
   SHA256,
   json,
@@ -32,7 +33,19 @@ const playUrl = (env, host) =>
 function gameStatus(game) {
   if (game.takedown_reason) return 'taken_down'
   if (game.suspended_at) return 'suspended'
+  if (game.paused_at) return 'paused'
   return game.live_version ? 'live' : 'empty'
+}
+
+async function playCounts(env, gameId) {
+  const since = dayOf(nowSec(env) - 6 * 24 * 60 * 60)
+  const row = await env.DB.prepare(
+    'SELECT COALESCE(SUM(n), 0) AS total, COALESCE(SUM(CASE WHEN day >= ? THEN n ELSE 0 END), 0) AS recent ' +
+      'FROM plays WHERE game_id = ?'
+  )
+    .bind(since, gameId)
+    .first()
+  return { total: row?.total ?? 0, last_7_days: row?.recent ?? 0 }
 }
 
 async function gameView(env, game) {
@@ -52,6 +65,7 @@ async function gameView(env, game) {
     published_at: game.published_at || null,
     delete_after: game.delete_after,
     takedown_reason: game.takedown_reason,
+    plays: await playCounts(env, game.id),
     versions: results.map((v) => ({
       id: v.id,
       published_at: v.published_at,
@@ -126,9 +140,33 @@ async function createGame(request, env, account) {
   return json(await gameView(env, game), 201)
 }
 
+/** 每个账号每小时最多建几个版本（每次发布一个）。防的是脚本刷接口，正常改改发发碰不到 */
+const publishesPerHour = (env) => {
+  const n = Number(env.PUBLISHES_PER_HOUR)
+  return Number.isFinite(n) && n > 0 ? n : 30
+}
+
+async function assertPublishRate(env, account) {
+  const hourAgo = nowSec(env) - 60 * 60
+  const row = await env.DB.prepare(
+    'SELECT COUNT(*) AS n, MIN(v.created_at) AS oldest FROM versions v JOIN games g ON g.id = v.game_id ' +
+      'WHERE g.user_id = ? AND v.created_at > ?'
+  )
+    .bind(account.userId, hourAgo)
+    .first()
+  const limit = publishesPerHour(env)
+  if (row.n >= limit) {
+    throw new ApiError(429, 'rate_limited', {
+      limit,
+      retry_after: Math.max(1, row.oldest + 60 * 60 - nowSec(env))
+    })
+  }
+}
+
 async function createVersion(request, env, account, gameId) {
   const game = await ownGame(env, account, gameId)
   assertWritable(game)
+  await assertPublishRate(env, account)
   const { files, bytes } = parseFiles((await body(request)).files)
   const limit = limitsFor(env, isPaid(env, account)).bytes
   if (bytes > limit) throw new ApiError(413, 'too_large', { limit, bytes })
@@ -298,17 +336,16 @@ async function publishVersion(env, account, gameId, versionId) {
   if (missing.length)
     throw new ApiError(409, 'missing_files', { names: missing.map((r) => r.name) })
   const now = nowSec(env)
+  // 发新版本就是要它上线：下架着的一并重新上架
   await env.DB.batch([
     env.DB.prepare(
       'UPDATE versions SET published_at = COALESCE(published_at, ?) WHERE id = ?'
     ).bind(now, version.id),
-    env.DB.prepare('UPDATE games SET live_version = ?, published_at = ? WHERE id = ?').bind(
-      version.id,
-      now,
-      game.id
-    )
+    env.DB.prepare(
+      'UPDATE games SET live_version = ?, published_at = ?, paused_at = NULL WHERE id = ?'
+    ).bind(version.id, now, game.id)
   ])
-  const updated = { ...game, live_version: version.id, published_at: now }
+  const updated = { ...game, live_version: version.id, published_at: now, paused_at: null }
   await pruneVersions(env, updated)
   return json(await gameView(env, updated))
 }
@@ -338,6 +375,16 @@ async function rotate(env, account, gameId) {
   return json(await gameView(env, { ...game, host }))
 }
 
+/** 下架 / 重新上架：只动链接能不能打开，版本都留着 */
+async function setPaused(env, account, gameId, paused) {
+  const game = await ownGame(env, account, gameId)
+  assertWritable(game)
+  if (!paused && !game.live_version) throw new ApiError(409, 'empty')
+  const pausedAt = paused ? (game.paused_at ?? nowSec(env)) : null
+  await env.DB.prepare('UPDATE games SET paused_at = ? WHERE id = ?').bind(pausedAt, game.id).run()
+  return json(await gameView(env, { ...game, paused_at: pausedAt }))
+}
+
 /** 删试玩：表里的记录马上删，文件由定时任务按引用回收 */
 export async function deleteGameRows(env, gameId) {
   await env.DB.batch([
@@ -345,6 +392,7 @@ export async function deleteGameRows(env, gameId) {
       'DELETE FROM version_files WHERE version_id IN (SELECT id FROM versions WHERE game_id = ?)'
     ).bind(gameId),
     env.DB.prepare('DELETE FROM versions WHERE game_id = ?').bind(gameId),
+    env.DB.prepare('DELETE FROM plays WHERE game_id = ?').bind(gameId),
     env.DB.prepare('DELETE FROM games WHERE id = ?').bind(gameId)
   ])
 }
@@ -388,6 +436,9 @@ export async function handleApi(request, env, path, hash) {
   }
   if ((m = new RegExp(`^/v1/playtests/(${ID})/rotate$`).exec(path)) && method === 'POST') {
     return rotate(env, account, m[1])
+  }
+  if ((m = new RegExp(`^/v1/playtests/(${ID})/(pause|resume)$`).exec(path)) && method === 'POST') {
+    return setPaused(env, account, m[1], m[2] === 'pause')
   }
   if ((m = /^\/v1\/blobs\/([0-9a-f]{64})$/.exec(path)) && method === 'PUT') {
     return putBlob(request, env, account, m[1])

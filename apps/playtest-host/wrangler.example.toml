@@ -16,6 +16,10 @@ routes = [
 [limits]
 cpu_ms = 300000
 
+# 线上出错能在 Cloudflare 后台 Workers → gdbox-playtest-host → Logs 里查
+[observability]
+enabled = true
+
 [triggers]
 crons = ["17 * * * *"]
 
@@ -30,6 +34,8 @@ REPORT_EMAIL = ""
 # FREE_BYTES = "104857600"
 # PAID_GAMES = "10"
 # PAID_BYTES = "524288000"
+# 每个账号每小时最多发布几次，默认 30
+# PUBLISHES_PER_HOUR = "30"
 
 # PLAN_SERVICE_SECRET 用 `wrangler secret put PLAN_SERVICE_SECRET` 设，和 new-api 的 BOX_PLAYTEST_SECRET 同一个值
 

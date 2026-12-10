@@ -18,24 +18,27 @@ GDBox「发布试玩」的服务端：一个 Cloudflare Worker，D1 记元数据
 |---|---|
 | `GET /v1/playtests` | `{tier, paid_until, limits: {games, bytes}, games: [game]}` |
 | `POST /v1/playtests` `{project_key, title}` | 建一个试玩；同一个 `project_key` 已有就返回那个。超过个数回 403 `games_limit {limit}` |
-| `POST /v1/playtests/{id}/versions` `{files: [{name, size, sha256}]}` | 登记一个草稿版本，回 `{version: {id, bytes}, missing: [sha256], part_bytes}`。超大小回 413 `too_large {limit, bytes}` |
+| `POST /v1/playtests/{id}/versions` `{files: [{name, size, sha256}]}` | 登记一个草稿版本，回 `{version: {id, bytes}, missing: [sha256], part_bytes}`。超大小回 413 `too_large {limit, bytes}`；一小时内发布超过 `PUBLISHES_PER_HOUR`（默认 30）回 429 `rate_limited {limit, retry_after}` |
 | `PUT /v1/blobs/{sha256}` | 上传 `missing` 里的一个文件（不超过 `part_bytes`），R2 按哈希校验 |
 | `POST /v1/blobs/{sha256}/uploads` | 大文件分片上传开始，回 `{upload_id, part_bytes}`，已存在回 `{exists: true}` |
 | `PUT /v1/blobs/{sha256}/uploads/{upload_id}/{n}` | 第 n 片（从 1 开始），回 `{part_number, etag}` |
 | `POST /v1/blobs/{sha256}/uploads/{upload_id}/complete` `{parts}` | 拼好后读回来校验哈希 |
-| `POST /v1/playtests/{id}/versions/{vid}/publish` | 设为当前版本；缺文件回 409 `missing_files {names}` |
+| `POST /v1/playtests/{id}/versions/{vid}/publish` | 设为当前版本，下架着的一并重新上架；缺文件回 409 `missing_files {names}` |
 | `POST /v1/playtests/{id}/rollback` `{version}` | 回滚到保留的某个版本 |
 | `POST /v1/playtests/{id}/rotate` | 换链接，旧链接立刻失效 |
-| `DELETE /v1/playtests/{id}` | 停止发布，删掉全部版本 |
+| `POST /v1/playtests/{id}/pause`、`/resume` | 下架 / 重新上架：链接打不开，版本留着，仍占名额 |
+| `DELETE /v1/playtests/{id}` | 删除：删掉全部版本和打开次数，腾出名额 |
 | `GET /v1/templates/{godot 版本}/web_nothreads_release.zip` | 单线程网页导出模板（不要鉴权），版本写 `godot --version` 的前两段，如 `4.6.1.stable` |
 
-`game`：`{id, project_key, title, url, status, live_version, published_at, delete_after, takedown_reason, versions: [{id, published_at, bytes, live}]}`，
-`status` 是 `live` / `empty`（还没发布过）/ `suspended`（套餐到期被停）/ `taken_down`（被下架）。
+`game`：`{id, project_key, title, url, status, live_version, published_at, delete_after, takedown_reason, plays: {total, last_7_days}, versions: [{id, published_at, bytes, live}]}`，
+`status` 是 `live` / `empty`（还没发布过）/ `paused`（作者下架）/ `suspended`（套餐到期被停）/ `taken_down`（被运营下架）。
+`plays` 是游戏包 `index.pck` 被加载的次数，按 UTC 日期分天；只取网页的链接预览不算。
 
-只收 Godot 网页导出的文件：名字以 `index.` 开头，后缀 html / js / wasm / pck / png，
+只收 Godot 网页导出的文件：名字以 `index.` 开头，后缀 html / js / wasm / pck / png / jpg，
 `index.html`、`index.js`、`index.wasm`、`index.pck` 必须有。
 
 试玩页面：`https://<26 位随机串>.<PLAY_DOMAIN>/`。每个试玩一个子域名，存档按来源隔开。
+网页里加上分享卡片标签（`og:title`、有 `index.cover.jpg` 时加 `og:image`），QQ、Discord、Telegram 能显示成卡片；微信不读。
 
 ## 部署
 
@@ -49,7 +52,9 @@ npx wrangler deploy
 
 - `PLAY_DOMAIN` 要先接进 Cloudflare，DNS 里加一条 `*`：AAAA 记录、内容 `100::`、开启代理。根域名由 `custom_domain` 自动建，别手动加。通配子域名证书用默认的 Universal SSL 就行。
 - R2 桶加一条生命周期规则：未完成的分片上传 1 天后中止。
-- 下架：`npx wrangler d1 execute gdbox-playtest-host --remote --command "UPDATE games SET takedown_reason = '原因' WHERE host = '<子域名>'"`。作者在 GDBox 里看到原因。
+- 下架、恢复、看最近发布：`node apps/playtest-host/admin.mjs recent | takedown <链接> <原因> | restore <链接>`（读 `~/.gdbox-playtest/wrangler.toml`）。作者在 GDBox 里看到原因。
+- 已部署的库升级：`migrations/` 下的文件按编号各跑一次（`npx wrangler d1 execute gdbox-playtest-host --remote --file migrations/<文件>`）。
+- 线上日志：Cloudflare 后台 Workers → gdbox-playtest-host → Logs（`[observability]` 已开）。
 
 ## 测试
 
