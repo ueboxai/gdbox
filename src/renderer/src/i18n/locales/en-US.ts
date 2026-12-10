@@ -4806,7 +4806,8 @@ First work out why the install failed from the output above. If you can run comm
       publish: 'Publishing'
     },
     status: {
-      suspended: 'Your plan has expired. This playtest is stopped and will be deleted on {date}. Renew to restore it',
+      suspended:
+        'Your plan has expired. This playtest is stopped and will be deleted on {date}. Renew to restore it',
       takenDown: 'Taken down: {reason}'
     },
     errors: {
@@ -4819,7 +4820,8 @@ First work out why the install failed from the output above. If you can run comm
       template_unavailable: 'No web export template for this Godot version',
       export_failed: 'Export failed',
       check_failed: 'The web export does not run',
-      gamesLimitFree: 'Free users can publish {limit} playtest. Stop the existing one, or get a plan',
+      gamesLimitFree:
+        'Free users can publish {limit} playtest. Stop the existing one, or get a plan',
       gamesLimit: 'You can publish up to {limit} playtests. Stop one first',
       tooLarge: 'This version is {size}; the limit is {limit}',
       busy: 'This project is already publishing',

@@ -1846,7 +1846,9 @@ declare global {
       state: (
         projectPath: string
       ) => Promise<
-        import('../shared/playtest').PlaytestResult<import('../shared/playtest').PlaytestProjectState>
+        import('../shared/playtest').PlaytestResult<
+          import('../shared/playtest').PlaytestProjectState
+        >
       >
       running: (projectPath: string) => Promise<boolean>
       publish: (
