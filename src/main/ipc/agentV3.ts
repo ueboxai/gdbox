@@ -1360,7 +1360,8 @@ export function registerAgentV3IPC(): void {
       // 按「这一轮的环境 → 用户带来的东西 → 用户说的话」由外向内排
       const snapshotBlock = editorSnapshotBlock(args.editorSnapshot, scope, sessionId)
       // 任务板旧账同样是「这一轮的环境」：上一轮留下的「卡住 / 进行中」摆到制作人面前
-      const teamBlock = await teamCarryOverBlock(ctx, options)
+      const teamCarryOver = await teamCarryOverBlock(ctx, options)
+      const teamBlock = teamCarryOver.text
       /*
        * 多媒体先走对象存储，走不通再退（AGENTS.md 第 5 节，见 promptMedia.ts）。
        *
@@ -1412,6 +1413,8 @@ export function registerAgentV3IPC(): void {
           resume: () => withTeamScope(options, () => agent.continue())
         }
       )
+      // 这句用户消息（连同辞退通知）已经进了历史，之后每一轮都带着它
+      await teamCarryOver.delivered()
 
       // pi 把 provider 失败编码进事件流而不是抛异常，所以 prompt() 正常返回
       // 也可能什么都没发生。agent.state.errorMessage 是权威判据 ——

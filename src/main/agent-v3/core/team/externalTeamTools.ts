@@ -747,6 +747,11 @@ export function createExternalTeamSession(deps: ExternalTeamDeps): ExternalTeamS
               `制作人另起一个 ${ACCEPTOR_AGENT} 子 Agent，它进门时不带 ${TEAM_SEAT_ARG}`
           )
         }
+        if (prior && prior.role !== 'acceptor') {
+          throw new Error(
+            `这张通行证是${roleLabel(prior, shared)}的，当不了验收员。制作人另起一个 ${ACCEPTOR_AGENT}，进门时不带 ${TEAM_SEAT_ARG}`
+          )
+        }
         if (prior?.closed) {
           throw new Error(
             `这张通行证已经记过结论。再验收另起一个 ${ACCEPTOR_AGENT}，进门时不带 ${TEAM_SEAT_ARG}`

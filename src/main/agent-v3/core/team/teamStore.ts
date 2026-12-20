@@ -167,6 +167,10 @@ export interface TeamStore {
    */
   bumpReviewFails(key: string): Promise<number>
   clearReviewFails(key: string): Promise<void>
+  /** 用户辞的、还没告诉制作人的（只读，不标） */
+  unnotifiedDismissals(): Promise<TeamDismissal[]>
+  /** 这几条已经交到制作人手里了（按名字和辞退时刻认） */
+  markDismissalsNotified(records: readonly TeamDismissal[]): Promise<void>
 }
 
 /** 活的账、事件的账各留多少条：它们是近况，不是档案 */
@@ -483,17 +487,27 @@ export function createTeamStore(
           // 从没派过活的没有记忆文件，不算错
           if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
         }
+
+        const full: TeamDismissal = { ...record, ...(memoryArchive ? { memoryArchive } : {}) }
+        try {
+          const archive = await readJson<TeamDismissal[]>(dismissalsFile, [])
+          archive.push(full)
+          // 档案先落：名册、任务板后写。中途断了，最坏是人还在名册上、档案里多一条，不会人没了却没留痕
+          await writeJson(dismissalsFile, archive)
+          await writeJson(boardFile, board)
+          await writeJson(rosterFile, roster)
+        } catch (error) {
+          // 人还在名册上：记忆挪回去，下件活接着用
+          if (memoryArchive) {
+            await fs
+              .rename(join(archiveDir, archived), historyFile(record.name))
+              .catch(() => undefined)
+          }
+          throw error
+        }
         // 压缩检查点只是这份记忆的缓存，记忆归档了它就没用了，直接删。
         // 留着也不会被同名新人误用（指纹对不上），但会在 members/ 里留一个没人认的文件
         await fs.rm(checkpointFile(record.name), { force: true })
-
-        const full: TeamDismissal = { ...record, ...(memoryArchive ? { memoryArchive } : {}) }
-        const archive = await readJson<TeamDismissal[]>(dismissalsFile, [])
-        archive.push(full)
-        // 档案先落：名册、任务板后写。中途断了，最坏是人还在名册上、档案里多一条，不会人没了却没留痕
-        await writeJson(dismissalsFile, archive)
-        await writeJson(boardFile, board)
-        await writeJson(rosterFile, roster)
         return full
       }).then(changed),
     dismissals: () => readJson<TeamDismissal[]>(dismissalsFile, []),
@@ -523,6 +537,25 @@ export function createTeamStore(
         if (!(k in counts)) return
         delete counts[k]
         await writeJson(reviewsFile, counts)
+      }),
+    unnotifiedDismissals: async () =>
+      (await readJson<TeamDismissal[]>(dismissalsFile, [])).filter(
+        (d) => d.by === 'user' && d.producerNotifiedAt === undefined
+      ),
+    markDismissalsNotified: (records) =>
+      serial(async () => {
+        if (records.length === 0) return
+        const archive = await readJson<TeamDismissal[]>(dismissalsFile, [])
+        const at = now()
+        let changed = false
+        for (const d of archive) {
+          if (d.producerNotifiedAt !== undefined) continue
+          if (records.some((r) => r.name === d.name && r.at === d.at)) {
+            d.producerNotifiedAt = at
+            changed = true
+          }
+        }
+        if (changed) await writeJson(dismissalsFile, archive)
       })
   }
 }

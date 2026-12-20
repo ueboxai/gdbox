@@ -184,7 +184,9 @@ export function formatUserDismissals(records: TeamDismissal[]): string {
       (d) =>
         `- ${d.name}: ${d.reason}` +
         (d.handover.tasks.length
-          ? ` (unfinished tasks now without an owner: ${d.handover.tasks.join(', ')})`
+          ? d.handover.to
+            ? ` (unfinished tasks handed over to ${d.handover.to}: ${d.handover.tasks.join(', ')})`
+            : ` (unfinished tasks now without an owner: ${d.handover.tasks.join(', ')})`
           : '')
     ),
     TEAM_DISMISSALS_BLOCK.close

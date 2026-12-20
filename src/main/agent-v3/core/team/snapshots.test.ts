@@ -14,8 +14,12 @@ import { CHAMPION_REF, createSnapshotStore, snapshotMessage, type GitRunner } fr
  */
 
 const git: GitRunner = (args, cwd) =>
-  new Promise((resolve) => {
-    execFile('git', args, { cwd, windowsHide: true }, (error, stdout, stderr) => {
+  new Promise((resolve, reject) => {
+    execFile('git', args, { cwd, windowsHide: true, timeout: 10_000 }, (error, stdout, stderr) => {
+      if (error?.killed) {
+        reject(error)
+        return
+      }
       const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0
       resolve({ code, stdout: String(stdout), stderr: String(stderr) })
     })
@@ -23,6 +27,8 @@ const git: GitRunner = (args, cwd) =>
 
 const hasGit = await git(['--version'], tmpdir()).then((r) => r.code === 0)
 
+// 一次存取和回滚会串行启动数十次 Git。Windows CI 上每次启动都要耗时，
+// 单条命令仍限 10 秒，只给整条集成用例留出多次启动的时间。
 describe.skipIf(!hasGit)('工程快照', { timeout: 60_000 }, () => {
   let project: string
   const write = (rel: string, text: string): void => {
@@ -40,7 +46,7 @@ describe.skipIf(!hasGit)('工程快照', { timeout: 60_000 }, () => {
     write('.godot/imported/icon.png-abc.ctex', 'cache')
     write('.godot/editor/filesystem_cache8', 'cache')
   })
-  afterEach(() => rmSync(project, { recursive: true, force: true }))
+  afterEach(() => rmSync(project, { recursive: true, force: true, maxRetries: 3 }))
 
   it('存、没变化就不存、改了再存；只收源文件，不碰工程自己的 git', async () => {
     const store = createSnapshotStore(project, git)

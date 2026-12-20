@@ -192,6 +192,8 @@ export interface ArchiveOutcome {
   /** 给模型的目录页 */
   text: string
   record: ArchiveRecord
+  /** 原文解析出来的对象，免得调用方再 parse 一遍 */
+  parsed: Row
 }
 
 /**
@@ -283,7 +285,7 @@ export function archiveResult(text: string, spec: ArchiveSpec, ref: string): Arc
   }
 
   if (preview.length >= text.length) return null
-  return { text: preview, record: { ref, lists: tables.map((t) => t.key), text } }
+  return { text: preview, record: { ref, lists: tables.map((t) => t.key), text }, parsed }
 }
 
 /**
@@ -338,9 +340,8 @@ export interface ArchivableCall<TPart extends { type: string }> {
  * （见 `adaptV2Tool` 的 toText），这时存档不必另存文本 —— 会话文件里本来就有一份。
  * 逐张表比序列化结果：只要有一张对不上（比如 details 是插件原始回包），就老实存文本
  */
-function sameTablesInDetails(record: ArchiveRecord, details: unknown): boolean {
-  if (!isRow(details) || record.text === undefined) return false
-  const parsed = JSON.parse(record.text) as Row
+function sameTablesInDetails(record: ArchiveRecord, parsed: Row, details: unknown): boolean {
+  if (!isRow(details)) return false
   return record.lists.every(
     (list) => JSON.stringify(details[list]) === JSON.stringify(parsed[list])
   )
@@ -398,7 +399,7 @@ export function createResultArchiver(deps: ArchiverDeps): ResultArchiver {
       content = parts.map((part) =>
         part.type === 'text' ? ({ ...part, text: outcome.text } as TPart) : part
       )
-      record = sameTablesInDetails(outcome.record, original)
+      record = sameTablesInDetails(outcome.record, outcome.parsed, original)
         ? { ref, lists: outcome.record.lists, source: 'details' }
         : outcome.record
     }

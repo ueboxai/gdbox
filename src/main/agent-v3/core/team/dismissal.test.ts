@@ -195,6 +195,16 @@ describe('辞退留痕', () => {
     expect(await store.takeUnnotifiedDismissals()).toEqual([])
     expect(formatUserDismissals([])).toBe('')
   })
+
+  it('辞退通知没送到制作人之前不标成已告诉', async () => {
+    await dismissMember(store, base({ name: '程序', by: 'user', grounds: 'user', reason: '太慢' }))
+    const pending = await store.unnotifiedDismissals()
+    expect(pending.map((d) => d.name)).toEqual(['程序'])
+    // 这一轮没发出去：下一轮还要说
+    expect((await store.unnotifiedDismissals()).map((d) => d.name)).toEqual(['程序'])
+    await store.markDismissalsNotified(pending)
+    expect(await store.unnotifiedDismissals()).toEqual([])
+  })
 })
 
 describe('team_dismiss 工具', () => {

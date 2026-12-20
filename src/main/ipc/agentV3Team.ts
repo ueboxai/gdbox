@@ -310,14 +310,16 @@ export function attachTeamGate(
 export async function teamCarryOverBlock(
   ctx: SessionContext,
   options: SessionExecutionOptions
-): Promise<string> {
+): Promise<{ text: string; delivered: () => Promise<void> }> {
   const since = options.team?.roundStartedAt
-  if (!ctx.team) return ''
-  // 用户在任务板上辞了人：告诉制作人一声（只说一次），免得它接着给这个人派活
-  let dismissed = await ctx.team.store
-    .takeUnnotifiedDismissals()
-    .then(formatUserDismissals)
-    .catch(() => '')
+  if (!ctx.team) return { text: '', delivered: async () => undefined }
+  const store = ctx.team.store
+  // 用户在任务板上辞了人：告诉制作人一声（只说一次），免得它接着给这个人派活。
+  // 这句话真进了这一轮的消息才标成已告诉，没发出去下一轮再说
+  const records = await store.unnotifiedDismissals().catch(() => [])
+  const delivered = (): Promise<void> =>
+    store.markDismissalsNotified(records).catch(() => undefined)
+  let dismissed = formatUserDismissals(records)
   // 项目经理模式：每轮开局把确认单和阶段成果的现状摆出来 —— 甲方点了确认、回答了哪一问，都在这里
   if (options.team?.mode === 'pm') {
     const status = renderPmStatus(await readPmContract(ctx.team.store.dirs.stateDir))
@@ -330,15 +332,12 @@ export async function teamCarryOverBlock(
         .join('\n\n')
     }
   }
-  if (since === undefined) return dismissed
+  if (since === undefined) return { text: dismissed, delivered }
   try {
-    const board = formatBoardCarryOver(
-      carryOverTasks(await ctx.team.store.board(), since),
-      Date.now()
-    )
-    return [dismissed, board].filter(Boolean).join('\n\n')
+    const board = formatBoardCarryOver(carryOverTasks(await store.board(), since), Date.now())
+    return { text: [dismissed, board].filter(Boolean).join('\n\n'), delivered }
   } catch {
-    return dismissed
+    return { text: dismissed, delivered }
   }
 }
 
