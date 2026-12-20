@@ -10,11 +10,15 @@
  * `agent-v3:execute` / `agent-v3:continue`：
  * - `SESSION_BUSY` 这条对话还有一轮在跑
  * - `MODEL_NOT_CONFIGURED` 没有可用的对话模型，界面据此挂「打开模型设置」
+ * - `PROMPT_TOO_LARGE` 这条消息当前模型一次装不下，没有发出去也没有落进对话
  */
-export type AgentStartRejectionCode = 'SESSION_BUSY' | 'MODEL_NOT_CONFIGURED'
+export type AgentStartRejectionCode = 'SESSION_BUSY' | 'MODEL_NOT_CONFIGURED' | 'PROMPT_TOO_LARGE'
 
-/** `agent-v3:steer`：这一轮已经结束 / 插话抓的工程和正在跑的这一轮对不上 */
-export type SteerRejectionCode = 'NOT_RUNNING' | 'PROJECT_MISMATCH'
+/**
+ * `agent-v3:steer`：这一轮已经结束 / 插话抓的工程和正在跑的这一轮对不上 /
+ * 这条插话当前模型一次装不下
+ */
+export type SteerRejectionCode = 'NOT_RUNNING' | 'PROJECT_MISMATCH' | 'PROMPT_TOO_LARGE'
 
 /**
  * `agent-v3:steer` 按码被拒时随码带回的参数（目前只有 PROJECT_MISMATCH 用）。

@@ -39,8 +39,13 @@ export interface ActiveAgentRun {
   /**
    * 这一轮跑的是哪个模型。插话带音视频时要据此判断能不能换成链接直接给它看 ——
    * 插话不换模型，所以只能按正在跑的这个判断。
+   * `model` 带着窗口大小：插话进内核前要核它装不装得下（见 `promptSize.ts`）。
    */
-  selection?: { providerId: string; modelId: string }
+  selection?: {
+    providerId: string
+    modelId: string
+    model?: { contextWindow?: number; maxTokens?: number }
+  }
   /**
    * 这一轮已经收尾（内核发了 `agent_end`）或被叫停，只是还没从表里摘掉。
    *

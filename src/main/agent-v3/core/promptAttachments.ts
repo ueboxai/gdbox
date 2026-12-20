@@ -6,6 +6,7 @@ import { app } from 'electron'
 import type { ImageContent } from '@earendil-works/pi-ai'
 
 import { ATTACHMENTS_BLOCK } from '../../../shared/contextMarkers'
+import { sweepExpiredFiles } from '../../services/attachmentSpill'
 
 /**
  * 把用户随这轮贴进来的图**落一份到盘上**，并把路径告诉模型。
@@ -50,41 +51,14 @@ function extensionOf(mimeType: string): string {
 }
 
 /**
- * 附件目录保留多久。
+ * 顺手清掉过期的附件（保留七天，见 `attachmentSpill.ts`）。
  *
- * 系统自己会清 temp，但那个节奏说不准（Windows 上可能几个月都不清）。
- * 而这里每贴一张图就落一个文件 —— 一个重度使用的人一周能攒出上千个。
- *
- * 七天：够长到「昨天那张图再用一次」还在，够短到不会无限长。
- * 清理是**尽力而为**的：删不掉（文件被占用之类）就跳过，绝不因此打断对话。
+ * 系统自己会清 temp，但那个节奏说不准（Windows 上可能几个月都不清），而这里每贴
+ * 一张图就落一个文件。挂在落盘这条路上而不是开个定时器：只有真的在用这个功能的人
+ * 才需要清理，而定时器要管生命周期、要考虑多窗口，为一件顺带的事不值得。
+ * 清理是**尽力而为**的：删不掉就跳过，绝不因此打断对话。
  */
-const KEEP_MS = 7 * 24 * 60 * 60 * 1000
-
-/**
- * 顺手清掉过期的附件。
- *
- * 挂在落盘这条路上而不是开个定时器：只有真的在用这个功能的人才需要清理，
- * 而定时器要管生命周期、要考虑多窗口，为一件顺带的事不值得。
- */
-async function sweepExpired(dir: string): Promise<void> {
-  try {
-    const now = Date.now()
-    const names = await fs.readdir(dir)
-    await Promise.all(
-      names.map(async (name) => {
-        const path = join(dir, name)
-        try {
-          const stat = await fs.stat(path)
-          if (now - stat.mtimeMs > KEEP_MS) await fs.rm(path, { force: true })
-        } catch {
-          // 单个删不掉就算了
-        }
-      })
-    )
-  } catch {
-    // 目录读不了就算了 —— 清理失败绝不该影响这一轮对话
-  }
-}
+const sweepExpired = (dir: string): Promise<void> => sweepExpiredFiles(dir)
 
 export interface SavedAttachment {
   path: string

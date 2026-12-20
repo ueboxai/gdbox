@@ -2432,19 +2432,15 @@ async function addDocFiles(files: File[]): Promise<void> {
         })
         message.error(t('assistantInputComposer.toast.videoNeedsLocalFile'))
       } else {
-        const arrayBuffer = await file.arrayBuffer()
-        const buffer = new Uint8Array(arrayBuffer)
-        const result = await window.electron.ipcRenderer.invoke('file:execute', {
-          toolName: 'parseDocument',
-          params: { buffer: Array.from(buffer), fileName: file.name }
-        })
+        // 没有路径的文档交给主进程落一份再解析，和有路径的走同一条路：
+        // 太长时只给路径那道闸在那边，模型也才有一个能读的地方
+        const result = await window.api.attachment.ingestData(
+          file.name,
+          new Uint8Array(await file.arrayBuffer())
+        )
 
-        if (result.success) {
-          setPending({
-            ...pending,
-            content: `### 文件：${file.name}\n\n${result.content}`,
-            parsing: false
-          })
+        if (result.success && result.text) {
+          setPending({ ...pending, content: result.text, parsing: false })
         } else {
           setPending({
             ...pending,

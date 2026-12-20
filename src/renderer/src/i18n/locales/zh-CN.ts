@@ -3116,6 +3116,8 @@ export default {
       // 界面上「改方向」就是直接在输入框里继续打字
       sessionBusy: '此对话仍有一轮任务在运行。请等待其结束，或直接在输入框中输入调整指令。',
       modelNotConfigured: '尚无可用的 AI 模型。请在「偏好设置 → 模型」中添加服务商并选择默认模型。',
+      promptTooLarge:
+        '这条消息超过当前模型单次可接收的长度，未发送。请缩短内容，或将长文本保存为文件后作为附件添加。',
       resume: '继续尝试',
       resumeProgress: '从断点继续执行…',
       resumeFailed: '无法从断点继续：{reason}',
@@ -5745,6 +5747,8 @@ export default {
       '这条插话是在「{snapshotProject}」下发的，正在进行的这一轮在「{runProject}」上，没有送进去，内容已放回输入框',
     steerProjectMismatchQueued:
       '这条插话是在「{snapshotProject}」下发的，正在进行的这一轮在「{runProject}」上。这一轮结束后，它会按「{snapshotProject}」发出',
+    steerTooLargeRestored: '这条插话超过当前模型单次可接收的长度，没有送进去，内容已放回输入框',
+    steerTooLargeQueued: '这条插话超过当前模型单次可接收的长度，没有送进去，仍留在队列中',
     steerNoProjectRestored:
       '这条插话是在「{snapshotProject}」下发的，正在进行的这一轮未连接项目，没有送进去，内容已放回输入框',
     steerNoProjectQueued:

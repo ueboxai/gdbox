@@ -17,6 +17,7 @@ import {
   type PromptMediaFile
 } from '../agent-v3/core/promptMedia'
 import { formatAttachmentBlock, savePromptAttachments } from '../agent-v3/core/promptAttachments'
+import { describeOversizedPrompt, oversizedPrompt } from '../agent-v3/core/promptSize'
 import {
   adoptSessionBinding,
   forgetSessionBinding,
@@ -1229,6 +1230,22 @@ export function registerAgentV3IPC(): void {
       run.agent = agent
       run.selection = selection
       run.controller.signal.throwIfAborted()
+      /*
+       * 这条消息当前模型一次装不下，就在进内核之前拒掉：发出去必然被厂商拒，而它一旦
+       * 落进 transcript 就每轮重发，「继续尝试」也救不回来（见 promptSize.ts）。
+       * 放在这里是因为要等模型定下来才知道窗口多大。
+       */
+      const tooLarge = oversizedPrompt(promptText, selection.model)
+      if (tooLarge) {
+        const reason = describeOversizedPrompt(tooLarge)
+        console.warn(`[AgentV3] 会话 ${sessionId} ${reason}`)
+        notifyAgentRun({ type: 'error', sessionId, message: reason })
+        return {
+          success: false,
+          code: 'PROMPT_TOO_LARGE' satisfies AgentStartRejectionCode,
+          error: reason
+        }
+      }
       console.log(
         `[AgentV3] 会话 ${sessionId} 启动：model=${selection.providerId}/${selection.modelId} ` +
           `role=${selection.role} tools=${tools.length} ueConnected=${ctx.ueConnected} ` +
@@ -2232,6 +2249,19 @@ export function registerAgentV3IPC(): void {
       }
 
       const block = scope ? editorSnapshotBlock(args.editorSnapshot, scope, args.sessionId) : ''
+
+      // 插话同样先核大小，理由同普通发送（见 promptSize.ts）。没记下模型就按默认窗口算
+      const steerTooLarge = oversizedPrompt(
+        [args.contextText ?? '', args.message].join('\n\n'),
+        entry.selection?.model ?? {}
+      )
+      if (steerTooLarge) {
+        return {
+          success: false,
+          code: 'PROMPT_TOO_LARGE' satisfies SteerRejectionCode,
+          error: describeOversizedPrompt(steerTooLarge)
+        }
+      }
 
       /*
        * 插话也是用户发的消息，同样过 `UserPromptSubmit`。拦下时不进内核，

@@ -58,7 +58,8 @@ export function isAgentNetworkError(data: { message: string; code?: string }): b
  */
 const STARTUP_ERROR_COPY: Record<string, string> = {
   SESSION_BUSY: 'assistant.agentMode.sessionBusy',
-  MODEL_NOT_CONFIGURED: 'assistant.agentMode.modelNotConfigured'
+  MODEL_NOT_CONFIGURED: 'assistant.agentMode.modelNotConfigured',
+  PROMPT_TOO_LARGE: 'assistant.agentMode.promptTooLarge'
 } satisfies Record<AgentStartRejectionCode, string>
 
 /** 启动失败挂在气泡上的按钮：没配模型时给「打开模型设置」，和 401、余额不足一致 */
@@ -105,6 +106,10 @@ const STEER_REJECTION_COPY: Record<string, { restored: string; queued: string }>
   PROJECT_MISMATCH: {
     restored: 'assistantInputComposer.steerProjectMismatchRestored',
     queued: 'assistantInputComposer.steerProjectMismatchQueued'
+  },
+  PROMPT_TOO_LARGE: {
+    restored: 'assistantInputComposer.steerTooLargeRestored',
+    queued: 'assistantInputComposer.steerTooLargeQueued'
   }
 } satisfies Record<SteerRejectionCode, { restored: string; queued: string }>
 

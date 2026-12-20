@@ -2048,8 +2048,25 @@ const api = {
       model?: string
       compressed?: boolean
       framesFallback?: boolean
+      referenced?: boolean
       error?: string
     }> => ipcRenderer.invoke('attachment:ingest', { filePath }),
+    /**
+     * 解释一个拿不到本地路径的文档（网页里拖来的 File）
+     * @param fileName - 原文件名，解析器按扩展名认格式
+     * @param data - 文件内容
+     */
+    ingestData: (
+      fileName: string,
+      data: Uint8Array
+    ): Promise<{
+      success: boolean
+      kind: 'image' | 'video' | 'audio' | 'document' | 'unsupported'
+      fileName: string
+      text?: string
+      referenced?: boolean
+      error?: string
+    }> => ipcRenderer.invoke('attachment:ingest', { fileName, data }),
     /**
      * 订阅解释进度。视频那条可能跑一两分钟，界面要能说清此刻在干什么
      * @returns 取消订阅的函数

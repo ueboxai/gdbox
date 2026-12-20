@@ -86,6 +86,19 @@ describe('describeStartupError', () => {
     expect(startupErrorActionButtons({ code: 'SESSION_BUSY' }, t)).toBeUndefined()
   })
 
+  it('消息太长：说明没发出去和怎么办，token 数那句原文不外露', () => {
+    const error = {
+      message: '这条消息约 1260000 token，超过当前模型一条消息的上限 883616 token，没有发送。',
+      code: 'PROMPT_TOO_LARGE'
+    }
+    const text = describeStartupError(error, t, '兜底')
+    expect(text).toContain('未发送')
+    expect(text).toContain('附件')
+    expect(text).not.toContain('1260000')
+    expect(typeof enUS.assistant.agentMode.promptTooLarge).toBe('string')
+    expect(startupErrorActionButtons(error, t)).toBeUndefined()
+  })
+
   it('不认识的码退回原文 —— 难看但不丢信息', () => {
     expect(describeStartupError({ message: '磁盘写满了', code: 'WHATEVER' }, t, '兜底')).toBe(
       '磁盘写满了'
@@ -136,6 +149,8 @@ describe('describeSteerRejection', () => {
       'assistantInputComposer.steerProjectMismatchQueued',
       'assistantInputComposer.steerNoProjectRestored',
       'assistantInputComposer.steerNoProjectQueued',
+      'assistantInputComposer.steerTooLargeRestored',
+      'assistantInputComposer.steerTooLargeQueued',
       'assistantInputComposer.steerOtherProject'
     ]
     for (const key of keys) {
@@ -161,6 +176,18 @@ describe('describeSteerRejection', () => {
     const text = describeSteerRejection({ code: 'NOT_RUNNING' }, 'queued', t)
     expect(text).toContain('排队顺序')
     expect(text).not.toContain('失败')
+  })
+
+  /** 消息太长被拒：留在队列里的那条之后还会再被拒一次，不能说「会按排队顺序发出」 */
+  it('PROMPT_TOO_LARGE 两条路各说各的，都说明是长度超限', () => {
+    const restored = describeSteerRejection({ code: 'PROMPT_TOO_LARGE' }, 'restored', t)
+    expect(restored).toContain('长度')
+    expect(restored).toContain('放回输入框')
+
+    const queued = describeSteerRejection({ code: 'PROMPT_TOO_LARGE' }, 'queued', t)
+    expect(queued).toContain('长度')
+    expect(queued).toContain('队列')
+    expect(queued).not.toContain('排队顺序发出')
   })
 
   it('PROJECT_MISMATCH 两条路各说各的，工程名拼进去', () => {

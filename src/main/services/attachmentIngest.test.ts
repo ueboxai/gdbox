@@ -7,6 +7,10 @@
  * 而且任何一条路走不通时，回去的必须是一句人能看懂的话，不是乱码、也不是空手。
  */
 
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const analyzeVideoSource = vi.fn()
@@ -145,6 +149,46 @@ describe('文档', () => {
     // 文件名那一行在这里就加好，发送时不再包一层
     expect(result.text).toContain('### 文件：案子.pdf')
     expect(result.text).toContain('# 策划案')
+  })
+
+  /**
+   * 真机事故：4MB 的会话历史全文进了用户消息，一条就超过 100 万 token 的窗口，
+   * 之后每次「继续尝试」都重发同一条。太长的只给路径，由模型自己分段读。
+   */
+  it('太长的不进对话，只给路径', async () => {
+    const content = Array.from({ length: 8000 }, (_, i) => `第 ${i + 1} 轮：调整间距与配色`).join(
+      '\n'
+    )
+    loadDocument.mockResolvedValue({ success: true, content })
+    // 用一份真的纯文本：原文件就是解析结果，不会往系统临时目录另存副本
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ub-ingest-test-'))
+    const filePath = path.join(dir, '会话历史.md')
+    await fs.writeFile(filePath, content, 'utf8')
+
+    try {
+      const result = await ingestAttachment({ filePath })
+
+      expect(result.success).toBe(true)
+      expect(result.referenced).toBe(true)
+      expect(result.text).toContain('### 文件：会话历史.md')
+      expect(result.text).toContain(`原文件：${filePath}`)
+      expect(result.text).not.toContain('第 4000 轮')
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('落过盘的临时副本按原名报给模型和用户，不报带哈希的文件名', async () => {
+    loadDocument.mockResolvedValue({ success: true, content: '正文' })
+
+    const result = await ingestAttachment({
+      filePath: 'C:/tmp/unreal-box-attachments/0123456789abcdef-报告.docx',
+      fileName: '报告.docx'
+    })
+
+    expect(result.fileName).toBe('报告.docx')
+    expect(result.text).toBe('### 文件：报告.docx\n\n正文')
+    expect(result.referenced).toBeUndefined()
   })
 
   it('扫描件这类解不开的，把解析器的原话透出去', async () => {

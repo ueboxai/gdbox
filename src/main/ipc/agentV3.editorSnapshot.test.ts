@@ -672,3 +672,50 @@ describe('continue 的工程', () => {
     expect(context.project?.name).not.toBe('GameA')
   })
 })
+
+/**
+ * 真机事故：一份 4MB 的文档全文进了用户消息，一条就超过模型窗口。它落进 transcript
+ * 之后每轮重发，「继续尝试」每次都失败，这条对话报废。
+ *
+ * 守的是：装不下的消息**不进内核**。测试里的模型窗口是 1000，一条消息的上限也是 1000 token。
+ */
+describe('消息太长', () => {
+  const HUGE = '改进默认界面系统。'.repeat(500)
+
+  it('execute：按码拒绝，不调 prompt，也不落盘', async () => {
+    const result = await invoke('execute', { sessionId: 'too-large', prompt: HUGE })
+
+    expect(result).toMatchObject({ success: false, code: 'PROMPT_TOO_LARGE' })
+    expect(String(result.error)).toContain('4500')
+    expect(agent.prompt).not.toHaveBeenCalled()
+    expect(mock.append).not.toHaveBeenCalled()
+  })
+
+  it('execute：被拒之后这条对话没有被占住，换一条短的照常发', async () => {
+    await invoke('execute', { sessionId: 'too-large-then-ok', prompt: HUGE })
+
+    const result = await invoke('execute', { sessionId: 'too-large-then-ok', prompt: '你好' })
+
+    expect(result).toMatchObject({ success: true })
+    expect(promptText()).toContain('你好')
+  })
+
+  it('steer：正文和附带的文档一起算，超了按码拒绝，一个字都不注入', async () => {
+    let release: () => void = () => {}
+    agent.prompt.mockImplementationOnce(() => new Promise<void>((resolve) => (release = resolve)))
+    void invoke('execute', { sessionId: 'steer-too-large', prompt: '先跑起来' })
+    for (let i = 0; i < 50 && agent.prompt.mock.calls.length === 0; i += 1) {
+      await Promise.resolve()
+    }
+
+    const result = await invoke('steer', {
+      sessionId: 'steer-too-large',
+      message: '看一下这份',
+      contextText: HUGE
+    })
+
+    expect(result).toMatchObject({ success: false, code: 'PROMPT_TOO_LARGE' })
+    expect(agent.steer).not.toHaveBeenCalled()
+    release()
+  })
+})

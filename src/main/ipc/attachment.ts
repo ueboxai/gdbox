@@ -14,10 +14,16 @@ import { promises as fs } from 'fs'
 
 import { CONTACT_SHEET_MAX_WIDTH, compressForContext } from '../agent-v3/tools/contextImage'
 import {
+  classifyAttachment,
   ingestAttachment,
   releaseIngestedImages,
   type AttachmentIngestResult
 } from '../services/attachmentIngest'
+import {
+  attachmentTempDir,
+  saveAttachmentBuffer,
+  sweepExpiredFiles
+} from '../services/attachmentSpill'
 
 /** 回给渲染层的结果：图片路径换成了可以直接塞进 `<img>` 和模型请求的 data URL */
 export interface AttachmentIngestIpcResult
@@ -27,12 +33,64 @@ export interface AttachmentIngestIpcResult
   images?: string[]
 }
 
+/**
+ * 两种来源二选一：有本地路径的给 `filePath`；网页里拖来、拿不到路径的给
+ * `fileName` + `data`。
+ */
+export interface AttachmentIngestArgs {
+  filePath?: string
+  fileName?: string
+  data?: Uint8Array
+}
+
+/**
+ * 没有路径的文件先落一份到临时目录，之后和有路径的走同一条解析路。
+ *
+ * 原来这类文件由渲染层直接调 `file:execute` 的 `parseDocument`，解析完全文原样回去，
+ * 既绕过了「太长只给路径」那道闸，模型也没有一个能自己去读的地方。
+ * 只收文档：音视频要交给 ffmpeg 和上传，几十 MB 搬过 IPC 不划算，渲染层已经拦了。
+ */
+async function resolveSource(
+  args: AttachmentIngestArgs
+): Promise<{ filePath: string; fileName?: string } | { fileName: string; error: string }> {
+  const filePath = String(args?.filePath ?? '').trim()
+  if (filePath) return { filePath }
+
+  const fileName = String(args?.fileName ?? '').trim()
+  if (!fileName || !args?.data) return { filePath: '' }
+  if (classifyAttachment(fileName) !== 'document') {
+    return { fileName, error: `${fileName} 需要从本地文件选择` }
+  }
+  try {
+    return { filePath: await saveAttachmentBuffer(fileName, args.data), fileName }
+  } catch (error) {
+    return {
+      fileName,
+      error: `${fileName} 写入临时目录失败：${error instanceof Error ? error.message : String(error)}`
+    }
+  }
+}
+
 export function registerAttachmentIPC(): void {
   ipcMain.handle(
     'attachment:ingest',
-    async (event, args: { filePath: string }): Promise<AttachmentIngestIpcResult> => {
+    async (event, args: AttachmentIngestArgs): Promise<AttachmentIngestIpcResult> => {
+      // 解析出的文本和网页拖来的文件都落在临时目录里，顺手清一次过期的。不等它
+      void sweepExpiredFiles(attachmentTempDir())
+
+      const source = await resolveSource(args)
+      if ('error' in source) {
+        return {
+          success: false,
+          kind: 'unsupported',
+          fileName: source.fileName,
+          error: source.error
+        }
+      }
+
       const result = await ingestAttachment({
-        filePath: args?.filePath,
+        filePath: source.filePath,
+        ...(source.fileName ? { fileName: source.fileName } : {}),
         // 视频那条可能要跑一两分钟（压缩、上传、抽帧），全程静默用户会以为卡死
         onProgress: (note) => {
           if (!event.sender.isDestroyed()) {
