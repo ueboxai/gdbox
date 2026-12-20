@@ -29,6 +29,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('./creatorPlan/ipc', () => ({ registerCreatorPlanIPC: () => {} }))
 vi.mock('./creatorPlan/refresh', () => ({ startCreatorPlanRefresh: () => {} }))
+vi.mock('./codexModels', () => ({ refreshCodexModels: vi.fn(), startCodexModelRefresh: () => {} }))
 vi.mock('../ipc/speech', () => ({ registerSpeechIPC: () => {} }))
 vi.mock('./catalog', () => ({ PROVIDER_CATALOG: [], findCatalogEntry: () => undefined }))
 vi.mock('./oauth', () => ({

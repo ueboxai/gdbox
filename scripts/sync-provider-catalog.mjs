@@ -1455,10 +1455,9 @@ const MANUAL_ENTRIES = {
     name: 'Codex',
     env: [],
     doc: 'https://developers.openai.com/codex/auth',
-    // Codex 后端**没有** `/models` 接口，「导入模型」在这一家用不了 ——
-    // 所以清单不能留空，否则用户登录成功后面对的是一个没有任何模型的
-    // Provider，只能去别处翻型号名再手打。清单会随官方节奏过期，
-    // 但那时用户仍然可以手填，代价远小于一个空清单。
+    // 这份只是兜底：登录后和之后每 6 小时，盒子从 Codex 后端拉官方当前的清单
+    // 换掉它（src/main/ai/codexModels.ts）。拉不到时用户面对的不能是一个空清单，
+    // 所以仍然预置。
     // 型号取自 pi-ai 的 openai-codex 目录（同一批订阅模型）。这一家**全是推理
     // 模型**，所以最后那个参数一律为 true —— 少了它输入框里的「思考程度」
     // 对 ChatGPT 订阅完全不起作用。

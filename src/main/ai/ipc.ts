@@ -7,6 +7,7 @@ import {
   previewProviderLink
 } from './providerLink'
 import { startCreatorPlanRefresh } from './creatorPlan/refresh'
+import { refreshCodexModels, startCodexModelRefresh } from './codexModels'
 import { isPlanProvider } from '../../shared/creatorPlan'
 import { registerSpeechIPC } from '../ipc/speech'
 import { findCatalogEntry, PROVIDER_CATALOG } from './catalog'
@@ -234,6 +235,8 @@ export function registerAiProviderIPC(): void {
   registerCreatorPlanIPC()
   // 没连接时每一轮都只读本机配置，不发请求
   startCreatorPlanRefresh()
+  // 同上：没有 Codex 来源时不发请求
+  startCodexModelRefresh()
   ipcMain.handle('ai-provider:catalog', () => PROVIDER_CATALOG)
   ipcMain.handle('ai-provider:has-link', () => hasProviderLink())
   ipcMain.handle('ai-provider:link-preview', () => previewProviderLink())
@@ -466,6 +469,11 @@ export function registerAiProviderIPC(): void {
         // 明文默认也存在 provider:<id> 下 —— 和刚存的令牌是同一个 id，那就已经被覆盖了，不能删
         if (previous?.apiKey.kind === 'literal' && previous.apiKey.id !== tokenId) {
           await dropStaleKey(previous.apiKey.id, draft.id)
+        }
+        // Codex 登录完立刻换上官方当前的模型清单，不等后台那一轮。拉不到就留内置的那份
+        if (provider.protocol === 'openai-codex-responses') {
+          await refreshCodexModels(fetch, provider.id)
+          return { ok: true, data: { settings: await toView(await readSettings()) } }
         }
         return { ok: true, data: { settings: await toView(saved) } }
       } catch (error) {

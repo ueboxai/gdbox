@@ -11,6 +11,7 @@ import {
   type ProviderProtocol
 } from '../../shared/aiProvider'
 import { CODEBUDDY_ORIGIN } from './codebuddy'
+import { CodexModelsError, fetchCodexModels, isCodexChatProvider } from './codexModels'
 import { chatModel, isChatSpec } from './creatorPlan/apply'
 import { resolveApiKey } from './credentials'
 import { requestEmbeddings } from './embedding'
@@ -351,10 +352,21 @@ export async function listRemoteModels(
     return { ok: false, error: { code: 'listUnsupportedProtocol' } }
   }
 
-  // Codex 后端只有 /responses 一个端点，`/models` 会回一句 404。
-  // 说清楚该去哪儿拿，比让用户对着一句 HTTP 404 猜要好。
+  // Codex 的清单接口和 OpenAI 的 `/models` 形状不同，见 codexModels.ts。
+  // 生图那条来源的「模型」是驱动生图工具的对话模型，没有清单可拉
   if (provider.protocol === 'openai-codex-responses') {
-    return { ok: false, error: { code: 'listUnsupportedCodex' } }
+    if (!isCodexChatProvider(provider)) {
+      return { ok: false, error: { code: 'listUnsupportedCodex' } }
+    }
+    try {
+      const models = await fetchCodexModels(provider)
+      return models.length > 0 ? { ok: true, models } : { ok: false, error: { code: 'listEmpty' } }
+    } catch (error) {
+      if (error instanceof CodexModelsError && error.status !== null) {
+        return { ok: false, error: { code: 'listHttpError', raw: String(error.status) } }
+      }
+      return { ok: false, error: describeProbeError(error) }
+    }
   }
 
   // CodeBuddy 同理：只有对话端点，没有 /models。目录里预置了官方 CLI 列出的型号
