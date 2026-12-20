@@ -496,6 +496,28 @@ describe('RemoteServer', () => {
     expect((await get('/rc/chats/chat1/media/..%2F..', token)).status).toBe(404)
   })
 
+  it('回复正文里写到的本机图片也给编号；文件不在的不给，编号不挪', async () => {
+    const token = await pair('read')
+    const shot = join(dir, 'out', '冰淇淋截图.png')
+    writeFileSync(shot, 'png')
+    const chatFile = join(dir, 'chat-history', 'sessions', 'chat1.json')
+    const chat = JSON.parse(readFileSync(chatFile, 'utf8'))
+    chat.messages[1].content = [
+      {
+        type: 'text',
+        text: `存到 \`C:/shots/a.png\` 了，没存的 \`D:/missing/x.png\`\n\n![冰淇淋](${shot})`
+      }
+    ]
+    writeFileSync(chatFile, JSON.stringify(chat))
+
+    const detail = (await (await get('/rc/chats/chat1', token)).json()) as {
+      messages: { media?: { id: string }[] }[]
+    }
+    // 1.0、1.1 是工具产出的；正文里 C:/shots/a.png 重复不算，D: 那张不存在跳过，截图是 1.3
+    expect(detail.messages[1].media!.map((item) => item.id)).toEqual(['1.0', '1.1', '1.3'])
+    expect(await (await get('/rc/chats/chat1/media/1.3', token)).text()).toBe(`jpeg:${shot}:360`)
+  })
+
   it('选项和设置经渲染层查；改设置、管理对话要可操作权限，参数不对直接 400', async () => {
     sendCommand.mockImplementation(async (command: RemoteCommand) =>
       command.type === 'options' ? { ok: true, data: { models: [] } } : { ok: true }

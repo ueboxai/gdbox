@@ -57,7 +57,12 @@ import { sanitizeRenderedHtml } from '@renderer/utils/sanitizeHtml'
 import { copyImageToClipboard, downloadImage } from '@renderer/utils/imageBlob'
 import { useGlobalAudioStore } from '@renderer/store/modules/globalAudio'
 import { openImageViewer } from '@renderer/services/imageViewer'
-import { buildImageHtml, buildVideoHtml, createMediaPreviewRule } from './markdownMediaPreview'
+import {
+  buildImageHtml,
+  buildVideoHtml,
+  createMediaPreviewRule,
+  markdownImageUrl
+} from './markdownMediaPreview'
 import { buildPathLinkHtml, createPathLinkRule, installLocalLinkSupport } from './markdownPathLinks'
 import ContextMenu from '@renderer/components/ContextMenu/ContextMenu.vue'
 import { openFilePath, useFilePathMenu } from '@renderer/composables/useFilePathMenu'
@@ -166,7 +171,7 @@ md.renderer.rules.image = (tokens, idx, options, env, self) => {
 
   // 将图片包裹在容器中，添加复制和下载按钮
   return buildImageHtml({
-    src,
+    src: markdownImageUrl(src),
     alt: token.content,
     copyLabel: t('assistant.markdownRenderer.copyImage'),
     downloadLabel: t('assistant.markdownRenderer.downloadImage')

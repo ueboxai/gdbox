@@ -2,6 +2,8 @@ import type { StateCore, Token } from 'markdown-it'
 
 import { toLocalResourceUrl } from '@renderer/utils/localResource'
 
+import { localPathFromHref } from './markdownPathLinks'
+
 /**
  * 对话正文里的图片 / 视频内联预览。
  *
@@ -137,6 +139,18 @@ function classifyRef(value: string): MediaRef | null {
   return null
 }
 
+/**
+ * `![图](地址)` 的地址 → `<img src>`。
+ *
+ * 模型截完图常写成 `![截图](C:\Users\…\截图.png)`：markdown-it 会把它百分号编码，
+ * 原样放进 `<img src>` 加载不到（本地文件要走 local-resource 协议）。网络地址原样返回。
+ * @param src markdown-it 给出的图片地址
+ */
+export function markdownImageUrl(src: string): string {
+  const path = localPathFromHref(src)
+  return (path && toLocalResourceUrl(path)) || src
+}
+
 export type ImageHtmlOptions = {
   /** 图片地址（已经是渲染进程能直接加载的 URL） */
   src: string
@@ -238,7 +252,7 @@ function collectAlreadyRenderedImages(tokens: Token[]): Set<string> {
     if (token.type !== 'inline') continue
     for (const child of token.children ?? []) {
       if (child.type !== 'image') continue
-      const url = toLocalResourceUrl(String(child.attrGet('src') ?? ''))
+      const url = toLocalResourceUrl(markdownImageUrl(String(child.attrGet('src') ?? '')))
       if (url) rendered.add(url)
     }
   }

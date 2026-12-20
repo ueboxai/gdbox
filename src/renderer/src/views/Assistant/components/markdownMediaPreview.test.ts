@@ -8,8 +8,10 @@ import {
   createMediaPreviewRule,
   findImageRefsInText,
   isPreviewableImageRef,
-  isPreviewableVideoRef
+  isPreviewableVideoRef,
+  markdownImageUrl
 } from './markdownMediaPreview'
+import { installLocalLinkSupport } from './markdownPathLinks'
 
 function createRenderer(): MarkdownItInstance {
   const md = new MarkdownIt({ html: true, linkify: true, breaks: true, typographer: true })
@@ -152,6 +154,29 @@ describe('createMediaPreviewRule', () => {
   it('中文路径编码后仍指向同一个文件', () => {
     const html = createRenderer().render('`H:/截图/场景.png`')
     expect(html).toContain('src="local-resource://H:/%E6%88%AA%E5%9B%BE/%E5%9C%BA%E6%99%AF.png"')
+  })
+})
+
+describe('markdownImageUrl', () => {
+  const md = new MarkdownIt()
+  installLocalLinkSupport(md)
+  function srcOf(markdown: string): string {
+    const image = md.parseInline(markdown, {})[0].children!.find((t) => t.type === 'image')!
+    return markdownImageUrl(String(image.attrGet('src')))
+  }
+
+  it('反斜杠写的中文本地路径转成 local-resource', () => {
+    expect(srcOf('![截图](C:\\Users\\me\\Temp\\冰淇淋截图-044732.png)')).toBe(
+      'local-resource://C:/Users/me/Temp/%E5%86%B0%E6%B7%87%E6%B7%8B%E6%88%AA%E5%9B%BE-044732.png'
+    )
+  })
+
+  it('file:// 地址也转', () => {
+    expect(srcOf('![](file:///D:/out/a.png)')).toBe('local-resource://D:/out/a.png')
+  })
+
+  it('网络图片原样返回', () => {
+    expect(srcOf('![](https://example.com/a.png)')).toBe('https://example.com/a.png')
   })
 })
 

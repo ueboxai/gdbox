@@ -260,6 +260,52 @@ function mediaPathsOf(process: unknown): string[] {
   return [...new Set(paths)]
 }
 
+/**
+ * 回复正文里写到的本机图片：`![截图](C:\…\a.png)`、`` `D:/out/a.png` ``、裸写的路径。
+ * 模型用命令行截图、存图时，路径只在正文里，不在工具结果的字段里；桌面正文会给它们出预览图，手机也要有。
+ */
+const IMAGE_IN_TEXT =
+  /(?:file:\/{2,})?(?:[A-Za-z]:[\\/]|\/)[^\s"'`<>()（）【】「」，,。；;]*\.(?:png|jpe?g|webp|gif|bmp)(?![\w.])/gi
+/** 路径前一个字符得是空白或标点，别把 `assets/a.png` 截成 `/a.png` */
+const PATH_LEFT_BOUNDARY = /[\s("'`<（「【[:：=>,，]/
+
+function textImagePathsOf(text: string): string[] {
+  const paths: string[] = []
+  for (const match of text.matchAll(IMAGE_IN_TEXT)) {
+    const prev = match.index > 0 ? text[match.index - 1] : ''
+    if (prev && !PATH_LEFT_BOUNDARY.test(prev)) continue
+    let path = match[0]
+    const fileUrl = /^file:\/{2,}(.*)$/i.exec(path)
+    if (fileUrl) {
+      try {
+        path = decodeURIComponent(fileUrl[1])
+      } catch {
+        path = fileUrl[1]
+      }
+      // file:///C:/a.png → C:/a.png
+      if (/^\/[A-Za-z]:/.test(path)) path = path.slice(1)
+    }
+    if (imagePath(path)) paths.push(path)
+  }
+  return paths
+}
+
+/** 一条回复里的图：先工具产出的，再正文里写到的；同一个文件只算一次 */
+function imagePathsOf(message: StoredMessage | undefined): string[] {
+  const seen = new Set<string>()
+  const paths: string[] = []
+  for (const path of [
+    ...mediaPathsOf(message?.agentProcess),
+    ...textImagePathsOf(textOf(message?.content))
+  ]) {
+    const key = path.replace(/\\/g, '/').toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    paths.push(path)
+  }
+  return paths
+}
+
 async function readMessages(userData: string, chatId: string): Promise<unknown[] | null> {
   if (!(await readSessions(userData)).some((session) => str(session.id) === chatId)) return null
   try {
@@ -382,7 +428,7 @@ export async function findChatMedia(
   if (!match) return null
   const messages = await readMessages(userData, chatId)
   const message = messages?.[Number(match[1])] as StoredMessage | undefined
-  const list = match[2] ? userImagesOf(message?.content) : mediaPathsOf(message?.agentProcess)
+  const list = match[2] ? userImagesOf(message?.content) : imagePathsOf(message)
   return list[Number(match[3])] ?? null
 }
 
@@ -405,7 +451,7 @@ export async function readRemoteChat(
         ...(message.role === 'user'
           ? { ...userMediaOf(message.content, index), ...filesOf(message.excelFiles) }
           : {
-              ...mediaOf(message.agentProcess, index),
+              ...(await mediaOf(message, index)),
               ...(await outputsOf(message.agentProcess, index)),
               ...changesOf(message.agentProcess, index)
             }),
@@ -423,11 +469,28 @@ function userMediaOf(content: unknown, index: number): { media?: RemoteChatMedia
     : {}
 }
 
-function mediaOf(process: unknown, index: number): { media?: RemoteChatMedia[] } {
-  const paths = mediaPathsOf(process)
-  return paths.length
-    ? { media: paths.map((_, k) => ({ id: `${index}.${k}`, kind: 'image' as const })) }
-    : {}
+/** 编号按 `imagePathsOf` 的下标排，跳过的图不挪编号，按编号取图才对得上 */
+async function mediaOf(
+  message: StoredMessage | undefined,
+  index: number
+): Promise<{ media?: RemoteChatMedia[] }> {
+  const paths = imagePathsOf(message)
+  // 工具产出的图是真生成出来的；正文里的路径可能只是提一嘴（「可以存到 D:/a.png」），要看文件在不在
+  const produced = mediaPathsOf(message?.agentProcess).length
+  const exists = await Promise.all(
+    paths.map((path, k) =>
+      k < produced
+        ? true
+        : fs.stat(path).then(
+            (stat) => stat.isFile(),
+            () => false
+          )
+    )
+  )
+  const media = paths
+    .map((_, k) => ({ id: `${index}.${k}`, kind: 'image' as const }))
+    .filter((_, k) => exists[k])
+  return media.length ? { media } : {}
 }
 
 /**
