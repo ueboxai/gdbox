@@ -330,6 +330,11 @@ export interface SessionContext {
    */
   computerRecipient?: string
   /**
+   * 「设置 → AI 助手 → 允许操作电脑」。`createUnrealAgent` 开跑时从设置读进来，
+   * 只有 `false` 算关
+   */
+  computerUseEnabled?: boolean
+  /**
    * 工作室模式（`/team`），只有制作人（主会话）带。
    *
    * 带了它，制作人手上多出招人、派活、任务板、交付四个工具，系统提示词里多一段
@@ -496,10 +501,16 @@ export function browserToolsAvailable(ctx: SessionContext): boolean {
  *
  * 条件和浏览器一样：子 agent 不给（并行的几个 agent 抢同一个桌面会互相打坏），
  * 没有审批通道不给（定时任务、无头跑等同全放行，没人看着时不能去点用户的桌面）。
- * 另外要这台机器上有驱动：第一版只有 Windows。系统提示词那一行也看它。
+ * 另外要这台机器上有驱动：第一版只有 Windows。用户在设置里关掉了也不给。
+ * 系统提示词那一行也看它。
  */
 export function computerToolsAvailable(ctx: SessionContext): boolean {
-  return !ctx.isSubAgent && Boolean(ctx.requestApproval) && computerUseAvailable()
+  return (
+    !ctx.isSubAgent &&
+    ctx.computerUseEnabled !== false &&
+    Boolean(ctx.requestApproval) &&
+    computerUseAvailable()
+  )
 }
 
 function resolveCandidateTools(ctx: SessionContext): UnrealAgentTool<never>[] {
@@ -792,6 +803,7 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
   // 不会让同一条会话的前后两轮拿着两套工具
   ctx.disabledToolNames ??= appSettings.agentDisabledTools
   ctx.residentTools ??= appSettings.agentResidentTools
+  ctx.computerUseEnabled ??= appSettings.agentComputerUseEnabled !== false
   /*
    * 工具池**已经被收窄过一次**的会话不折叠，哪怕设置里开着。2026-09-21 加。
    *

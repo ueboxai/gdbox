@@ -192,6 +192,7 @@ export async function setupMcpSession(request: McpSessionRequest): Promise<McpSe
     mode: request.readOnly ? 'ask' : 'agent',
     toolSearchEnabled: false,
     disabledToolNames: settings.agentDisabledTools,
+    computerUseEnabled: settings.agentComputerUseEnabled !== false,
     editorScreenshotEnabled: EDITOR_SCREENSHOT_DEFAULT,
     skillLearning,
     skills,

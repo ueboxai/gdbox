@@ -2485,6 +2485,8 @@ declare global {
         assetCrossVaultSearch: boolean
         /** Agent 浏览器能否访问本机和局域网地址，默认关 */
         agentBrowserAllowLocalNetwork: boolean
+        /** 允不允许 agent 操作电脑上的其他程序，默认开 */
+        agentComputerUseEnabled: boolean
         /** 设置「模型」页用精简还是高级界面，默认精简 */
         modelConfigMode: 'simple' | 'advanced'
       }>
@@ -2508,6 +2510,7 @@ declare global {
         autoRecoverEditorCrash?: boolean
         assetCrossVaultSearch?: boolean
         agentBrowserAllowLocalNetwork?: boolean
+        agentComputerUseEnabled?: boolean
         modelConfigMode?: 'simple' | 'advanced'
       }) => Promise<{ success: boolean }>
       /** 设置开机自启 */

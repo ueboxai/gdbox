@@ -2778,6 +2778,7 @@ const api = {
       /** agent 搜素材时看不看别的保管库，默认关 */
       assetCrossVaultSearch: boolean
       agentBrowserAllowLocalNetwork: boolean
+      agentComputerUseEnabled: boolean
     }> => ipcRenderer.invoke('app-settings:get'),
     /**
      * 更新应用设置
@@ -2801,6 +2802,7 @@ const api = {
       autoRecoverEditorCrash?: boolean
       assetCrossVaultSearch?: boolean
       agentBrowserAllowLocalNetwork?: boolean
+      agentComputerUseEnabled?: boolean
     }): Promise<{ success: boolean }> => ipcRenderer.invoke('app-settings:set', settings),
     /**
      * 设置开机自启

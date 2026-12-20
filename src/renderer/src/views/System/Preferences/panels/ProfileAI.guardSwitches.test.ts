@@ -84,3 +84,44 @@ describe('AI 设置 · 浏览器局域网访问', () => {
     wrapper.unmount()
   })
 })
+
+describe('AI 设置 · 允许操作电脑', () => {
+  function withPlatform(platform: string): void {
+    ;(window as unknown as { api: Record<string, unknown> }).api.platform = platform
+  }
+
+  it('Windows 上旧配置没有这个字段时显示为开，打开设置页不写回', async () => {
+    withPlatform('win32')
+    appSettingsGet.mockResolvedValue({ agentBrowserMode: 'embedded' })
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(switchFor(wrapper, 'profile.ai.computerUse').attributes('aria-checked')).toBe('true')
+    expect(appSettingsSet).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('拨关后把值交给主进程', async () => {
+    withPlatform('win32')
+    appSettingsGet.mockResolvedValue({ agentBrowserMode: 'embedded' })
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await switchFor(wrapper, 'profile.ai.computerUse').trigger('click')
+    await flushPromises()
+
+    expect(appSettingsSet).toHaveBeenCalledWith({ agentComputerUseEnabled: false })
+    wrapper.unmount()
+  })
+
+  it('非 Windows 不显示这一行', async () => {
+    withPlatform('darwin')
+    appSettingsGet.mockResolvedValue({ agentBrowserMode: 'embedded' })
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const labels = wrapper.findAll('.setting-label').map((el) => el.text())
+    expect(labels).not.toContain('profile.ai.computerUse')
+    wrapper.unmount()
+  })
+})

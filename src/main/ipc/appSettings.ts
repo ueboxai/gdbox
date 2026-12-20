@@ -63,6 +63,7 @@ export function registerAppSettingsIPC(setAppIconTheme: SetAppIconTheme): void {
         autoRecoverEditorCrash?: boolean
         assetCrossVaultSearch?: boolean
         agentBrowserAllowLocalNetwork?: boolean
+        agentComputerUseEnabled?: boolean
         modelConfigMode?: 'simple' | 'advanced'
       }
     ) => {
@@ -143,6 +144,9 @@ export function registerAppSettingsIPC(setAppIconTheme: SetAppIconTheme): void {
       }
       if (typeof settings.agentBrowserAllowLocalNetwork === 'boolean') {
         appSettingsManager.setAgentBrowserAllowLocalNetwork(settings.agentBrowserAllowLocalNetwork)
+      }
+      if (typeof settings.agentComputerUseEnabled === 'boolean') {
+        appSettingsManager.setAgentComputerUseEnabled(settings.agentComputerUseEnabled)
       }
       if (settings.modelConfigMode === 'simple' || settings.modelConfigMode === 'advanced') {
         appSettingsManager.setModelConfigMode(settings.modelConfigMode)

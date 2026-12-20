@@ -3400,6 +3400,8 @@ export default {
       browserAllowLocalNetwork: '允许浏览器访问局域网',
       browserAllowLocalNetworkDesc:
         '允许 Agent 浏览器打开本机与局域网地址（如 localhost、192.168.x.x），用于查看本地开发服务器。网页中的链接也将能访问这些地址。',
+      computerUse: '允许操作电脑',
+      computerUseDesc: '允许 AI 查看并操作本机其他程序的窗口。',
       alwaysAllowedTools: '已设为始终允许的操作',
       alwaysAllowedToolsDesc: '以下操作在所有对话中均不再请求确认。只读对话不受影响。',
       alwaysAllowedRemove: '移除',

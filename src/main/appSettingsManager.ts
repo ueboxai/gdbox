@@ -191,6 +191,11 @@ interface AppSettings {
    */
   agentBrowserAllowLocalNetwork: boolean
   /**
+   * 允不允许 agent 操作电脑上的其他程序（`capabilities/computerUse`）。
+   * 关掉后对话里不给这些工具。默认开：每个程序第一次动之前照样有审批。
+   */
+  agentComputerUseEnabled: boolean
+  /**
    * 设置「模型」页用哪一套界面。`simple`：只填地址和密钥，其余自动；`advanced`：原来那套逐项可改的。
    * 默认精简：绝大多数用户只用盒子订阅或中转站，用不着逐项配置
    */
@@ -242,6 +247,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   autoRecoverEditorCrash: true,
   assetCrossVaultSearch: false,
   agentBrowserAllowLocalNetwork: false,
+  agentComputerUseEnabled: true,
   modelConfigMode: 'simple'
 }
 
@@ -340,6 +346,8 @@ class AppSettingsManager {
           assetCrossVaultSearch: mergedSettings.assetCrossVaultSearch === true,
           // 放宽访问的开关，只有明确写着 true 才算开
           agentBrowserAllowLocalNetwork: mergedSettings.agentBrowserAllowLocalNetwork === true,
+          // 只有明确关掉才算关：旧配置里没有这个字段的，跟着默认走
+          agentComputerUseEnabled: mergedSettings.agentComputerUseEnabled !== false,
           modelConfigMode: mergedSettings.modelConfigMode === 'advanced' ? 'advanced' : 'simple'
         }
       }
@@ -394,6 +402,18 @@ class AppSettingsManager {
   /** Agent 浏览器能不能访问本机和局域网地址。只认 true（见字段注释） */
   getAgentBrowserAllowLocalNetwork(): boolean {
     return this.settings.agentBrowserAllowLocalNetwork === true
+  }
+
+  /** 同上：先落盘再更新内存 */
+  setAgentComputerUseEnabled(enabled: boolean): void {
+    const next = { ...this.settings, agentComputerUseEnabled: enabled }
+    writeFileSync(this.configPath, JSON.stringify(next, null, 2))
+    this.settings = next
+  }
+
+  /** 允不允许操作电脑。只认 false 才算关（见字段注释） */
+  getAgentComputerUseEnabled(): boolean {
+    return this.settings.agentComputerUseEnabled !== false
   }
 
   setModelConfigMode(mode: 'simple' | 'advanced'): void {
