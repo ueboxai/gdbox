@@ -10,7 +10,7 @@
     @auxclick.prevent
     @contextmenu="handleContextMenu"
   >
-    <div class="messages-container">
+    <div ref="containerRef" class="messages-container">
       <div
         v-for="m in reversedMessages"
         :key="m.id"
@@ -71,7 +71,7 @@
 <script setup lang="ts">
 import AIBubble from './AIBubble.vue'
 import UserBubble from './UserBubble.vue'
-import { computed, ref, nextTick } from 'vue'
+import { computed, ref, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AgentProcessItem } from './AgentProcessLog.types'
 import type {
@@ -80,6 +80,7 @@ import type {
   ResponseMetadata
 } from '@renderer/store/modules/chatMessages'
 import { useAutoScroll } from '@renderer/hooks/useAutoScroll'
+import type { ChatScrollAnchor } from '../composables/chatScrollMemory'
 
 export type ChatRole = 'user' | 'assistant'
 
@@ -295,6 +296,7 @@ function handleSourceClick(source: any): void {
 }
 
 const scrollerRef = ref<HTMLElement | null>(null)
+const containerRef = ref<HTMLElement | null>(null)
 
 // 用户手动上滑标志：当用户向上滚动时设置为 true
 const userHasScrolledAway = ref(false)
@@ -312,6 +314,7 @@ function setUserScrolledAway(value: boolean): void {
  * 在 transform 方案中，scrollTop = 0 即为视觉底部
  */
 function scrollToBottom(options?: { behavior?: ScrollBehavior }): void {
+  releaseScrollAnchor()
   if (scrollerRef.value) {
     scrollerRef.value.scrollTo({ top: 0, behavior: options?.behavior ?? 'smooth' })
     userHasScrolledAway.value = false
@@ -443,14 +446,74 @@ function handleContextMenu(event: MouseEvent): void {
   })
 }
 
-/** 滚到某条消息并闪一下，给全局搜索跳转用。找不到返回 false */
-function scrollToMessage(messageId: string): boolean {
+function findMessageElement(messageId: string): HTMLElement | undefined {
   const scroller = scrollerRef.value
-  if (!scroller) return false
-  const item = Array.from(scroller.querySelectorAll<HTMLElement>('[data-message-id]')).find(
+  if (!scroller) return undefined
+  return Array.from(scroller.querySelectorAll<HTMLElement>('[data-message-id]')).find(
     (el) => el.dataset.messageId === messageId
   )
+}
+
+/** 记下视口顶上那条消息和它的位置；停在底部时返回 null */
+function captureScrollAnchor(): ChatScrollAnchor | null {
+  const scroller = scrollerRef.value
+  if (!scroller || isNearBottom()) return null
+  const viewportTop = scroller.getBoundingClientRect().top
+  let anchor: ChatScrollAnchor | null = null
+  for (const el of scroller.querySelectorAll<HTMLElement>('[data-message-id]')) {
+    const rect = el.getBoundingClientRect()
+    if (rect.bottom <= viewportTop) continue
+    const offset = rect.top - viewportTop
+    if (!anchor || offset < anchor.offset) anchor = { messageId: el.dataset.messageId!, offset }
+  }
+  return anchor
+}
+
+let releaseScrollAnchor = (): void => {}
+
+/**
+ * 把锚点那条消息放回原来的位置；那条消息已经不在了返回 false。
+ *
+ * 气泡里的 Markdown、代码块、图片要过几帧才撑到最终高度，这段时间里每次尺寸变化
+ * 都按锚点再对一次。用户一碰滚轮、键盘、鼠标就松手，不跟用户抢。
+ */
+function restoreScrollAnchor(anchor: ChatScrollAnchor): boolean {
+  releaseScrollAnchor()
+  const scroller = scrollerRef.value
+  if (!scroller || !findMessageElement(anchor.messageId)) return false
+
+  // 翻转布局里 scrollTop 变大，内容在屏幕上往下走
+  const apply = (): void => {
+    const el = findMessageElement(anchor.messageId)
+    if (!el) return
+    const offset = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+    if (offset !== anchor.offset) scroller.scrollTop += anchor.offset - offset
+  }
+  apply()
+  userHasScrolledAway.value = !isNearBottom()
+
+  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => apply())
+  if (observer && containerRef.value) observer.observe(containerRef.value)
+  const userEvents = ['wheel', 'mousedown', 'keydown', 'touchstart'] as const
+  const release = (): void => {
+    observer?.disconnect()
+    clearTimeout(timer)
+    for (const type of userEvents) scroller.removeEventListener(type, release)
+    releaseScrollAnchor = () => {}
+  }
+  const timer = setTimeout(release, 1000)
+  for (const type of userEvents) scroller.addEventListener(type, release, { passive: true })
+  releaseScrollAnchor = release
+  return true
+}
+
+onBeforeUnmount(() => releaseScrollAnchor())
+
+/** 滚到某条消息并闪一下，给全局搜索跳转用。找不到返回 false */
+function scrollToMessage(messageId: string): boolean {
+  const item = findMessageElement(messageId)
   if (!item) return false
+  releaseScrollAnchor()
   userHasScrolledAway.value = true
   item.scrollIntoView({ block: 'center' })
   item.classList.remove('is-search-target')
@@ -463,6 +526,8 @@ function scrollToMessage(messageId: string): boolean {
 defineExpose({
   scrollToBottom,
   scrollToMessage,
+  captureScrollAnchor,
+  restoreScrollAnchor,
   stopAutoScroll,
   isNearBottom,
   getScrollElement,

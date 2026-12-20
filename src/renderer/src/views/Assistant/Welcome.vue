@@ -383,6 +383,11 @@ import ChatLog, { type ChatMessage } from './components/ChatLog.vue'
 import AgentBrowserPane from './components/AgentBrowserPane.vue'
 import ActivityPanel from './components/activity/ActivityPanel.vue'
 import { useActivityPanel } from './composables/useActivityPanel'
+import {
+  recallChatScroll,
+  rememberChatScroll,
+  type ChatScrollAnchor
+} from './composables/chatScrollMemory'
 import { useActivityLayout } from './composables/useActivityLayout'
 import FileReviewPane from './components/FileReviewPane.vue'
 import { provideFileReview } from './composables/useFileReview'
@@ -617,6 +622,8 @@ const chatContainerRef = ref<HTMLElement | null>(null)
 const chatLogRef = ref<{
   scrollToBottom: (options?: { behavior?: ScrollBehavior }) => void
   scrollToMessage: (messageId: string) => boolean
+  captureScrollAnchor: () => ChatScrollAnchor | null
+  restoreScrollAnchor: (anchor: ChatScrollAnchor) => boolean
   stopAutoScroll: () => void
   isNearBottom: () => boolean
   getScrollElement: () => HTMLElement | null
@@ -1424,13 +1431,6 @@ const restoreSessionState = (targetSid: string): void => {
   // 流回调使用捕获的 currentSid 正确写入对应对话的消息列表
   // 用户切回该Tab时会自动看到已完成的内容
 
-  // 保存当前对话的滚动位置（在切换之前）
-  const currentSidValue = sid.value
-  const scrollEl = chatLogRef.value?.getScrollElement()
-  if (scrollEl && currentSidValue && currentSidValue !== targetSid) {
-    scrollPositionCache.set(currentSidValue, scrollEl.scrollTop)
-  }
-
   // 同上：助手永远是 Agent，磁盘上存的 agentMode / lastAgentMode 不再参与
   const session = chatStore.sessionById(targetSid)
   const modeToRestore = !chatOnlyMode.value
@@ -1450,39 +1450,6 @@ const restoreSessionState = (targetSid: string): void => {
     isImageGenerationMode.value = false
     chatStore.setImageGenerationMode(targetSid, false)
   }
-
-  // 恢复目标对话的滚动位置（切换对话后）
-  nextTick(() => {
-    const targetScrollEl = chatLogRef.value?.getScrollElement()
-    if (!targetScrollEl) return
-
-    const cachedPosition = scrollPositionCache.get(targetSid)
-    if (cachedPosition !== undefined && cachedPosition > 0) {
-      // 有缓存的滚动位置，先让虚拟滚动器渲染内容
-      if (chatLogRef.value && typeof (chatLogRef.value as any).scrollToItem === 'function') {
-        const estimatedIndex = Math.floor(cachedPosition / 100)
-        const targetIndex = Math.min(estimatedIndex, messages.value.length - 1)
-        if (targetIndex > 0) {
-          try {
-            ;(chatLogRef.value as any).scrollToItem(targetIndex)
-          } catch (e) {
-            console.warn('[对话切换] scrollToItem 失败:', e)
-          }
-        }
-      }
-      // 延迟后精确恢复滚动位置
-      setTimeout(() => {
-        const el = chatLogRef.value?.getScrollElement()
-        if (el) {
-          el.scrollTop = cachedPosition
-          atBottom.value = chatLogRef.value ? chatLogRef.value.isNearBottom() : false
-        }
-      }, 100)
-    } else {
-      // 没有缓存位置，默认滚动到底部（聊天应用的正常用户预期）
-      scrollToBottom()
-    }
-  })
 }
 
 /**
@@ -2593,62 +2560,59 @@ watch(
   }
 )
 
-// ==================== TAB 切换时保存/恢复滚动位置 ====================
-/**
- * 按对话 ID 存储滚动位置，用于 TAB 切换时恢复
- */
-const scrollPositionCache = new Map<string, number>()
+// ==================== 切走再切回来，停在上次看到的位置 ====================
+//
+// 换对话有两种：从侧栏点别的对话，路由变了，这个页面实例直接销毁重建；
+// 嵌在笔记本等页面里时，实例不变、只换 sid。两种都在下面接住。
 
 /**
- * 组件激活时（TAB 切换回来）恢复滚动位置
+ * 界面上此刻显示的是哪条对话。sid 一变就是新值，但旧对话的 DOM 要等这一轮渲染完才换掉；
+ * 路由换对话时旧实例会先收到新 sid 再被销毁，销毁前记位置得记在旧对话名下。
  */
-onActivated(() => {
+let displayedSid = ''
+watch(
+  sid,
+  (value) => {
+    displayedSid = value
+  },
+  { flush: 'post', immediate: true }
+)
+
+function saveChatScroll(targetSid: string): void {
+  if (!targetSid || !chatLogRef.value) return
+  rememberChatScroll(targetSid, chatLogRef.value.captureScrollAnchor())
+}
+
+function restoreChatScroll(targetSid: string): void {
   nextTick(() => {
-    const scrollEl = chatLogRef.value?.getScrollElement()
-    if (!scrollEl) return
+    const log = chatLogRef.value
+    if (!log || !targetSid || targetSid !== sid.value) return
+    const anchor = recallChatScroll(targetSid)
+    if (!anchor || !log.restoreScrollAnchor(anchor)) log.scrollToBottom({ behavior: 'auto' })
+    atBottom.value = log.isNearBottom()
+  })
+}
 
-    const cachedPosition = scrollPositionCache.get(sid.value)
-    if (cachedPosition !== undefined && cachedPosition > 0) {
-      // 先让虚拟滚动器渲染内容
-      if (chatLogRef.value && typeof (chatLogRef.value as any).scrollToItem === 'function') {
-        // 估算需要跳转到的消息索引（假设平均每条消息高度约 100px）
-        const estimatedIndex = Math.floor(cachedPosition / 100)
-        const targetIndex = Math.min(estimatedIndex, messages.value.length - 1)
-        if (targetIndex > 0) {
-          try {
-            ;(chatLogRef.value as any).scrollToItem(targetIndex)
-          } catch (e) {
-            console.warn('[滚动恢复] scrollToItem 失败:', e)
-          }
-        }
-      }
-      // 延迟后精确恢复滚动位置
-      setTimeout(() => {
-        const el = chatLogRef.value?.getScrollElement()
-        if (el) {
-          el.scrollTop = cachedPosition
-          // 更新 atBottom 状态
-          atBottom.value = chatLogRef.value ? chatLogRef.value.isNearBottom() : false
-        }
-      }, 100)
-    }
+// 同一实例里换对话：这里是渲染前，DOM 还是旧对话
+watch(sid, (next, prev) => {
+  if (!prev) return
+  saveChatScroll(prev)
+  restoreChatScroll(next)
+})
 
-    // 重新绑定滚动观察器
+onMounted(() => restoreChatScroll(sid.value))
+onBeforeUnmount(() => saveChatScroll(displayedSid))
+
+onActivated(() => {
+  restoreChatScroll(sid.value)
+  nextTick(() => {
     observeBottom()
     bindScrollObserver()
     checkCanScroll()
   })
 })
 
-/**
- * 组件失活时（TAB 切换走）保存滚动位置
- */
-onDeactivated(() => {
-  const scrollEl = chatLogRef.value?.getScrollElement()
-  if (scrollEl) {
-    scrollPositionCache.set(sid.value, scrollEl.scrollTop)
-  }
-})
+onDeactivated(() => saveChatScroll(displayedSid))
 
 // 组件卸载时清理 Agent 监听器
 

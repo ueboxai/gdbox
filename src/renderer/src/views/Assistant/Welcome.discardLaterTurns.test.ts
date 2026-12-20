@@ -57,7 +57,9 @@ const stubs = {
         getScrollElement: () => null,
         scrollToBottom: () => {},
         stopAutoScroll: () => {},
-        isNearBottom: () => true
+        isNearBottom: () => true,
+        captureScrollAnchor: () => null,
+        restoreScrollAnchor: () => false
       })
       return () => null
     }

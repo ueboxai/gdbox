@@ -26,7 +26,7 @@ vi.mock('vue-router', () => ({
 }))
 
 const stubs = {
-  // Welcome 的 watcher / onMounted 会调 chatLogRef 上的这四个方法，桩必须 expose，
+  // Welcome 的 watcher / onMounted 会调 chatLogRef 上的这些方法，桩必须 expose，
   // 缺一个挂在挂载期就抛「xxx is not a function」
   ChatLog: {
     name: 'ChatLog',
@@ -35,7 +35,9 @@ const stubs = {
         getScrollElement: () => null,
         scrollToBottom: () => {},
         stopAutoScroll: () => {},
-        isNearBottom: () => true
+        isNearBottom: () => true,
+        captureScrollAnchor: () => null,
+        restoreScrollAnchor: () => false
       })
       return () => null
     }
