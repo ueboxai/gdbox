@@ -124,7 +124,7 @@ describe('外部客户端看到的是真实工具', () => {
    * 按会话装配走的是盒子助手那条路（`resolveAgentTools`），比注册表多出
    * 技能、task、浏览器这些现造的工具。它们的 schema 同样要过 MCP 的校验。
    */
-  it('按会话装配的完整工具池能被外部客户端列出来，并带着盒子的系统提示', async () => {
+  it('外部客户端拿到完整工具池和独立的连接说明，技能可按需发现', async () => {
     const host = new McpServerHost()
     hosts.push(host)
     const status = await host.start(setupMcpSession, { includeMutating: true })
@@ -149,6 +149,18 @@ describe('外部客户端看到的是真实工具', () => {
     expect(names).not.toContain('ask_user')
     // 外部团队：Claude Code 当大脑、盒子当工作室
     expect(names).toEqual(expect.arrayContaining(['team_open', 'team_join', 'team_gate']))
-    expect(client.getInstructions()).toContain('You are the AI assistant inside GDBox')
+    const instructions = client.getInstructions()
+    expect(instructions).not.toContain('You are the AI assistant inside GDBox')
+    expect(instructions).not.toContain('<available_skills>')
+    expect(instructions).toContain('godot_check')
+    expect(instructions).toContain('<environment>')
+    expect(instructions).toContain('box_status({sections:["skills"]})')
+    expect(instructions).toContain('load_skill')
+    expect(names).toEqual(expect.arrayContaining(['box_status', 'load_skill']))
+    const result = await client.callTool({ name: 'box_status', arguments: { sections: ['skills'] } })
+    expect(result.isError).not.toBe(true)
+    expect(result.content).toEqual(
+      expect.arrayContaining([expect.objectContaining({ text: expect.stringContaining('｜开｜') })])
+    )
   }, 60_000)
 })
