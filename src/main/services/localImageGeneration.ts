@@ -35,6 +35,7 @@ export async function generateWithLocalImageModel(
     size: typeof requestBody.imageSize === 'string' ? requestBody.imageSize : undefined,
     aspectRatio: typeof requestBody.aspectRatio === 'string' ? requestBody.aspectRatio : undefined,
     count: typeof requestBody.batchSize === 'number' ? requestBody.batchSize : 1,
+    quality: typeof requestBody.quality === 'string' ? requestBody.quality : undefined,
     referenceImages: collectReferenceImages(requestBody),
     signal
   })

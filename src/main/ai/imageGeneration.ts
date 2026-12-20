@@ -10,7 +10,9 @@ import { CreatorPlanCallError, isDailyLimitResponse, planCallError } from './cre
 import {
   getGptImageRatioForSize,
   getGptImageSizeTier,
-  normalizeImageSizeTiers
+  normalizeImageQuality,
+  normalizeImageSizeTiers,
+  supportsImageQuality
 } from '../../shared/imageGenerationModels'
 import type { ProviderConfig, ProviderProtocol } from './types'
 
@@ -332,6 +334,8 @@ export interface GenerateImagesRequest {
   size?: string
   /** 画面比例，形如 `16:9` */
   aspectRatio?: string
+  /** `low`/`medium`/`high`/`auto`。只有 gpt-image 系列会发出去，见 supportsImageQuality */
+  quality?: string
   /** 参考图（图生图 / 局部重绘）。data URI、裸 base64、http(s) 直链都收 */
   referenceImages?: string[]
   seed?: number
@@ -785,6 +789,8 @@ interface AdapterInput {
   size?: string
   aspectRatio?: string
   seed?: number
+  /** 已确认模型收这个字段；`auto` 是服务端默认，不发 */
+  quality?: 'low' | 'medium' | 'high'
   /** data URI 或 http(s) 直链，已剔除空值 */
   references: string[]
   useReferenceUrls?: boolean
@@ -1003,6 +1009,7 @@ function openAiAdapter(options: { responseFormat: boolean }): ImageAdapter {
         form.append('n', String(input.count))
         if (size) form.append('size', size)
         if (resolution) form.append('resolution', resolution)
+        if (input.quality) form.append('quality', input.quality)
         if (options.responseFormat) form.append('response_format', 'b64_json')
         for (const [index, reference] of input.references.entries()) {
           form.append('image[]', await toBlob(reference, signal), `reference-${index}.png`)
@@ -1022,6 +1029,7 @@ function openAiAdapter(options: { responseFormat: boolean }): ImageAdapter {
             : {}),
           ...(size ? { size } : {}),
           ...(resolution ? { resolution } : {}),
+          ...(input.quality ? { quality: input.quality } : {}),
           // gpt-image 全家永远回 base64，给了 response_format 就是 400 Unknown parameter
           ...(options.responseFormat ? { response_format: 'b64_json' } : {})
         })
@@ -1205,6 +1213,7 @@ const ADAPTERS: Record<ImageApi, ImageAdapter> = {
         form.append('n', String(input.count))
         if (size) form.append('size', size)
         if (resolution) form.append('resolution', resolution)
+        if (input.quality) form.append('quality', input.quality)
         for (const [index, reference] of input.references.entries()) {
           form.append('image[]', await toBlob(reference.trim(), signal), `reference-${index}.png`)
         }
@@ -1218,7 +1227,8 @@ const ADAPTERS: Record<ImageApi, ImageAdapter> = {
           prompt: input.prompt,
           n: input.count,
           ...(size ? { size } : {}),
-          ...(resolution ? { resolution } : {})
+          ...(resolution ? { resolution } : {}),
+          ...(input.quality ? { quality: input.quality } : {})
         })
       }
     },
@@ -2052,6 +2062,10 @@ export async function generateImages(
       provider.models.find((model) => model.id === modelId)?.imageSizes
     )
   }
+
+  // 只有 OpenAI 形状的两类接口带这个字段；`auto` 就是服务端默认，发了等于没发
+  const quality = request.quality ? normalizeImageQuality(request.quality) : 'auto'
+  if (quality !== 'auto' && supportsImageQuality(modelId)) input.quality = quality
 
   const signal = withTimeout(
     request.signal,

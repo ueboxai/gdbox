@@ -8,7 +8,8 @@ import {
   getImageModelOption,
   IMAGE_MODEL_OPTIONS,
   normalizeImageRatioForModel,
-  normalizeImageResolutionForModel
+  normalizeImageResolutionForModel,
+  supportsImageQuality
 } from './imageGenerationModels'
 
 /**
@@ -84,6 +85,18 @@ describe('模型自己声明的档位和比例', () => {
     expect(capability.ratios).toEqual(['1:1', '16:9', '21:9'])
     expect(capability.defaultResolution).toBe('1K')
     expect(capability.defaultRatio).toBe('1:1')
+    expect(capability.usesQuality).toBe(false)
+    expect(declaredImageCapability({ id: 'gpt-image-2', imageSizes: ['1K'] })!.usesQuality).toBe(
+      true
+    )
+  })
+
+  it('只有 gpt-image 系列收 quality', () => {
+    expect(supportsImageQuality('gpt-image-2')).toBe(true)
+    expect(supportsImageQuality('openai/gpt-image-1')).toBe(true)
+    expect(supportsImageQuality('gemini-nano-banana-3')).toBe(false)
+    expect(supportsImageQuality('dall-e-3')).toBe(false)
+    expect(supportsImageQuality(undefined)).toBe(false)
   })
 
   it('没声明档位就没有能力表，照旧按模型 id 查', () => {

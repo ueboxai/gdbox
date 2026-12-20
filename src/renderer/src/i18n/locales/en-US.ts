@@ -5152,34 +5152,8 @@ First work out why the install failed from the output above. If you can run comm
     advanced: {
       label: 'Advanced'
     },
-    resolution: {
-      label: 'Resolution',
-      hintGpt: 'Supports common sizes and Auto',
-      hintDefault: 'Supports 1K / 2K / 4K',
-      hints: {
-        k1: 'Faster generation for quick previews',
-        k2: 'Balances quality and speed',
-        k4: 'High detail, ideal for final output',
-        k8: 'Maximum detail, slowest to generate',
-        auto: 'Model automatically picks the size',
-        square1024: 'Square image, fastest',
-        landscape1536x1024: 'Landscape, standard scenery',
-        portrait1024x1536: 'Portrait, standard portrait',
-        square2048: '2K square',
-        landscape2048x1152: '2K landscape',
-        landscape3840x2160: '4K landscape',
-        portrait2160x3840: '4K portrait'
-      }
-    },
     quality: {
-      label: 'Quality',
-      hint: 'GPT Image 2 bills by quality tier',
-      hints: {
-        auto: 'Model automatically picks the quality',
-        low: 'Faster, good for draft checks',
-        medium: 'Balances quality and cost',
-        high: 'Higher detail'
-      }
+      label: 'Quality'
     },
     batch: {
       countLabel: 'Generation count',

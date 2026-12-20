@@ -237,8 +237,17 @@ export function declaredImageCapability(
     ratios,
     resolutions: sizes,
     defaultRatio: ratios.includes('1:1') ? '1:1' : ratios[0],
-    defaultResolution: sizes[0]
+    defaultResolution: sizes[0],
+    usesQuality: supportsImageQuality(model.id)
   }
+}
+
+/**
+ * 只有 gpt-image 系列收 `quality`（auto/low/medium/high）。dall-e-3 叫 standard/hd，
+ * 其余家不认这个字段。按模型 id 判断，不按能力表：认不出的模型能力表会回落成 GPT Image 2 那张
+ */
+export function supportsImageQuality(modelId?: string | null): boolean {
+  return /(^|\/)gpt-image/i.test(String(modelId ?? '').trim())
 }
 
 /** 模型 id，或者已经拿到手的能力表（模型自己声明了档位的，见 declaredImageCapability） */

@@ -4988,34 +4988,8 @@ export default {
     advanced: {
       label: '高级参数'
     },
-    resolution: {
-      label: '分辨率',
-      hintGpt: '支持常用尺寸与 Auto',
-      hintDefault: '支持 1K / 2K / 4K',
-      hints: {
-        k1: '出图更快，适合预览效果',
-        k2: '画质与速度更平衡',
-        k4: '高细节，适合最终成图',
-        k8: '最高细节，出图最慢',
-        auto: '模型自动选择尺寸',
-        square1024: '方图，速度最快',
-        landscape1536x1024: '横图，常规景观',
-        portrait1024x1536: '竖图，常规肖像',
-        square2048: '2K 方图',
-        landscape2048x1152: '2K 横屏',
-        landscape3840x2160: '4K 横屏',
-        portrait2160x3840: '4K 竖屏'
-      }
-    },
     quality: {
-      label: '质量',
-      hint: 'GPT Image 2 使用质量档位计费',
-      hints: {
-        auto: '模型自动选择质量',
-        low: '更快，适合草图验证',
-        medium: '质量与成本均衡',
-        high: '更高细节'
-      }
+      label: '质量'
     },
     batch: {
       countLabel: '生成数量',

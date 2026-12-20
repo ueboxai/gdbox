@@ -49,6 +49,7 @@ import {
   IMAGE_MODEL_OPTIONS,
   getImageModelOption,
   getGptImageRatioForSize,
+  supportsImageQuality,
   normalizeImageQuality,
   normalizeImageResolutionForModel,
   normalizeImageRatioForModel,
@@ -62,14 +63,6 @@ const MIN_GENERATION_COUNT = 1
 const MAX_GENERATION_COUNT = 10
 /** 常用张数。1–10 的离散小范围用滑块最难点准，先给四个一步到位的 */
 const COUNT_PRESETS = [1, 2, 4, 8] as const
-/** 档位下面那行灰字：说清这个档位到底会出多大的图 */
-const SIZE_TIER_SUMMARY_KEYS: Record<ImageSizeTier, string> = {
-  auto: 'aigcImagePanel.resolution.hints.auto',
-  '1K': 'aigcImagePanel.resolution.hints.k1',
-  '2K': 'aigcImagePanel.resolution.hints.k2',
-  '4K': 'aigcImagePanel.resolution.hints.k4',
-  '8K': 'aigcImagePanel.resolution.hints.k8'
-}
 const DEFAULT_STYLE = '智能推荐'
 const COMMON_RATIO_KEYS = ['1:1', '3:4', '4:3', '16:9', '9:16'] as const
 const BATCH_SUBMIT_INTERVAL_MS = 1700
@@ -95,15 +88,12 @@ const ratioOptions = [
   { key: '21:9', label: '21:9' }
 ] as const
 
-const qualityOptions = computed(
-  () =>
-    [
-      { key: 'auto', label: 'Auto', hint: t('aigcImagePanel.quality.hints.auto') },
-      { key: 'low', label: 'Low', hint: t('aigcImagePanel.quality.hints.low') },
-      { key: 'medium', label: 'Medium', hint: t('aigcImagePanel.quality.hints.medium') },
-      { key: 'high', label: 'High', hint: t('aigcImagePanel.quality.hints.high') }
-    ] as const satisfies readonly { key: ImageQuality; label: string; hint: string }[]
-)
+const qualityOptions = [
+  { key: 'auto', label: 'Auto' },
+  { key: 'low', label: 'Low' },
+  { key: 'medium', label: 'Medium' },
+  { key: 'high', label: 'High' }
+] as const satisfies readonly { key: ImageQuality; label: string }[]
 
 function getStoredModelSelection(): string {
   try {
@@ -199,9 +189,8 @@ const displayModelOptions = computed<DisplayModelOption[]>(() =>
   localModelOptions.value.map((option) => ({ id: option.id, label: option.modelName }))
 )
 const selectedDisplayModelId = computed(() => selectedLocalModelId.value)
-const supportsQuality = computed(() => selectedModelConfig.value.usesQuality)
 const showsResolution = computed(() => selectedModelConfig.value.usesResolution)
-const showsQuality = computed(() => selectedModelConfig.value.usesQuality)
+const showsQuality = computed(() => supportsImageQuality(selectedModel.value))
 const showsAspectRatio = computed(() => selectedModelConfig.value.ratios.length > 0)
 const availableRatioOptions = computed(() => {
   const optionMap = new Map(ratioOptions.map((opt) => [opt.key, opt]))
@@ -224,15 +213,11 @@ const activeSizeTier = computed(() =>
 const selectedSizePixels = computed(() =>
   getResolutionPixels(selectedModelConfig.value, selectedResolution.value)
 )
-/** 当前选择真正会出多大的图：有确定像素就直接报数，没有就说清这个档位是什么意思 */
-const sizeSummary = computed(() =>
-  selectedSizePixels.value
-    ? selectedSizePixels.value.replace('x', ' × ')
-    : t(SIZE_TIER_SUMMARY_KEYS[activeSizeTier.value])
-)
+/** 有确定像素才报数；档位本身就是答案时不再配一句说明 */
+const sizeSummary = computed(() => selectedSizePixels.value?.replace('x', ' × ') ?? '')
 /** 折叠起来的高级参数，标题右边挂当前值 —— 不展开也知道里面是什么 */
 const qualitySummary = computed(
-  () => qualityOptions.value.find((opt) => opt.key === selectedQuality.value)?.label ?? 'Auto'
+  () => qualityOptions.find((opt) => opt.key === selectedQuality.value)?.label ?? 'Auto'
 )
 const isCustomCount = computed(
   () => !(COUNT_PRESETS as readonly number[]).includes(generationCount.value)
@@ -831,7 +816,7 @@ async function handleGenerate() {
     )
     const ratioSnapshot = normalizeImageRatioForModel(modelConfigSnapshot, selectedRatio.value)
     const styleSnapshot = selectedStyle.value
-    const qualitySnapshot = supportsQuality.value ? selectedQuality.value : undefined
+    const qualitySnapshot = showsQuality.value ? selectedQuality.value : undefined
 
     // 社区版这一步查的是本地生图模型而不是登录状态，措辞得跟着改
     if (!selectedLocalModel.value) {
@@ -1269,7 +1254,7 @@ defineExpose({
           {{ opt.tier === 'auto' ? 'Auto' : opt.tier }}
         </button>
       </div>
-      <div v-if="showsResolution" class="size-summary">{{ sizeSummary }}</div>
+      <div v-if="showsResolution && sizeSummary" class="size-summary">{{ sizeSummary }}</div>
     </div>
 
     <div class="section">
@@ -1324,10 +1309,7 @@ defineExpose({
         </span>
       </button>
       <div v-if="advancedOpen" class="advanced-body">
-        <label class="section-label">
-          {{ $t('aigcImagePanel.quality.label') }}
-          <span class="hint">{{ $t('aigcImagePanel.quality.hint') }}</span>
-        </label>
+        <label class="section-label">{{ $t('aigcImagePanel.quality.label') }}</label>
         <div class="resolution-options">
           <button
             v-for="opt in qualityOptions"
@@ -1337,7 +1319,6 @@ defineExpose({
             @click="selectedQuality = opt.key"
           >
             <span class="resolution-title">{{ opt.label }}</span>
-            <span class="resolution-hint">{{ opt.hint }}</span>
           </button>
         </div>
       </div>
@@ -2118,13 +2099,6 @@ defineExpose({
 .resolution-title {
   font-size: 13px;
   font-weight: 600;
-}
-
-.resolution-hint {
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--color-text-primary);
-  text-align: left;
 }
 
 /* 面板抬头：一行放下「模型」标签和当前模型，剩下的高度全留给提示词 */

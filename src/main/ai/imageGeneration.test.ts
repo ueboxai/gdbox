@@ -1884,6 +1884,26 @@ describe('Box Plan（uebox-images）', () => {
     })
   })
 
+  it('gpt-image 发 quality（auto 不发），两个端点都带', async () => {
+    useModel('uebox-images', 'gpt-image-2.6-flare')
+    await generateImages({ prompt: 'x', quality: 'high' })
+    expect(lastRequest().json.quality).toBe('high')
+    await generateImages({
+      prompt: 'x',
+      quality: 'low',
+      referenceImages: ['data:image/png;base64,AAAA']
+    })
+    expect(lastRequest().form?.get('quality')).toBe('low')
+    await generateImages({ prompt: 'x', quality: 'auto' })
+    expect(lastRequest().json).not.toHaveProperty('quality')
+  })
+
+  it('不是 gpt-image 的模型不发 quality', async () => {
+    useModel('uebox-images', 'gemini-nano-banana-3')
+    await generateImages({ prompt: 'x', quality: 'high' })
+    expect(lastRequest().json).not.toHaveProperty('quality')
+  })
+
   it('像素尺寸原样发，没给尺寸就不发', async () => {
     useModel('uebox-images', 'gpt-image-2.6-flare')
     await generateImages({ prompt: 'x', size: '1024x1536' })
