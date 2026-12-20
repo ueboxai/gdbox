@@ -16,6 +16,8 @@ export interface AutoNameSessionDeps {
   getTitle: (chatSid: string) => string | undefined
   /** 真正落名。侧边栏和标签页都归调用方去改，这一层不认界面 */
   applyTitle: (chatSid: string, title: string) => void
+  /** 这条对话绑的模型。没单独选轻量任务模型时起名用它，不用主模型 */
+  getModel?: (chatSid: string) => { providerId: string; modelId: string } | undefined
 }
 
 /**
@@ -43,7 +45,10 @@ export function autoNameSession(
       // `chatSendPrimitives`）是四个入口共用的同步函数，静态 import 会把那一整串
       // 拖进每一个 import 它的模块和单测里去。取名本来就晚几秒，这一步不急
       const { aiAPI } = await import('../../../api/ai')
-      const title = await aiAPI.generateSessionTitle({ firstMessage })
+      const title = await aiAPI.generateSessionTitle({
+        firstMessage,
+        model: deps.getModel?.(chatSid)
+      })
       if (!title) return
       if (deps.getTitle(chatSid) !== placeholderTitle) return
       deps.applyTitle(chatSid, title)

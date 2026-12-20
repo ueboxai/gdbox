@@ -49,7 +49,11 @@ function firstQuestion(messages: readonly ExcerptMessage[]): string {
 }
 
 export interface TitleRepairDeps {
-  sessions: () => ReadonlyArray<{ id: string; title: string }>
+  sessions: () => ReadonlyArray<{
+    id: string
+    title: string
+    model?: { providerId: string; modelId: string }
+  }>
   getMessages: (chatSid: string) => readonly ExcerptMessage[]
   getTitle: (chatSid: string) => string | undefined
   applyTitle: (chatSid: string, title: string, previousTitle: string) => void
@@ -64,13 +68,13 @@ export async function repairRuleEchoTitles(deps: TitleRepairDeps): Promise<numbe
   const targets = deps.sessions().filter((session) => isRuleEchoTitle(session.title))
   let repaired = 0
   // 一条一条来：都是轻量档的调用，并发打出去只会撞上厂商的限流
-  for (const { id, title: previousTitle } of targets) {
+  for (const { id, title: previousTitle, model } of targets) {
     const messages = deps.getMessages(id)
     const apply = (title: string): void => {
       deps.applyTitle(id, title, previousTitle)
       repaired += 1
     }
-    const outcome = await retitleSession(id, messages, apply, () => deps.getTitle(id))
+    const outcome = await retitleSession(id, messages, apply, () => deps.getTitle(id), { model })
     if (outcome === 'ok') continue
     // 起名期间用户自己改了名，或者这条对话正在别处起名：不动它
     if (outcome === 'skipped' || deps.getTitle(id) !== previousTitle) continue

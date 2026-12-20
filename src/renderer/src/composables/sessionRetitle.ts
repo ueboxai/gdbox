@@ -160,6 +160,7 @@ export type RetitleOutcome = 'ok' | 'empty' | 'failed' | 'skipped'
  * @param options.keepCurrentTitle 把现有标题一并给模型，主线没变就沿用它。
  *   自动那条要开：每轮都跑，不开的话标题会跟着每轮的话头来回跳。手动那条不开：
  *   用户点「智能命名」就是想要个新的，回来还是原名会以为按钮坏了
+ * @param options.model 这条对话绑的模型。没单独选轻量任务模型时起名用它，不用主模型
  * @returns `empty` 没有可用对话内容；`skipped` 同一条对话正在起名；
  *          `failed` 模型没配 / 调用失败 / 返回废话；`ok` 已改名
  */
@@ -168,7 +169,7 @@ export async function retitleSession(
   messages: readonly ExcerptMessage[],
   applyTitle: (title: string) => void,
   getTitle?: () => string | undefined,
-  options: { keepCurrentTitle?: boolean } = {}
+  options: { keepCurrentTitle?: boolean; model?: { providerId: string; modelId: string } } = {}
 ): Promise<RetitleOutcome> {
   if (!chatSid) return 'empty'
   if (inFlight.has(chatSid)) return 'skipped'
@@ -183,7 +184,7 @@ export async function retitleSession(
     // 懒加载：`api/ai` 顶层就把 i18n 实例建起来了，而这个模块会被侧边栏和
     // Agent 完成回调都引到，静态 import 会把那一整串拖进它们的单测里去
     const { aiAPI } = await import('../api/ai')
-    const title = await aiAPI.generateSessionTitleFromExcerpt({ excerpt })
+    const title = await aiAPI.generateSessionTitleFromExcerpt({ excerpt, model: options.model })
     if (!title) return 'failed'
     if (getTitle && getTitle() !== titleBefore) return 'skipped'
     applyTitle(title)

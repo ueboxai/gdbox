@@ -472,6 +472,7 @@ export function createAgentCompletionHandlers(
         // 起名的规矩和那边一份：截断的先顶上，轻量模型再换一版
         autoNameSession(targetChatSid, firstMessage, autoTitle, {
           getTitle: (id) => chatStore.sessionById(id)?.title,
+          getModel: (id) => chatStore.sessionById(id)?.model,
           applyTitle: (id, title) => {
             chatStore.updateTitle(id, title)
             if (canRetitleTab) {
@@ -497,7 +498,7 @@ export function createAgentCompletionHandlers(
         },
         // 后台起名要几秒，这期间用户手动改了名就别盖掉
         () => chatStore.sessionById(targetChatSid)?.title,
-        { keepCurrentTitle: true }
+        { keepCurrentTitle: true, model: chatStore.sessionById(targetChatSid)?.model }
       )
     }
 

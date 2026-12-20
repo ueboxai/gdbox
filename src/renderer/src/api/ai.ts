@@ -103,6 +103,8 @@ export interface ChatRequestParams {
   callType?: string
   /** 请模型别思考。关不掉的模型会夹到它支持的最低一档 */
   reasoning?: 'off'
+  /** 该角色用户没单独选模型时用它，不回落到主模型。对话里的后台活传这条对话的模型 */
+  fallbackModel?: { providerId: string; modelId: string }
   /** 透传给 OpenAI 兼容后端的额外请求体参数，如 { enable_thinking: false } */
   extra_body?: Record<string, unknown>
   /** extra_body 的驼峰别名 */
@@ -464,7 +466,8 @@ export function parseGeneratedTitle(raw: string): string {
 async function requestSessionTitle(
   text: string,
   maxChars: number,
-  systemPromptKey: string
+  systemPromptKey: string,
+  model?: { providerId: string; modelId: string }
 ): Promise<string> {
   // 换行留着：梗概是一行一个提问，压成一行模型就分不清哪句是哪次问的
   const excerpt = (text || '')
@@ -482,6 +485,7 @@ async function requestSessionTitle(
     // 128 个 token 全被思考吃掉，正文是空的，起名就静静退回截断标题
     reasoning: 'off',
     callType: 'session-title',
+    ...(model ? { fallbackModel: model } : {}),
     responseFormat: {
       type: 'json_schema',
       json_schema: {
@@ -600,7 +604,15 @@ export const aiAPI = {
       maxTokens: params.maxTokens,
       callType: params.callType,
       responseFormat: params.responseFormat,
-      ...(params.reasoning ? { reasoning: params.reasoning } : {})
+      ...(params.reasoning ? { reasoning: params.reasoning } : {}),
+      ...(params.fallbackModel
+        ? {
+            fallback: {
+              providerId: params.fallbackModel.providerId,
+              modelId: params.fallbackModel.modelId
+            }
+          }
+        : {})
     })
 
     if (!result.success) {
@@ -806,13 +818,22 @@ export const aiAPI = {
    * 轻量模型跑得更慢，还容易被日志里的字样带偏。
    *
    * 走「轻量任务」模型（`summary` 角色，不传 `level` 即是它）：这是个几秒内要
-   * 回来的装饰性调用，不值得占用户绑给对话/Agent 的那档模型。
+   * 回来的装饰性调用，不值得占用户绑给对话/Agent 的那档模型。轻量任务没单独选时
+   * 用 `model`（这条对话的模型），不回落到主模型：两者不同时那是替用户多扣一个模型的钱。
    *
    * @returns 归一化后的标题。模型返回废话时是空串，调用方降级到截断标题；
    *          模型没配、调用失败会**抛错**，同样由调用方降级。
    */
-  async generateSessionTitle(params: { firstMessage: string }): Promise<string> {
-    return requestSessionTitle(params.firstMessage, 500, 'ai.sessionTitleSystemPrompt')
+  async generateSessionTitle(params: {
+    firstMessage: string
+    model?: { providerId: string; modelId: string }
+  }): Promise<string> {
+    return requestSessionTitle(
+      params.firstMessage,
+      500,
+      'ai.sessionTitleSystemPrompt',
+      params.model
+    )
   },
 
   /**
@@ -822,8 +843,11 @@ export const aiAPI = {
    * （历次提问 + 最后一条回答，见 `composables/sessionRetitle.ts`）而不是第一条
    * 消息，额度给到 1500 字。模型、参数、解析全是同一套。
    */
-  async generateSessionTitleFromExcerpt(params: { excerpt: string }): Promise<string> {
-    return requestSessionTitle(params.excerpt, 1500, 'ai.sessionRenameSystemPrompt')
+  async generateSessionTitleFromExcerpt(params: {
+    excerpt: string
+    model?: { providerId: string; modelId: string }
+  }): Promise<string> {
+    return requestSessionTitle(params.excerpt, 1500, 'ai.sessionRenameSystemPrompt', params.model)
   },
 
   /**

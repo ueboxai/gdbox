@@ -64,6 +64,17 @@ describe('会话自动取名', () => {
     })
   })
 
+  it('起名带上这条对话的模型', async () => {
+    generateSessionTitle.mockResolvedValue('蓝图编译报错排查')
+    const { deps } = makeStore('蓝图报错')
+    const model = { providerId: 'p', modelId: 'b' }
+
+    autoNameSession('s1', '蓝图报错了', '蓝图报错', { ...deps, getModel: () => model })
+    await flush()
+
+    expect(generateSessionTitle).toHaveBeenCalledWith({ firstMessage: '蓝图报错了', model })
+  })
+
   it('这几秒里用户手动改了名，就不覆盖', async () => {
     let resolveTitle: (value: string) => void = () => {}
     generateSessionTitle.mockReturnValue(

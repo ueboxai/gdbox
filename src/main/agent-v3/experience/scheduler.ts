@@ -9,7 +9,8 @@
  *
  * ## 用哪个模型
  *
- * 用户当前的默认模型（设计稿 13.1，2026-09-30 定），不新增设置。
+ * 这条会话绑的模型，没绑过才用当前的默认模型；不新增设置（设计稿 13.1）。
+ * 用户在这条对话里选了 B、主模型是 A 时，整理它的钱该花在 B 上，不该替用户另扣 A。
  * 走 `resolveBinding` + `completeText`，和应用里别的一问一答同一条路。
  */
 
@@ -53,10 +54,11 @@ export function experienceHomeContext(): { experienceHome?: string } {
   return home ? { experienceHome: home } : {}
 }
 
-async function defaultComplete(system: string, user: string): Promise<string> {
+async function defaultComplete(system: string, user: string, sessionId?: string): Promise<string> {
   // 懒加载：模型配置这一串依赖不该在应用启动时就拉进来
   const { resolveBinding, completeText, userMessage } = await import('../../ai/piCompletion')
-  const binding = await resolveBinding({})
+  const pin = sessionId ? await sessionPin(sessionId) : undefined
+  const binding = await resolveBinding(pin ? { pin } : {})
   return completeText(binding.provider, binding.modelId, {
     system,
     messages: [userMessage(user)],
@@ -65,10 +67,25 @@ async function defaultComplete(system: string, user: string): Promise<string> {
   })
 }
 
+/** 会话执行记录里绑的模型，还能用才给。读不到就当没绑，退回默认模型 */
+async function sessionPin(
+  sessionId: string
+): Promise<{ providerId: string; modelId: string } | undefined> {
+  try {
+    const { loadExecutionOptions } = await import('../core/sessionExecutionOptions')
+    const { pinnableSessionModel } = await import('../core/sessionModel')
+    return await pinnableSessionModel((await loadExecutionOptions(sessionId))?.model)
+  } catch (error) {
+    console.warn(`[Experience] 读会话 ${sessionId} 绑的模型失败，改用默认模型:`, error)
+    return undefined
+  }
+}
+
 export interface CuratorSchedulerDeps {
   home?: string
   delayMs?: number
-  complete?: (system: string, user: string) => Promise<string>
+  /** `sessionId` 是正在整理的会话，用来挑它绑的模型 */
+  complete?: (system: string, user: string, sessionId?: string) => Promise<string>
   /** 到引擎里验真。缺省用真的编辑器探针（见 `probe.ts`）；测试传桩 */
   probe?: EditorProbe
   onResult?: (sessionId: string, result: CurateResult) => void
@@ -105,7 +122,7 @@ export function startExperienceCurator(deps: CuratorSchedulerDeps = {}): () => v
       const part = await curateSession({
         header,
         calls,
-        complete,
+        complete: (system, user) => complete(system, user, sessionId),
         globalDir: home,
         probe,
         // 期望动作里的工具必须是这次会话真的调过的，原始账本身就是那份名单

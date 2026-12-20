@@ -100,6 +100,40 @@ beforeEach(() => {
  * 界面上那个下拉列哪几档，取决于这里 —— 档位是模型自己声明的，
  * 我们只负责如实转达。写死一份清单会列出模型根本没有的档位。
  */
+describe('压缩摘要用哪个模型', () => {
+  const settingsWith = (roles: Record<string, unknown>): unknown => ({ ...SETTINGS, roles })
+
+  it('对话钉了模型、没单独选轻量任务模型：用钉的那个，不用全局主模型', async () => {
+    MODELS_BY_ID.m2 = { ...PI_MODEL, id: 'm2' }
+    readSettings.mockResolvedValue(settingsWith({ chat: { providerId: 'p', modelId: 'm1' } }))
+
+    const runtime = await resolveAgentModel({
+      role: 'agent',
+      pin: { providerId: 'p', modelId: 'm2' }
+    })
+
+    expect(runtime.summaryModel.id).toBe('m2')
+  })
+
+  it('单独选了轻量任务模型就用它', async () => {
+    MODELS_BY_ID.m2 = { ...PI_MODEL, id: 'm2' }
+    MODELS_BY_ID.m3 = { ...PI_MODEL, id: 'm3' }
+    readSettings.mockResolvedValue(
+      settingsWith({
+        chat: { providerId: 'p', modelId: 'm1' },
+        summary: { providerId: 'p', modelId: 'm3' }
+      })
+    )
+
+    const runtime = await resolveAgentModel({
+      role: 'agent',
+      pin: { providerId: 'p', modelId: 'm2' }
+    })
+
+    expect(runtime.summaryModel.id).toBe('m3')
+  })
+})
+
 describe('listThinkingLevels', () => {
   it('如实报出内核给的档位，不自己加工', async () => {
     const options = await listThinkingLevels({ role: 'agent' })

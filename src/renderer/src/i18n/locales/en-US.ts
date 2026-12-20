@@ -744,7 +744,7 @@ First work out why the install failed from the output above. If you can run comm
       visionMissing: 'Image requests will fail',
       summary: 'Quick tasks',
       summaryDesc:
-        'For summaries, titles, and intent classification. Uses the main model if unconfigured.',
+        "For summaries, titles, and intent classification. Uses the current chat's model or the main model if unconfigured.",
       subtask: 'Subtasks',
       subtaskDesc:
         'Subtasks the assistant hands off run on this model. Same as the main chat if unset.',

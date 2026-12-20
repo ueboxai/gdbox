@@ -1981,9 +1981,13 @@ export function registerAgentV3IPC(): void {
       const previous = await loadTranscript(sessionId)
       run.controller.signal.throwIfAborted()
       if (previous.length === 0) return { success: false, reason: 'empty' }
+      // 按这条对话绑的模型压，不按全局主模型：摘要的钱该花在用户给这条对话选的模型上
+      const boundModel = (await loadExecutionOptions(sessionId))?.model
+      const { pin } = await resolveSessionModel(sessionId, undefined, boundModel)
       const { models, summaryModel, selection } = await resolveAgentModel({
         role: 'agent',
-        agentType: 'agent-v3'
+        agentType: 'agent-v3',
+        ...(pin ? { pin } : {})
       })
       run.controller.signal.throwIfAborted()
       const outcome = await compactMessages(

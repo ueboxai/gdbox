@@ -74,6 +74,14 @@ export async function resolveBinding(
 ): Promise<{ provider: ProviderConfig; modelId: string; role: ModelRole }> {
   const settings = await readSettings()
   const role = resolveRoleForRequest(settings, request)
+  // 钉死的模型无条件用；`fallback` 只在这一角色用户没单独选模型时用
+  const direct = request.pin ?? (settings.roles[role] ? undefined : request.fallback)
+  const directProvider = direct
+    ? settings.providers.find((item) => item.id === direct.providerId)
+    : undefined
+  if (direct && directProvider) {
+    return { provider: directProvider, modelId: direct.modelId, role }
+  }
   const found = findBinding(settings, role)
   if (!found) throw new ModelNotConfiguredError(describeMissingRole(role), role)
 

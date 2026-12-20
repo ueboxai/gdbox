@@ -832,7 +832,13 @@ export async function resolveAgentModel(
       return send(target, context, options, true)
     },
     models,
-    summaryModel: selectModel(settings, models, 'summary')?.model ?? selection.model,
+    // 对话钉了模型、用户又没单独选轻量任务模型时，压缩摘要用钉的那个：
+    // 回落链 summary → chat 会落到全局主模型上，替用户多花另一个模型的钱
+    summaryModel:
+      (request.pin && !settings.roles.summary
+        ? selectModel(settings, models, resolveRole(request))
+        : selectModel(settings, models, 'summary')
+      )?.model ?? selection.model,
     toolImagesVisible: seesImages(primary.model) || visionStandIn(primary) !== undefined,
     recipient: [
       primary,

@@ -733,7 +733,7 @@ export default {
       visionMore: '主模型支持识图时无需配置；否则请选择视觉模型，两者都不支持时无法发送图片。',
       visionMissing: '图片请求会报错',
       summary: '轻量任务',
-      summaryDesc: '用于总结、起标题、判断意图等；未选择时使用主模型。',
+      summaryDesc: '用于总结、起标题、判断意图等；未选择时使用当前对话的模型或主模型。',
       subtask: '子任务',
       subtaskDesc: '助手派出的子任务用这个模型；未选择时与主对话相同。',
       embedding: '嵌入',

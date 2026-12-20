@@ -286,4 +286,33 @@ describe('按角色找绑定', () => {
 
     await expect(resolveBinding({ role: 'chat' })).rejects.toThrow(/gone/)
   })
+
+  it('轻量任务没单独选时用对话的模型，不回落到主模型', async () => {
+    const binding = await resolveBinding({
+      role: 'summary',
+      fallback: { providerId: 'my-gateway', modelId: 'chat-model-b' }
+    })
+
+    expect(binding.modelId).toBe('chat-model-b')
+  })
+
+  it('轻量任务单独选过就听用户的，不用对话的模型', async () => {
+    settings.roles = {
+      chat: { providerId: 'my-gateway', modelId: 'qwen-max' },
+      summary: { providerId: 'my-gateway', modelId: 'qwen-turbo' }
+    }
+
+    const binding = await resolveBinding({
+      role: 'summary',
+      fallback: { providerId: 'my-gateway', modelId: 'chat-model-b' }
+    })
+
+    expect(binding.modelId).toBe('qwen-turbo')
+  })
+
+  it('钉死的模型绕过角色绑定', async () => {
+    const binding = await resolveBinding({ pin: { providerId: 'my-gateway', modelId: 'pinned' } })
+
+    expect(binding.modelId).toBe('pinned')
+  })
 })

@@ -84,6 +84,7 @@ export function ensureSessionWithTitle(
     // 这条对话的那个标签，用户切走了它也还在，改的仍然是对的那一个
     autoNameSession(chatSid, messageText, autoTitle, {
       getTitle: (id) => chatStore.sessionById(id)?.title,
+      getModel: (id) => chatStore.sessionById(id)?.model,
       applyTitle: (id, title) => {
         chatStore.updateTitle(id, title)
         if (isAssistantRoute) {

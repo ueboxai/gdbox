@@ -845,7 +845,8 @@ async function smartName(): Promise<void> {
     chatSid,
     chatMsgStore.getMessages(chatSid),
     (title) => chatStore.updateTitle(chatSid, title),
-    () => chatStore.sessionById(chatSid)?.title
+    () => chatStore.sessionById(chatSid)?.title,
+    { model: chatStore.sessionById(chatSid)?.model }
   )
   if (outcome === 'empty') message.warning(t('chatSidebar.smartNameEmpty'))
   if (outcome === 'failed') message.error(t('chatSidebar.smartNameFailed'))
