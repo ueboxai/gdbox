@@ -192,7 +192,9 @@ export interface CompactionDeps {
 /** 压缩不成时说明原因。调用方据此决定给用户看什么 */
 export type CompactOutcome =
   | { ok: true; messages: AgentMessage[]; summary: string }
-  | { ok: false; reason: 'too-short' | 'summary-failed' }
+  | { ok: false; reason: 'too-short' }
+  /** `error` 是厂商或 pi 给的原文：没有它，用户只看到「压缩失败」，我们也查不出是哪一步 */
+  | { ok: false; reason: 'summary-failed'; error?: string }
 
 /**
  * 真正干活的那一步：把早期对话换成一段摘要。
@@ -224,7 +226,8 @@ export async function compactMessages(
     options.previousSummary
   )
 
-  if (!result.ok || !result.value) return { ok: false, reason: 'summary-failed' }
+  if (!result.ok) return { ok: false, reason: 'summary-failed', error: result.error.message }
+  if (!result.value) return { ok: false, reason: 'summary-failed', error: 'Empty summary' }
 
   return { ok: true, messages: [toSummaryMessage(result.value), ...tail], summary: result.value }
 }

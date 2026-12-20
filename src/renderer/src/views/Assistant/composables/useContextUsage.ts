@@ -66,6 +66,10 @@ export function useContextUsage(chatSid: Ref<string | undefined>): ContextUsageS
     try {
       const result = await window.api.agentV3.compact({ sessionId })
       if (!result.success) {
+        if (result.reason === 'summary-failed' && result.error) {
+          message.warning(t('assistantInputComposer.compactFailedWith', { error: result.error }))
+          return
+        }
         // 主进程只回「哪一种情况」，措辞在这里（主进程写的是实现语言，也绕过 i18n）
         const key = result.reason && result.reason !== 'error' ? result.reason : ''
         message.warning(

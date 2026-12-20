@@ -2931,6 +2931,7 @@ export default {
       context: '上下文',
       compact: '压缩上下文',
       compacting: '正在压缩…',
+      freshContext: '清空上下文',
       agentMode: '智能对话'
     },
     quickLogin: {
@@ -4995,6 +4996,7 @@ export default {
         k1: '出图更快，适合预览效果',
         k2: '画质与速度更平衡',
         k4: '高细节，适合最终成图',
+        k8: '最高细节，出图最慢',
         auto: '模型自动选择尺寸',
         square1024: '方图，速度最快',
         landscape1536x1024: '横图，常规景观',
@@ -5736,6 +5738,7 @@ export default {
       'summary-failed': '压缩失败，请稍后重试'
     },
     compactFailed: '压缩失败',
+    compactFailedWith: '压缩失败：{error}',
     compactNoSession: '暂无可压缩内容',
     steerAction: '插话',
     steerAttachmentsOnly: '补充附件：{names}',

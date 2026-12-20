@@ -2133,7 +2133,13 @@ export function registerAgentV3IPC(): void {
         { signal: run.controller.signal }
       )
       run.controller.signal.throwIfAborted()
-      if (!outcome.ok) return { success: false, reason: outcome.reason }
+      if (!outcome.ok) {
+        if (outcome.reason === 'summary-failed') {
+          console.error(`[AgentV3] 会话 ${sessionId} 手动压缩生成摘要失败:`, outcome.error)
+          return { success: false, reason: outcome.reason, error: outcome.error }
+        }
+        return { success: false, reason: outcome.reason }
+      }
 
       // 量尺见 measureCompaction —— estimateContextTokens 量不出头部被砍掉
       const {

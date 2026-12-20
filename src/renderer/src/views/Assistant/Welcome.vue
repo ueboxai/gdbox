@@ -250,11 +250,13 @@
       :chat-sid="sid"
       :pending-project-name="pendingProjectName"
       :running="isGenerating"
+      :freshable="freshable"
       :empty="messages.length === 0"
       :messages="messages"
       :floating="activityFloating"
       :style="activityFloating ? { right: `${embeddedWidth + 10}px` } : undefined"
       @side-question="handleSideQuestion"
+      @fresh-context="handleFreshContext"
     />
 
     <AgentBrowserPane
@@ -438,6 +440,8 @@ import { useAgentStreamStore } from '../../store/modules/agentStream'
 import { useFollowUpQueueStore } from '../../store/modules/followUpQueue'
 import { agentV3API } from '@renderer/api/agentV3'
 import { branchChat } from './composables/chatBranch'
+import { startFreshContext } from './composables/freshContext'
+import { generateChatSessionId, isSessionTab } from '@renderer/common/chatRoute'
 import { askDiscardLaterTurns, countLaterTurns } from './composables/discardLaterTurns'
 import { countUserTurnsBefore, rewindTranscript } from './composables/transcriptRewind'
 import { openSideQuestion } from './composables/sideQuestion'
@@ -853,6 +857,10 @@ async function handleRunCommand(name: string): Promise<void> {
     return
   }
 
+  if ((result.reason === 'summary-failed' || result.reason === 'error') && result.error) {
+    message.warning(t('assistantInputComposer.compactFailedWith', { error: result.error }))
+    return
+  }
   message.info(t(`assistantInputComposer.toast.compactFailed.${result.reason}`))
 }
 
@@ -2274,6 +2282,34 @@ async function handleSideQuestion(): Promise<void> {
   }
   console.error('[侧边问一句] 打开失败:', outcome.error)
   message.error(t('assistant.sideQuestion.failed'))
+}
+
+/**
+ * 只有助手页自己能换到新对话。嵌在知识库、资产库详情里时，那块地方只放
+ * 页面自己那一条对话，跳走就离开了用户正在看的页面
+ */
+const freshable = computed(() => route.name === 'AssistantWelcome' && !props.notebookMode)
+
+/**
+ * 清空上下文：换到一条沿用设置的新对话（见 freshContext.ts），并顶掉当前标签页 ——
+ * 用户点的是「清空」，看到的应该是原地变干净，而不是多出一个标签。
+ */
+async function handleFreshContext(): Promise<void> {
+  const oldSid = sid.value
+  const newSid = await startFreshContext(oldSid, {
+    chatStore,
+    savedModel: (agentSessionId) => agentV3API.sessionModel(agentSessionId),
+    newChatSid: generateChatSessionId,
+    title: t('assistant.chatFlow.unnamedChat')
+  })
+  if (!newSid) return
+
+  const oldTabKey = tabsStore.historyTabs.find((tab) => isSessionTab(tab.key, oldSid))?.key
+  await router.push({ name: 'AssistantWelcome', query: { sid: newSid } })
+  if (!oldTabKey) return
+  const newTabKey = tabsStore.historyTabs.find((tab) => isSessionTab(tab.key, newSid))?.key
+  if (newTabKey) tabsStore.reorderTabs(newTabKey, oldTabKey)
+  tabsStore.removeTab(oldTabKey)
 }
 
 /**

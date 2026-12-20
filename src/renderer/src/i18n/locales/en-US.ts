@@ -3002,6 +3002,7 @@ First work out why the install failed from the output above. If you can run comm
       context: 'Context',
       compact: 'Compact context',
       compacting: 'Compacting…',
+      freshContext: 'Clear context',
       agentMode: 'Agent Mode'
     },
     quickLogin: {
@@ -5160,6 +5161,7 @@ First work out why the install failed from the output above. If you can run comm
         k1: 'Faster generation for quick previews',
         k2: 'Balances quality and speed',
         k4: 'High detail, ideal for final output',
+        k8: 'Maximum detail, slowest to generate',
         auto: 'Model automatically picks the size',
         square1024: 'Square image, fastest',
         landscape1536x1024: 'Landscape, standard scenery',
@@ -5902,6 +5904,7 @@ First work out why the install failed from the output above. If you can run comm
       'summary-failed': 'Compaction did not succeed. Please try again'
     },
     compactFailed: 'Compaction failed',
+    compactFailedWith: 'Compaction failed: {error}',
     compactNoSession: 'This chat has not started yet',
     steerAction: 'Steer',
     steerAttachmentsOnly: 'Attached: {names}',

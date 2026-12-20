@@ -301,10 +301,11 @@ describe('compactMessages', () => {
     expect(generateSummary).not.toHaveBeenCalled()
   })
 
-  it('摘要生成失败时报 summary-failed', async () => {
-    generateSummary.mockResolvedValue({ ok: false, error: new Error('炸了') })
+  // 原文要带出去：只报「压缩失败」，用户分不清是额度、网络还是模型的问题，我们也没法排查
+  it('摘要生成失败时报 summary-failed，并带上厂商原文', async () => {
+    generateSummary.mockResolvedValue({ ok: false, error: new Error('429 quota exceeded') })
     const outcome = await compactMessages(longHistory(), summaryDeps)
-    expect(outcome).toEqual({ ok: false, reason: 'summary-failed' })
+    expect(outcome).toEqual({ ok: false, reason: 'summary-failed', error: '429 quota exceeded' })
   })
 })
 

@@ -3226,7 +3226,7 @@ declare global {
           | 'already-compact'
           | 'cancelled'
           | 'error'
-        /** 只有 reason === 'error' 时才有：意料之外的失败，带上原文供排查 */
+        /** reason 为 'error' 或 'summary-failed' 时带上厂商原文：只说「压缩失败」用户没法判断是额度、网络还是模型的问题 */
         error?: string
         tokensBefore?: number
         tokensAfter?: number
