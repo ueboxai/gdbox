@@ -19,6 +19,29 @@ export async function cachedPlanSpec(role: ModelRole): Promise<Record<string, un
   }
 }
 
+/**
+ * 上次拉到的清单里某个模型自己的条目（`models[]` 里 `model === modelId` 那一条）。
+ *
+ * 角色级规格（cachedPlanSpec）只说默认模型；用户在同一用途下选了别的模型时，
+ * 那个模型自己的限制只在这里。同样只读缓存，读不到回 null。
+ */
+export async function cachedPlanModelSpec(
+  modelId: string
+): Promise<Record<string, unknown> | null> {
+  try {
+    const { readPlanState } = await import('./planState')
+    const models = (await readPlanState()).manifest?.models
+    if (!Array.isArray(models)) return null
+    const entry = models.find(
+      (item) =>
+        !!item && typeof item === 'object' && (item as { model?: unknown }).model === modelId
+    )
+    return entry ? (entry as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
 /** 规格里的一个正整数上限。没有就回 undefined */
 export function specLimit(spec: Record<string, unknown> | null, key: string): number | undefined {
   const value = spec?.[key]

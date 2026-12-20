@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GPT_IMAGE_MODEL } from '../../../../shared/imageGenerationModels'
+import { declaredImageCapability, GPT_IMAGE_MODEL } from '../../../../shared/imageGenerationModels'
 import {
   getActiveSizeTier,
   getResolutionPixels,
@@ -67,5 +67,35 @@ describe('resolveResolutionForRatio', () => {
 
   it('新比例没有那个档位时才回落', () => {
     expect(resolveResolutionForRatio(GPT_IMAGE_MODEL, '16:9', '1024x1024')).toBe('auto')
+  })
+})
+
+describe('模型自己声明了档位', () => {
+  const banana = declaredImageCapability({
+    id: 'gemini-nano-banana-3',
+    imageSizes: ['1K', '2K', '4K', '8K'],
+    imageAspectRatios: ['1:1', '16:9', '21:9']
+  })!
+
+  it('每个比例下都列全部档位，包括 8K，没有像素也没有 Auto', () => {
+    for (const ratio of ['1:1', '16:9', '21:9'] as const) {
+      expect(getSizeTierOptions(banana, ratio)).toEqual([
+        { tier: '1K', resolution: '1K', pixels: null },
+        { tier: '2K', resolution: '2K', pixels: null },
+        { tier: '4K', resolution: '4K', pixels: null },
+        { tier: '8K', resolution: '8K', pixels: null }
+      ])
+    }
+  })
+
+  it('选中 8K 后档位点亮的是 8K，换比例也守得住', () => {
+    expect(resolveResolutionForTier(banana, '16:9', '8K', '1K')).toBe('8K')
+    expect(getActiveSizeTier(banana, '8K')).toBe('8K')
+    expect(resolveResolutionForRatio(banana, '21:9', '8K')).toBe('8K')
+    expect(getResolutionPixels(banana, '8K')).toBeNull()
+  })
+
+  it('从 GPT Image 2 换过来时，像素尺寸落到第一个档位', () => {
+    expect(getActiveSizeTier(banana, '3840x2160')).toBe('1K')
   })
 })

@@ -307,3 +307,35 @@ describe('出图之后的智能命名', () => {
     expect(nameUpdatedEvents()[0]?.name).toBe('青苔石砖')
   })
 })
+
+describe('尺寸归一化按模型自己声明的档位', () => {
+  async function submitted(models?: unknown[]): Promise<Record<string, unknown>> {
+    mocks.resolveImageBinding.mockResolvedValue({
+      provider: { id: 'creator-plan-image', models },
+      modelId: 'gemini-nano-banana-3'
+    })
+    mocks.generateWithLocalImageModel.mockRejectedValue(new Error('stop here'))
+    await startImageGeneration('img_size', { prompt: 'x', ratio: '21:9', resolution: '8K' })
+    return mocks.generateWithLocalImageModel.mock.calls[0][0] as Record<string, unknown>
+  }
+
+  it('声明了 8K 和 21:9：原样发出去，落库的也是这两个值', async () => {
+    const body = await submitted([
+      {
+        id: 'gemini-nano-banana-3',
+        imageSizes: ['1K', '2K', '4K', '8K'],
+        imageAspectRatios: ['1:1', '16:9', '21:9']
+      }
+    ])
+    expect(body).toMatchObject({ imageSize: '8K', aspectRatio: '21:9' })
+    expect(mocks.createAiImageGeneration.mock.calls[0][1]).toMatchObject({
+      resolution: '8K',
+      ratio: '21:9'
+    })
+  })
+
+  it('没声明：照旧按 GPT Image 2 的表回落', async () => {
+    const body = await submitted([{ id: 'gemini-nano-banana-3' }])
+    expect(body).toMatchObject({ imageSize: 'auto', aspectRatio: '1:1' })
+  })
+})

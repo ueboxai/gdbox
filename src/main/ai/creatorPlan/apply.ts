@@ -39,6 +39,10 @@ import {
   type CreatorPlanSummary
 } from '../../../shared/creatorPlan'
 import type { AiProviderSettings, ApiKeyRef, ProviderConfig } from '../types'
+import {
+  normalizeImageAspectRatios,
+  normalizeImageSizeTiers
+} from '../../../shared/imageGenerationModels'
 
 import {
   PLAN_PRICING_HEADER,
@@ -262,7 +266,8 @@ const PLAN_PROVIDER_EXTRA: Partial<Record<ProviderKind, Partial<ProviderConfig>>
  * 一个角色的规格 → `ModelConfig`。旧服务端（清单没有 `models`）走的就是这一条：
  * 名字用 `display_name`，`beta: true`（目前是音乐）标「Beta」。
  *
- * `models` 管的那四位（badge / description / allowedRoles / freeOnFailure）没有也写成 undefined：
+ * `models` 管的那六位（badge / description / allowedRoles / freeOnFailure / imageSizes /
+ * imageAspectRatios）没有也写成 undefined：
  * 清单刷新逐键比对，服务端撤掉了哪一位，这边才跟着撤。
  */
 function toModelConfig(role: ModelRole, spec: PlanRoleSpec): ModelConfig {
@@ -280,7 +285,9 @@ function toModelConfig(role: ModelRole, spec: PlanRoleSpec): ModelConfig {
     badge: spec.beta === true ? 'Beta' : undefined,
     description: undefined,
     allowedRoles: undefined,
-    freeOnFailure: undefined
+    freeOnFailure: undefined,
+    imageSizes: undefined,
+    imageAspectRatios: undefined
   }
 }
 
@@ -323,7 +330,13 @@ function entryModel(entry: PlanModelEntry): ModelConfig {
     badge: str(spec.badge),
     description: str(spec.description),
     allowedRoles: entry.roles,
-    freeOnFailure: spec.free_on_failure === true ? true : undefined
+    freeOnFailure: spec.free_on_failure === true ? true : undefined,
+    ...(ROLE_KIND[entry.primary] === 'image'
+      ? {
+          imageSizes: normalizeImageSizeTiers(spec.sizes),
+          imageAspectRatios: normalizeImageAspectRatios(spec.aspect_ratios)
+        }
+      : {})
   }
 }
 

@@ -1,5 +1,9 @@
 import type { SettingsView } from '@core/shared/aiProvider'
-import { findImageModelOption } from '@core/shared/imageGenerationModels'
+import {
+  declaredImageCapability,
+  findImageModelOption,
+  type ImageModelCapability
+} from '@core/shared/imageGenerationModels'
 import { DEFAULT_INFOGRAPHIC_CONFIG, type InfographicConfig } from './types'
 
 export interface InfographicModelOption {
@@ -10,6 +14,8 @@ export interface InfographicModelOption {
   modelName: string
   imageSize: InfographicConfig['imageSize']
   aspectRatio: InfographicConfig['aspectRatio']
+  /** 模型自己声明了档位和比例时的能力表；没声明不填，界面按模型 id 查表 */
+  capability?: ImageModelCapability
 }
 
 function hasUsableCredential(provider: SettingsView['providers'][number]): boolean {
@@ -28,7 +34,8 @@ export function buildInfographicModelOptions(settings: SettingsView): Infographi
     if (provider.kind !== 'image') return []
 
     return provider.models.map((model) => {
-      const capability = findImageModelOption(model.id)
+      const declared = declaredImageCapability(model)
+      const capability = declared ?? findImageModelOption(model.id)
       return {
         id: JSON.stringify([provider.id, model.id]),
         providerId: provider.id,
@@ -36,7 +43,8 @@ export function buildInfographicModelOptions(settings: SettingsView): Infographi
         modelId: model.id,
         modelName: model.displayName?.trim() || model.id,
         imageSize: capability?.defaultResolution ?? DEFAULT_INFOGRAPHIC_CONFIG.imageSize,
-        aspectRatio: capability?.defaultRatio ?? DEFAULT_INFOGRAPHIC_CONFIG.aspectRatio
+        aspectRatio: capability?.defaultRatio ?? DEFAULT_INFOGRAPHIC_CONFIG.aspectRatio,
+        ...(declared ? { capability: declared } : {})
       }
     })
   })

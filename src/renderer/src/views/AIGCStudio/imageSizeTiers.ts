@@ -7,7 +7,7 @@
  * 只是界面从没说过，于是它看起来像个 bug。
  *
  * 这里把它翻译成用户真正在做的两个决定：**形状**（比例）和**大小**（档位）。
- * 档位只有 Auto / 1K / 2K / 4K 四种，具体像素由(比例 × 档位)推出来，
+ * 档位只有 Auto / 1K / 2K / 4K / 8K 五种，具体像素由(比例 × 档位)推出来，
  * 并且**只列这个比例下真的存在的档位** —— 列一个选了就会把比例改掉的尺寸，
  * 就是上面那个 bug 换个地方重演。
  */
@@ -17,11 +17,12 @@ import {
   getImageModelOption,
   normalizeImageResolutionForModel,
   type ImageAspectRatio,
+  type ImageModelRef,
   type ImageResolution
 } from '../../../../shared/imageGenerationModels'
 
 /** 大小档位。`auto` 表示交给模型决定 */
-export type ImageSizeTier = 'auto' | '1K' | '2K' | '4K'
+export type ImageSizeTier = 'auto' | '1K' | '2K' | '4K' | '8K'
 
 export interface ImageSizeTierOption {
   tier: ImageSizeTier
@@ -32,7 +33,7 @@ export interface ImageSizeTierOption {
 }
 
 /** 档位从小到大，Auto 排最前 —— 它是默认值，也是唯一一个「不用想」的选项 */
-const TIER_ORDER: readonly ImageSizeTier[] = ['auto', '1K', '2K', '4K']
+const TIER_ORDER: readonly ImageSizeTier[] = ['auto', '1K', '2K', '4K', '8K']
 
 const PIXEL_SIZE_PATTERN = /^\d+x\d+$/i
 
@@ -44,11 +45,11 @@ function isTierKey(resolution: string): resolution is ImageSizeTier {
  * 这个模型 + 这个比例下可选的档位。
  *
  * 两类分辨率走同一条路：
- * · 本身就是档位的（Auto，以及将来可能出现的 1K/2K/4K 档）——与比例无关，全都列出来
+ * · 本身就是档位的（Auto，以及模型自己声明的 1K/2K/4K/8K 档）——与比例无关，全都列出来
  * · 具体像素的（GPT Image 2）——只保留比例对得上的那些，再按大小档位归类
  */
 export function getSizeTierOptions(
-  model: string | null | undefined,
+  model: ImageModelRef,
   ratio: ImageAspectRatio
 ): ImageSizeTierOption[] {
   const option = getImageModelOption(model)
@@ -75,7 +76,7 @@ export function getSizeTierOptions(
 
 /** 当前分辨率落在哪个档位上 —— 用来把档位按钮点亮 */
 export function getActiveSizeTier(
-  model: string | null | undefined,
+  model: ImageModelRef,
   resolution: string | null | undefined
 ): ImageSizeTier {
   const normalized = normalizeImageResolutionForModel(model, resolution)
@@ -86,7 +87,7 @@ export function getActiveSizeTier(
 
 /** 分辨率对应的具体像素；档位式分辨率和 Auto 没有确定像素，返回 null */
 export function getResolutionPixels(
-  model: string | null | undefined,
+  model: ImageModelRef,
   resolution: string | null | undefined
 ): string | null {
   const normalized = normalizeImageResolutionForModel(model, resolution)
@@ -95,7 +96,7 @@ export function getResolutionPixels(
 
 /** 点某个档位时该提交的分辨率。该比例下没有这个档位就回落到第一个（通常是 Auto） */
 export function resolveResolutionForTier(
-  model: string | null | undefined,
+  model: ImageModelRef,
   ratio: ImageAspectRatio,
   tier: ImageSizeTier,
   currentResolution: string | null | undefined
@@ -113,7 +114,7 @@ export function resolveResolutionForTier(
  * 不是回到 Auto。新比例下没有那个档位时才回落。
  */
 export function resolveResolutionForRatio(
-  model: string | null | undefined,
+  model: ImageModelRef,
   ratio: ImageAspectRatio,
   currentResolution: string | null | undefined
 ): ImageResolution {

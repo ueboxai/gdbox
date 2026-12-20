@@ -31,9 +31,13 @@ import {
 } from './imageFileType'
 import { generateWithLocalImageModel } from './localImageGeneration'
 import {
+  GPT_IMAGE_PROVIDER,
+  GPT_IMAGE_MODEL,
+  declaredImageCapability,
   normalizeImageQuality,
   normalizeImageResolutionForModel,
-  normalizeImageRatioForModel
+  normalizeImageRatioForModel,
+  type ImageModelCapability
 } from '../../shared/imageGenerationModels'
 const electronNetFetch: typeof fetch = (input, init) =>
   net.fetch(input as Parameters<typeof net.fetch>[0], init)
@@ -81,13 +85,20 @@ type ImageGenerateRequestOptions = {
 
 async function resolveImageTarget(
   params: ImageGenerationParams
-): Promise<{ provider: string; model: string }> {
+): Promise<{ provider: string; model: string; capability?: ImageModelCapability }> {
   const target = await resolveImageBinding({
     prompt: params.prompt,
     providerId: params.provider,
     modelId: params.model
   })
-  return { provider: target.provider.id, model: target.modelId }
+  return {
+    provider: target.provider.id,
+    model: target.modelId,
+    // 模型自己声明了档位和比例的，按它的归一化；套 GPT Image 2 的表会把 8K、21:9 悄悄改掉
+    capability: declaredImageCapability(
+      target.provider.models?.find((model) => model.id === target.modelId)
+    )
+  }
 }
 
 function buildFinalPrompt(prompt: string, style?: string): string {
@@ -526,8 +537,9 @@ export async function startImageGeneration(
 ): Promise<{ success: boolean; error?: string }> {
   console.log(`[ImagePollingService] 启动图片生成任务: ${taskId}`)
   const target = await resolveImageTarget(params)
-  const normalizedRatioForModel = normalizeImageRatioForModel(target.model, params.ratio)
-  const normalizedResolution = normalizeImageResolutionForModel(target.model, params.resolution)
+  const modelRef = target.capability ?? target.model
+  const normalizedRatioForModel = normalizeImageRatioForModel(modelRef, params.ratio)
+  const normalizedResolution = normalizeImageResolutionForModel(modelRef, params.resolution)
   const normalizedQuality = params.quality ? normalizeImageQuality(params.quality) : undefined
   const clientRequestId = params.clientRequestId || createImageClientRequestId(taskId, 'single')
 

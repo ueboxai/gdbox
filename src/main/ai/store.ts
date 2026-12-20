@@ -31,6 +31,10 @@ import {
 } from '../../shared/aiProvider'
 import { findCatalogEntry } from './catalog'
 import { BUILTIN_BROWSER_PROVIDER_ID } from '../../shared/aiProvider'
+import {
+  normalizeImageAspectRatios,
+  normalizeImageSizeTiers
+} from '../../shared/imageGenerationModels'
 
 /**
  * `models.json` 读写。
@@ -190,11 +194,14 @@ function normalizeModel(
         ? str(source.realtimeVoice) ||
           (isOpenAiRealtimeModelId(id) ? OPENAI_DEFAULT_REALTIME_VOICE : undefined)
         : undefined,
-    // 下面四位来自 Box Plan 清单的 `models`（见 creatorPlan/apply.ts），丢了的话每次刷新清单都要白写一次盘
+    // 下面六位来自 Box Plan 清单的 `models`（见 creatorPlan/apply.ts），丢了的话每次刷新清单都要白写一次盘
     badge: str(source.badge) || undefined,
     description: str(source.description) || undefined,
     allowedRoles: normalizeAllowedRoles(source.allowedRoles),
     freeOnFailure: source.freeOnFailure === true ? true : undefined,
+    imageSizes: kind === 'image' ? normalizeImageSizeTiers(source.imageSizes) : undefined,
+    imageAspectRatios:
+      kind === 'image' ? normalizeImageAspectRatios(source.imageAspectRatios) : undefined,
     teamPreference:
       kind === 'chat' && (source.teamPreference === 'prefer' || source.teamPreference === 'avoid')
         ? source.teamPreference

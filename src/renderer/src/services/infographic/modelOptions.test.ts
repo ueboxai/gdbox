@@ -112,3 +112,23 @@ describe('resolveInfographicModelSelection', () => {
     ).toBe(options[1].id)
   })
 })
+
+describe('模型自己声明了档位和比例', () => {
+  it('选项带上它的能力表，默认尺寸取它的第一个档位；没声明的不带', () => {
+    const [banana, plain] = buildInfographicModelOptions(
+      settings([
+        provider({
+          models: [
+            { id: 'gemini-nano-banana-3', imageSizes: ['1K', '8K'], imageAspectRatios: ['21:9'] },
+            { id: 'image-a' }
+          ]
+        })
+      ])
+    )
+    expect(banana.capability?.resolutions).toEqual(['1K', '8K'])
+    expect(banana.capability?.ratios).toEqual(['21:9'])
+    expect(banana.imageSize).toBe('1K')
+    expect(banana.aspectRatio).toBe('21:9')
+    expect(plain.capability).toBeUndefined()
+  })
+})

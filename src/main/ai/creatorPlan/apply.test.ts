@@ -948,8 +948,10 @@ describe('清单 models：模型列表由服务端定', () => {
       displayName: 'Box-Image Pro',
       badge: 'New',
       imageApi: 'uebox-images',
-      allowedRoles: ['image']
+      allowedRoles: ['image'],
+      imageSizes: ['2K', '4K']
     })
+    expect(imageProvider.models[1]!.imageAspectRatios).toBeUndefined()
     // 音乐的「Beta」来自服务端的 badge，名字里不再拼
     expect(providers.find((p) => p.id === 'creator-plan-music')!.models[0]).toMatchObject({
       displayName: 'Box-Music',
@@ -974,6 +976,30 @@ describe('清单 models：模型列表由服务端定', () => {
     })
     expect(refreshPlanModels(settings, modelsManifest)).toBe(settings)
     expect(syncPlanModels(settings, modelsManifest)).toBe(settings)
+  })
+
+  it('生图模型的档位和比例跟着清单走：服务端改了，刷新后已导入的模型跟着改；撤了跟着撤', () => {
+    const settings = imported()
+    const withSpec = (spec: Record<string, unknown>): CreatorPlanManifest => ({
+      ...modelsManifest,
+      models: modelsManifest.models!.map((m) => (m === imagePro ? { ...imagePro, ...spec } : m))
+    })
+    const pro = (next: AiProviderSettings): ProviderConfig['models'][number] =>
+      plan(next, 'creator-plan-image').models.find((m) => m.id === 'uebox-image-pro')!
+    expect(pro(settings).imageSizes).toEqual(['2K', '4K'])
+
+    const widened = normalizeSettings(
+      refreshPlanModels(
+        settings,
+        withSpec({ sizes: ['8K', '2K', '4K'], aspect_ratios: ['21:9', '1:1', '7:4'] })
+      )
+    )
+    expect(pro(widened).imageSizes).toEqual(['2K', '4K', '8K'])
+    expect(pro(widened).imageAspectRatios).toEqual(['1:1', '21:9'])
+
+    const withdrawn = refreshPlanModels(widened, withSpec({ sizes: undefined }))
+    expect(pro(withdrawn).imageSizes).toBeUndefined()
+    expect(pro(withdrawn).imageAspectRatios).toBeUndefined()
   })
 
   it('旧服务端导入的老用户：清单带上 models 后，可选模型不用重新导入就出现；没导入的类不新建来源', () => {

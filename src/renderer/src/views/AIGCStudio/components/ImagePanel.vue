@@ -67,7 +67,8 @@ const SIZE_TIER_SUMMARY_KEYS: Record<ImageSizeTier, string> = {
   auto: 'aigcImagePanel.resolution.hints.auto',
   '1K': 'aigcImagePanel.resolution.hints.k1',
   '2K': 'aigcImagePanel.resolution.hints.k2',
-  '4K': 'aigcImagePanel.resolution.hints.k4'
+  '4K': 'aigcImagePanel.resolution.hints.k4',
+  '8K': 'aigcImagePanel.resolution.hints.k8'
 }
 const DEFAULT_STYLE = '智能推荐'
 const COMMON_RATIO_KEYS = ['1:1', '3:4', '4:3', '16:9', '9:16'] as const
@@ -180,9 +181,12 @@ function selectReferenceLibraryFolder(path: string): void {
   referenceLibraryFolderPath.value = path
   selectedReferenceLibraryKeys.value = []
 }
-const selectedModelConfig = computed(() => getImageModelOption(selectedModel.value))
 const selectedLocalModel = computed(() =>
   localModelOptions.value.find((option) => option.id === selectedLocalModelId.value)
+)
+/** 模型自己声明了档位和比例的按它的来，其余按模型 id 查表 */
+const selectedModelConfig = computed(
+  () => selectedLocalModel.value?.capability ?? getImageModelOption(selectedModel.value)
 )
 const selectedProvider = computed(
   () => selectedLocalModel.value?.providerId ?? selectedModelConfig.value.provider
@@ -211,12 +215,14 @@ const availableRatioOptions = computed(() => {
  * 档位只列这个比例下真的存在的 —— 列一个点了就会把比例改掉的尺寸，
  * 就是这次改版要修的那件事本身。详见 `imageSizeTiers.ts`。
  */
-const sizeTierOptions = computed(() => getSizeTierOptions(selectedModel.value, selectedRatio.value))
+const sizeTierOptions = computed(() =>
+  getSizeTierOptions(selectedModelConfig.value, selectedRatio.value)
+)
 const activeSizeTier = computed(() =>
-  getActiveSizeTier(selectedModel.value, selectedResolution.value)
+  getActiveSizeTier(selectedModelConfig.value, selectedResolution.value)
 )
 const selectedSizePixels = computed(() =>
-  getResolutionPixels(selectedModel.value, selectedResolution.value)
+  getResolutionPixels(selectedModelConfig.value, selectedResolution.value)
 )
 /** 当前选择真正会出多大的图：有确定像素就直接报数，没有就说清这个档位是什么意思 */
 const sizeSummary = computed(() =>
@@ -547,7 +553,7 @@ async function addSelectedReferenceLibraryAssets(): Promise<void> {
 
 function syncResolutionForModel(): void {
   selectedResolution.value = normalizeImageResolutionForModel(
-    selectedModel.value,
+    selectedModelConfig.value,
     selectedResolution.value
   )
 }
@@ -557,14 +563,14 @@ function syncGptRatioFromResolution(): void {
   // Auto 里没有比例这个信息。照着它反推会把用户刚选的 16:9 改回 1:1，
   // 而主进程在拿不到像素尺寸时正是靠这个比例出图（见 imageGeneration.ts 的 asSize）——
   // 于是「16:9 + Auto」会安安静静地画出一张方图。
-  if (getResolutionPixels(selectedModel.value, selectedResolution.value) === null) return
+  if (getResolutionPixels(selectedModelConfig.value, selectedResolution.value) === null) return
   selectedRatio.value = getGptImageRatioForSize(selectedResolution.value)
 }
 
 function handleRatioSelect(ratio: ImageAspectRatio): void {
   selectedRatio.value = ratio
   selectedResolution.value = resolveResolutionForRatio(
-    selectedModel.value,
+    selectedModelConfig.value,
     ratio,
     selectedResolution.value
   )
@@ -572,7 +578,7 @@ function handleRatioSelect(ratio: ImageAspectRatio): void {
 
 function handleSizeTierSelect(tier: ImageSizeTier): void {
   selectedResolution.value = resolveResolutionForTier(
-    selectedModel.value,
+    selectedModelConfig.value,
     selectedRatio.value,
     tier,
     selectedResolution.value
@@ -589,9 +595,9 @@ function openModelSettings(): void {
   router.push('/preferences?tab=models')
 }
 
-watch(selectedModel, () => {
+watch([selectedModel, selectedModelConfig], () => {
   const option = selectedModelConfig.value
-  selectedRatio.value = normalizeImageRatioForModel(option.model, selectedRatio.value)
+  selectedRatio.value = normalizeImageRatioForModel(option, selectedRatio.value)
   selectedQuality.value = normalizeImageQuality(selectedQuality.value)
   syncResolutionForModel()
   syncGptRatioFromResolution()
@@ -818,11 +824,12 @@ async function handleGenerate() {
       referenceImages.value.length > 0 ? [...referenceImages.value] : undefined
     const modelSnapshot = selectedModel.value
     const providerSnapshot = selectedProvider.value
+    const modelConfigSnapshot = selectedModelConfig.value
     const resolutionSnapshot = normalizeImageResolutionForModel(
-      modelSnapshot,
+      modelConfigSnapshot,
       selectedResolution.value
     )
-    const ratioSnapshot = normalizeImageRatioForModel(modelSnapshot, selectedRatio.value)
+    const ratioSnapshot = normalizeImageRatioForModel(modelConfigSnapshot, selectedRatio.value)
     const styleSnapshot = selectedStyle.value
     const qualitySnapshot = supportsQuality.value ? selectedQuality.value : undefined
 
@@ -928,11 +935,11 @@ function fillForm(payload: {
   selectedQuality.value = normalizeImageQuality(payload.quality)
 
   if (payload.ratio && ratioOptions.some((item) => item.key === payload.ratio)) {
-    selectedRatio.value = normalizeImageRatioForModel(selectedModel.value, payload.ratio)
+    selectedRatio.value = normalizeImageRatioForModel(selectedModelConfig.value, payload.ratio)
   }
   if (payload.resolution) {
     selectedResolution.value = normalizeImageResolutionForModel(
-      selectedModel.value,
+      selectedModelConfig.value,
       payload.resolution
     )
     syncGptRatioFromResolution()

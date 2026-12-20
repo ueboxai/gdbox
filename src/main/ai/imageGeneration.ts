@@ -5,9 +5,13 @@ import { readSettings } from './store'
 import { prepareReferenceUpload } from './referenceImageUpload'
 import type { ImageApi } from '../../shared/aiProvider'
 import { isPlanProvider } from '../../shared/creatorPlan'
-import { cachedPlanSpec, specLimit } from './creatorPlan/cachedSpec'
+import { cachedPlanModelSpec, cachedPlanSpec, specLimit } from './creatorPlan/cachedSpec'
 import { CreatorPlanCallError, isDailyLimitResponse, planCallError } from './creatorPlan/callError'
-import { getGptImageRatioForSize, getGptImageSizeTier } from '../../shared/imageGenerationModels'
+import {
+  getGptImageRatioForSize,
+  getGptImageSizeTier,
+  normalizeImageSizeTiers
+} from '../../shared/imageGenerationModels'
 import type { ProviderConfig, ProviderProtocol } from './types'
 
 /**
@@ -597,6 +601,30 @@ function planImageSize(size?: string, ratio?: string): `${number}x${number}` | u
   return `${width}x${height}`
 }
 
+/**
+ * 模型自己声明了大小档位时的尺寸字段：`size` 放比例，`resolution` 放档位。
+ *
+ * 不换算成像素：上面那套换算是 gpt-image 的约束（最长边 3840），8K 根本表示不出来；
+ * 取 16 的倍数之后比例也对不上原值（16:9 的 1K 是 1360x768），中转站按约分后的比例认，会拒。
+ * 给的本来就是像素尺寸就原样发，由中转站就近取档；档位不在声明里的不发，交给服务端默认。
+ */
+function planTieredSize(
+  tiers: readonly string[],
+  size?: string,
+  ratio?: string
+): { size?: string; resolution?: string } {
+  const explicit = asSize(size)
+  if (explicit) return { size: explicit }
+  const tier = String(size || '')
+    .trim()
+    .toUpperCase()
+  const aspect = asAspectRatio(ratio)
+  return {
+    ...(aspect ? { size: aspect } : {}),
+    ...(tiers.includes(tier) ? { resolution: tier } : {})
+  }
+}
+
 // ── Gemini 的尺寸换算 ──────────────────────────────────────────────────────
 
 /**
@@ -759,6 +787,8 @@ interface AdapterInput {
   references: string[]
   useReferenceUrls?: boolean
   useResolutionTiers?: boolean
+  /** 模型自己声明的大小档位（`ModelConfig.imageSizes`）。没声明不填 */
+  sizeTiers?: readonly string[]
 }
 
 /** 适配器拼出来的 HTTP 请求。路径相对 Provider 的 Base URL */
@@ -1152,7 +1182,9 @@ const ADAPTERS: Record<ImageApi, ImageAdapter> = {
    *    `/images/generations`。参考图放进 `/images/generations` 的 JSON 里会被**静默丢掉**，
    *    照样出图、照样扣费 —— 2026-11-07 用红底「AB7」实测过，出来的图与参考图毫无关系
    * 2. `size` 只认 `宽x高`。界面给的是档位 + 比例，这里换算成 gpt-image 能收的像素
-   *    （见 planImageSize）；`aspect_ratio` / `seed` 中转站不认，不发
+   *    （见 planImageSize）；`aspect_ratio` / `seed` 中转站不认，不发。
+   *    清单给模型声明了档位（`models[].sizes`）的例外：`size` 发比例、`resolution` 发档位
+   *    （见 planTieredSize）
    * 3. 不发 `response_format`：gpt-image 永远回 base64
    *
    * 慢请求可能回任务单，由 send() 里那段异步任务后处理接住，上限放宽到 PLAN_TASK_TIMEOUT_MS。
@@ -1161,13 +1193,16 @@ const ADAPTERS: Record<ImageApi, ImageAdapter> = {
     doc: 'https://platform.openai.com/docs/api-reference/images',
     taskTimeoutMs: PLAN_TASK_TIMEOUT_MS,
     async request(input, signal) {
-      const size = planImageSize(input.size, input.aspectRatio)
+      const { size, resolution } = input.sizeTiers?.length
+        ? planTieredSize(input.sizeTiers, input.size, input.aspectRatio)
+        : { size: planImageSize(input.size, input.aspectRatio), resolution: undefined }
       if (input.references.length > 0) {
         const form = new FormData()
         form.append('model', input.modelId)
         form.append('prompt', input.prompt)
         form.append('n', String(input.count))
         if (size) form.append('size', size)
+        if (resolution) form.append('resolution', resolution)
         for (const [index, reference] of input.references.entries()) {
           form.append('image[]', await toBlob(reference.trim(), signal), `reference-${index}.png`)
         }
@@ -1180,7 +1215,8 @@ const ADAPTERS: Record<ImageApi, ImageAdapter> = {
           model: input.modelId,
           prompt: input.prompt,
           n: input.count,
-          ...(size ? { size } : {})
+          ...(size ? { size } : {}),
+          ...(resolution ? { resolution } : {})
         })
       }
     },
@@ -1982,9 +2018,21 @@ export async function generateImages(
         '请由用户挑出要用的几张，不要自行丢弃其余参考图。'
     )
   }
-  // 套餐的张数上限在清单里（max_images），超了服务端回 400；按惯例截到上限而不是报错
+  /*
+   * 套餐的张数上限在清单里（max_images），分两级：
+   *
+   * - 所选模型自己的条目带 max_images：那是它**单次请求**能出的张数（上游把 n 固定死，
+   *   多要回 400）。张数不截，超出的拆成多次请求并发，见下面那段
+   * - 条目上没有：按角色级（默认生图模型）的上限截断，超了服务端回 400
+   */
+  const modelMax =
+    imageApi === 'uebox-images'
+      ? specLimit(await cachedPlanModelSpec(modelId), 'max_images')
+      : undefined
   const planMax =
-    imageApi === 'uebox-images' ? specLimit(await cachedPlanSpec('image'), 'max_images') : undefined
+    imageApi === 'uebox-images' && modelMax === undefined
+      ? specLimit(await cachedPlanSpec('image'), 'max_images')
+      : undefined
   const input: AdapterInput = {
     modelId,
     prompt: request.prompt,
@@ -1997,34 +2045,40 @@ export async function generateImages(
     aspectRatio: request.aspectRatio,
     seed: request.seed,
     references,
-    useResolutionTiers: provider.imageResolutionTiers === true
+    useResolutionTiers: provider.imageResolutionTiers === true,
+    sizeTiers: normalizeImageSizeTiers(
+      provider.models.find((model) => model.id === modelId)?.imageSizes
+    )
   }
 
   const signal = withTimeout(
     request.signal,
     adapter.taskTimeoutMs ? adapter.taskTimeoutMs + 60_000 : REQUEST_TIMEOUT_MS
   )
-  if (!adapter.onePerRequest || input.count === 1) return send(provider, adapter, input, signal)
+  const perRequest = adapter.onePerRequest ? 1 : Math.floor(modelMax ?? input.count)
+  if (input.count <= perRequest) return send(provider, adapter, input, signal)
 
   /*
-   * 一次只出一张的后端：要几张就并发几次。
+   * 单次出不了这么多张的后端（一次只出一张的，或套餐清单给所选模型定了单次上限的）：
+   * 拆成多次并发，每次不超过上限。
    *
    * 用 allSettled 而不是 all：四张里挂了一张，另外三张的额度已经花了，
    * 不能因为那一张把它们一起扔掉。全挂了才报错，报第一个原因。
    *
    * 指定了种子时每张顺延一位：同一个种子并发几次，出来的是几张一模一样的图，钱照扣。
-   * 顺延后整组仍然可复现。负数（-1）是各家约定的「随机」，原样发；顺延到 int32 上限外就绕回 0
+   * 顺延后整组仍然可复现。负数（-1）是各家约定的「随机」，原样发；顺延到 int32 上限外就绕回 0。
+   * 一次多张的那种按每次请求的第一张在整组里的序号顺延
    */
   const results = await Promise.allSettled(
-    Array.from({ length: input.count }, (_, i) =>
+    Array.from({ length: Math.ceil(input.count / perRequest) }, (_, i) =>
       send(
         provider,
         adapter,
         {
           ...input,
-          count: 1,
+          count: Math.min(perRequest, input.count - i * perRequest),
           ...(typeof input.seed === 'number' && input.seed >= 0
-            ? { seed: (input.seed + i) % 2 ** 31 }
+            ? { seed: (input.seed + i * perRequest) % 2 ** 31 }
             : {})
         },
         signal

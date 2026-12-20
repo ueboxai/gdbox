@@ -6,6 +6,7 @@ export type ImageResolution =
   | '1K'
   | '2K'
   | '4K'
+  | '8K'
   | '1024x1024'
   | '1536x1024'
   | '1024x1536'
@@ -169,6 +170,80 @@ export const IMAGE_MODEL_OPTIONS: readonly ImageModelCapability[] = [
   }
 ]
 
+/** 界面认识的全部比例。模型自己声明的比例只留这里面有的 */
+export const IMAGE_ASPECT_RATIOS = [
+  '1:1',
+  '1:4',
+  '1:8',
+  '2:3',
+  '3:2',
+  '3:4',
+  '4:1',
+  '4:3',
+  '4:5',
+  '5:4',
+  '8:1',
+  '9:16',
+  '16:9',
+  '21:9'
+] as const satisfies readonly ImageAspectRatio[]
+
+/** 界面认识的全部大小档位，从小到大 */
+export const IMAGE_SIZE_TIERS = ['1K', '2K', '4K', '8K'] as const
+export type ImageSizeTierKey = (typeof IMAGE_SIZE_TIERS)[number]
+
+/**
+ * 模型声明的大小档位（`ModelConfig.imageSizes`）。只留认识的，按从小到大排，大小写不论；
+ * 一个都不剩就是没声明。落盘归一化和清单导入用同一个，刷新清单时才不会因为顺序、大小写白写盘
+ */
+export function normalizeImageSizeTiers(value: unknown): ImageSizeTierKey[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const given = new Set(
+    value.map((item) => (typeof item === 'string' ? item.trim().toUpperCase() : ''))
+  )
+  const tiers = IMAGE_SIZE_TIERS.filter((tier) => given.has(tier))
+  return tiers.length > 0 ? tiers : undefined
+}
+
+/** 模型声明的比例（`ModelConfig.imageAspectRatios`）。规则同上 */
+export function normalizeImageAspectRatios(value: unknown): ImageAspectRatio[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const given = new Set(value.map((item) => (typeof item === 'string' ? item.trim() : '')))
+  const ratios = IMAGE_ASPECT_RATIOS.filter((ratio) => given.has(ratio))
+  return ratios.length > 0 ? ratios : undefined
+}
+
+/**
+ * 模型自己声明了大小档位时，它的能力表：档位和比例都按它声明的来，不套 GPT Image 2 那张像素表。
+ *
+ * 没有 Auto：这类接口不给档位时由服务端取默认档，界面上写「自动」等于没说实际出多大。
+ * 没声明档位回 undefined，调用方照旧按模型 id 查表。
+ */
+export function declaredImageCapability(
+  model:
+    | { id: string; displayName?: string; imageSizes?: unknown; imageAspectRatios?: unknown }
+    | null
+    | undefined
+): ImageModelCapability | undefined {
+  const sizes = normalizeImageSizeTiers(model?.imageSizes)
+  if (!model || !sizes) return undefined
+  const ratios = normalizeImageAspectRatios(model.imageAspectRatios) ?? GPT_IMAGE_RATIOS
+  return {
+    ...IMAGE_MODEL_OPTIONS[0],
+    key: model.id,
+    model: model.id,
+    aliases: undefined,
+    label: model.displayName?.trim() || model.id,
+    ratios,
+    resolutions: sizes,
+    defaultRatio: ratios.includes('1:1') ? '1:1' : ratios[0],
+    defaultResolution: sizes[0]
+  }
+}
+
+/** 模型 id，或者已经拿到手的能力表（模型自己声明了档位的，见 declaredImageCapability） */
+export type ImageModelRef = string | ImageModelCapability | null | undefined
+
 /**
  * 按任意一种标识找模型，找不到返回 undefined。
  *
@@ -178,15 +253,16 @@ export const IMAGE_MODEL_OPTIONS: readonly ImageModelCapability[] = [
  * 与 `getImageModelOption` 的分工：这个如实回答「认不认识」，那个负责
  * 「认不出就给个能用的默认值」。需要准确识别模型身份的地方要用这个。
  */
-export function findImageModelOption(model?: string | null): ImageModelCapability | undefined {
+export function findImageModelOption(model?: ImageModelRef): ImageModelCapability | undefined {
   if (!model) return undefined
+  if (typeof model !== 'string') return model
   return IMAGE_MODEL_OPTIONS.find(
     (option) =>
       option.model === model || option.key === model || option.aliases?.includes(model) === true
   )
 }
 
-export function getImageModelOption(model?: string | null): ImageModelCapability {
+export function getImageModelOption(model?: ImageModelRef): ImageModelCapability {
   return findImageModelOption(model) || IMAGE_MODEL_OPTIONS[0]
 }
 
@@ -209,7 +285,7 @@ export function getImageProviderForModel(model?: string | null): ImageProvider {
 }
 
 export function normalizeImageRatioForModel(
-  model: string | null | undefined,
+  model: ImageModelRef,
   ratio: string | null | undefined
 ): ImageAspectRatio {
   const option = getImageModelOption(model)
@@ -225,7 +301,7 @@ export function normalizeImageQuality(quality?: string | null): ImageQuality {
 }
 
 export function normalizeImageResolutionForModel(
-  model: string | null | undefined,
+  model: ImageModelRef,
   resolution: string | null | undefined
 ): ImageResolution {
   const option = getImageModelOption(model)

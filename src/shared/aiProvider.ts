@@ -559,6 +559,15 @@ export interface ModelConfig {
   /** 上游出错、流中断不扣费（清单 `models[].free_on_failure`）。主进程据此失败后自动重试一次 */
   freeOnFailure?: boolean
   /**
+   * 这个生图模型认的大小档位（`1K` / `2K` / `4K` / `8K`）。目前只有 Box Plan 写它（清单 `models[].sizes`）。
+   *
+   * 写了它，界面的档位按它列，请求改发「比例 + 档位」（见 imageGeneration.ts 的 uebox-images）；
+   * 不写照旧按 GPT Image 2 的像素表。
+   */
+  imageSizes?: string[]
+  /** 这个生图模型认的比例（清单 `models[].aspect_ratios`）。只在写了 `imageSizes` 时生效 */
+  imageAspectRatios?: string[]
+  /**
    * 团队制作人给队员挑模型时用户的偏好（#15）。不写 = 普通。
    * `prefer` 排在候选名单最前并标明是用户优先；`avoid` 不进名单，制作人和子任务都选不到。
    * 只影响给队员、子任务挑模型，不影响角色绑定和输入框里手选的模型。

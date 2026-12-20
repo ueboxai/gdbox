@@ -2,10 +2,13 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  declaredImageCapability,
   findImageModelOption,
   getImageModelLabel,
   getImageModelOption,
-  IMAGE_MODEL_OPTIONS
+  IMAGE_MODEL_OPTIONS,
+  normalizeImageRatioForModel,
+  normalizeImageResolutionForModel
 } from './imageGenerationModels'
 
 /**
@@ -64,5 +67,45 @@ describe('生图模型的两个身份', () => {
     expect(getImageModelLabel('doubao-seedream-5-0-260128')).toBe('doubao-seedream-5-0-260128')
     expect(getImageModelLabel('')).toBe(IMAGE_MODEL_OPTIONS[0].label)
     expect(getImageModelLabel(null)).toBe(IMAGE_MODEL_OPTIONS[0].label)
+  })
+})
+
+describe('模型自己声明的档位和比例', () => {
+  const banana = {
+    id: 'gemini-nano-banana-3',
+    imageSizes: ['8k', '1K', '4K', '2K', '16K'],
+    imageAspectRatios: ['21:9', '1:1', '16:9', '7:4']
+  }
+
+  it('档位和比例按声明的列，只留认识的，顺序固定，没有 Auto', () => {
+    const capability = declaredImageCapability(banana)!
+    expect(capability.model).toBe('gemini-nano-banana-3')
+    expect(capability.resolutions).toEqual(['1K', '2K', '4K', '8K'])
+    expect(capability.ratios).toEqual(['1:1', '16:9', '21:9'])
+    expect(capability.defaultResolution).toBe('1K')
+    expect(capability.defaultRatio).toBe('1:1')
+  })
+
+  it('没声明档位就没有能力表，照旧按模型 id 查', () => {
+    expect(declaredImageCapability({ id: 'gpt-image-2' })).toBeUndefined()
+    expect(declaredImageCapability({ id: 'x', imageSizes: ['16K'] })).toBeUndefined()
+    expect(declaredImageCapability({ id: 'x', imageAspectRatios: ['1:1'] })).toBeUndefined()
+    expect(declaredImageCapability(undefined)).toBeUndefined()
+  })
+
+  it('只声明档位时比例沿用 GPT Image 2 那几个', () => {
+    expect(declaredImageCapability({ id: 'x', imageSizes: ['2K'] })!.ratios).toEqual(
+      IMAGE_MODEL_OPTIONS[0].ratios
+    )
+  })
+
+  /** 按模型 id 归一化会回落到 GPT Image 2 的表：8K 变 Auto、21:9 变 1:1，用户选的被悄悄改掉 */
+  it('拿能力表归一化时 8K 和 21:9 留得住，拿模型 id 时留不住', () => {
+    const capability = declaredImageCapability(banana)!
+    expect(normalizeImageResolutionForModel(capability, '8k')).toBe('8K')
+    expect(normalizeImageRatioForModel(capability, '21:9')).toBe('21:9')
+    expect(normalizeImageResolutionForModel(capability, 'auto')).toBe('1K')
+    expect(normalizeImageResolutionForModel(banana.id, '8K')).toBe('auto')
+    expect(normalizeImageRatioForModel(banana.id, '21:9')).toBe('1:1')
   })
 })

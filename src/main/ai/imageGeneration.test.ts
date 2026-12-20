@@ -32,6 +32,7 @@ const settings = {
       models: [{ id: 'flux-1-schnell' }] as Array<{
         id: string
         imageApi?: string
+        imageSizes?: string[]
       }>
     }
   ],
@@ -40,6 +41,14 @@ const settings = {
 
 vi.mock('./store', () => ({
   readSettings: async () => settings
+}))
+
+/** 套餐清单的本机缓存。默认没有（没连过套餐），用到的用例自己填 */
+const planState = vi.hoisted(() => ({
+  manifest: null as null | { roles?: Record<string, unknown>; models?: unknown[] }
+}))
+vi.mock('./creatorPlan/planState', () => ({
+  readPlanState: async () => ({ originals: {}, etag: null, manifest: planState.manifest })
 }))
 
 const {
@@ -127,6 +136,7 @@ beforeEach(() => {
   settings.providers[0].apiKey = { kind: 'none' }
   settings.providers[0].models = [{ id: 'flux-1-schnell' }]
   settings.roles = { image: { providerId: 'my-gateway', modelId: 'flux-1-schnell' } }
+  planState.manifest = null
   sent = []
   vi.unstubAllGlobals()
   stubFetch()
@@ -1865,6 +1875,142 @@ describe('Box Plan（uebox-images）', () => {
     expect(lastRequest().json.size).toBe('1024x1536')
     await generateImages({ prompt: 'x' })
     expect(lastRequest().json).not.toHaveProperty('size')
+  })
+
+  describe('所选模型的单次张数上限（models[].max_images）', () => {
+    const BANANA = 'gemini-nano-banana-3'
+    /** 默认生图模型是 gpt-image（角色级上限 4），用户另选了单次只出一张的模型 */
+    const manifest = (
+      bananaMax?: number
+    ): { roles: Record<string, unknown>; models: unknown[] } => ({
+      roles: { image: { model: 'gpt-image-2.6-flare', max_images: 4 } },
+      models: [
+        { model: 'gpt-image-2.6-flare', roles: ['image'], default_for: ['image'] },
+        {
+          model: BANANA,
+          display_name: BANANA,
+          roles: ['image'],
+          default_for: [],
+          ...(bananaMax === undefined ? {} : { max_images: bananaMax })
+        }
+      ]
+    })
+
+    it('上限 1、要 3 张：发 3 次 n 为 1 的请求，合并成 3 张', async () => {
+      useModel('uebox-images', BANANA)
+      planState.manifest = manifest(1)
+      const images = await generateImages({ prompt: 'x', count: 3 })
+      expect(sent).toHaveLength(3)
+      expect(sent.map((request) => request.json.n)).toEqual([1, 1, 1])
+      expect(images).toHaveLength(3)
+    })
+
+    it('带参考图同样拆：3 次 /images/edits，每次 n 为 1 且都带参考图', async () => {
+      useModel('uebox-images', BANANA)
+      planState.manifest = manifest(1)
+      const images = await generateImages({
+        prompt: 'x',
+        count: 3,
+        referenceImages: ['data:image/png;base64,AAAA']
+      })
+      expect(sent).toHaveLength(3)
+      for (const request of sent) {
+        expect(request.url).toBe('https://gateway.example.com/v1/images/edits')
+        expect(request.form?.get('n')).toBe('1')
+        expect(request.form?.getAll('image[]')).toHaveLength(1)
+      }
+      expect(images).toHaveLength(3)
+    })
+
+    it('其中一次失败：返回另外 2 张，失败原因报给调用方', async () => {
+      useModel('uebox-images', BANANA)
+      planState.manifest = manifest(1)
+      let calls = 0
+      stubFetch(() =>
+        ++calls === 2
+          ? new Response('{"error":{"message":"upstream rejected"}}', { status: 400 })
+          : new Response(JSON.stringify({ data: [{ b64_json: 'AAAA' }] }), {
+              headers: { 'content-type': 'application/json' }
+            })
+      )
+      const onPartialFailure = vi.fn()
+      const images = await generateImages({ prompt: 'x', count: 3, onPartialFailure })
+      expect(images).toHaveLength(2)
+      expect(onPartialFailure).toHaveBeenCalledTimes(1)
+      const failures = onPartialFailure.mock.calls[0][0] as unknown[]
+      expect(failures).toHaveLength(1)
+      expect(failures[0]).toBeInstanceOf(ImageRequestError)
+    })
+
+    it('上限 2、要 5 张：拆成 2 + 2 + 1', async () => {
+      useModel('uebox-images', BANANA)
+      planState.manifest = manifest(2)
+      await generateImages({ prompt: 'x', count: 5 })
+      expect(sent.map((request) => request.json.n)).toEqual([2, 2, 1])
+    })
+
+    it('条目没有 max_images：仍是一次请求，张数按角色级上限截断', async () => {
+      useModel('uebox-images', BANANA)
+      planState.manifest = manifest()
+      await generateImages({ prompt: 'x', count: 3 })
+      expect(sent).toHaveLength(1)
+      expect(lastRequest().json.n).toBe(3)
+
+      sent = []
+      await generateImages({ prompt: 'x', count: 6 })
+      expect(sent).toHaveLength(1)
+      expect(lastRequest().json.n).toBe(4)
+    })
+  })
+})
+
+describe('Box Plan：模型声明了大小档位（imageSizes）', () => {
+  const BANANA = 'gemini-nano-banana-3'
+  beforeEach(() => {
+    settings.providers[0].models = [
+      { id: BANANA, imageApi: 'uebox-images', imageSizes: ['1K', '2K', '4K', '8K'] }
+    ]
+    settings.roles = { image: { providerId: 'my-gateway', modelId: BANANA } }
+  })
+
+  /** 换算成像素的话 8K 表示不出来（封顶 3840），16:9 的 1K 还会变成中转站不认的 85:48 */
+  it('size 发比例、resolution 发档位，不换算成像素', async () => {
+    await generateImages({ prompt: 'x', size: '8K', aspectRatio: '16:9' })
+    expect(lastRequest().json).toEqual({
+      model: BANANA,
+      prompt: 'x',
+      n: 1,
+      size: '16:9',
+      resolution: '8K'
+    })
+    await generateImages({ prompt: 'x', size: '1k', aspectRatio: '21:9' })
+    expect(lastRequest().json).toMatchObject({ size: '21:9', resolution: '1K' })
+  })
+
+  it('带参考图走 multipart，同样是比例加档位', async () => {
+    await generateImages({
+      prompt: 'x',
+      size: '4K',
+      aspectRatio: '9:16',
+      referenceImages: ['data:image/png;base64,AAAA']
+    })
+    const request = lastRequest()
+    expect(request.url).toBe('https://gateway.example.com/v1/images/edits')
+    expect(request.form?.get('size')).toBe('9:16')
+    expect(request.form?.get('resolution')).toBe('4K')
+  })
+
+  it('像素尺寸原样发；档位不在声明里、或没给档位时不发 resolution', async () => {
+    await generateImages({ prompt: 'x', size: '1536x1024', aspectRatio: '16:9' })
+    expect(lastRequest().json.size).toBe('1536x1024')
+    expect(lastRequest().json).not.toHaveProperty('resolution')
+
+    await generateImages({ prompt: 'x', size: '16K', aspectRatio: '1:1' })
+    expect(lastRequest().json.size).toBe('1:1')
+    expect(lastRequest().json).not.toHaveProperty('resolution')
+
+    await generateImages({ prompt: 'x' })
+    expect(lastRequest().json).toEqual({ model: BANANA, prompt: 'x', n: 1 })
   })
 })
 
