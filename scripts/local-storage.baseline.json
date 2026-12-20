@@ -87,6 +87,10 @@
     "category": "ui",
     "why": "「我的项目」筛到哪个分组、哪个引擎版本。首页没有 keepAlive，切个标签就卸载，不记住的话每次回来都要重新点。"
   },
+  "home.projectSort": {
+    "category": "ui",
+    "why": "「我的项目」按上次打开时间还是按名称排序。理由同 home.projectFilter。"
+  },
   "importToProject.lastTarget": {
     "category": "ui",
     "why": "「放进工程」弹窗上次选的目标目录，只是个输入框的记忆。"

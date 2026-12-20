@@ -1867,6 +1867,8 @@ export default {
         searchPlaceholder: '搜索我的项目',
         engineFilter: '按引擎版本筛选',
         allEngineVersions: '全部版本',
+        sortByRecent: '按上次打开时间排序',
+        sortByName: '按名称排序',
         unknownEngineVersion: '版本未知',
         noVersionResults: '暂无「{version}」的项目',
         noVersionResultsInGroup: '「{group}」中没有 {version} 的项目',

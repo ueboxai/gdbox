@@ -26,6 +26,17 @@
 
       <div class="section-actions">
         <a-space>
+          <AppButton
+            :title="sortTitle"
+            :aria-label="sortTitle"
+            data-test="project-sort-toggle"
+            @click="toggleSortMode"
+          >
+            <template #icon>
+              <PhClockCounterClockwise v-if="sortMode === 'recent'" />
+              <PhSortAscending v-else />
+            </template>
+          </AppButton>
           <!-- 版本筛选只列库里真有的版本：给一个点进去空空如也的「UE 5.2」没有意义 -->
           <a-select
             v-model:value="engineFilter"
@@ -91,8 +102,6 @@
         tag="div"
         class="mixed-grid"
         @contextmenu.prevent.self="handleBlankAreaContextMenu"
-        @dragover.prevent="handleGridDragOver"
-        @drop.prevent="handleGridDrop"
       >
         <AppCard
           v-for="item in visibleProjects"
@@ -306,6 +315,7 @@ import { confirmDialog } from '@renderer/utils/dialog'
 import {
   PhArrowClockwise,
   PhChatCircleText,
+  PhClockCounterClockwise,
   PhCloud,
   PhCloudArrowDown,
   PhCloudArrowUp,
@@ -322,6 +332,7 @@ import {
   PhPlugs,
   PhPlus,
   PhSelectionSlash,
+  PhSortAscending,
   PhPushPin,
   PhTrash
 } from '@phosphor-icons/vue'
@@ -548,7 +559,7 @@ const refreshProjectSectionData = (): Promise<void> => {
     try {
       do {
         refreshQueued = false
-        await Promise.all([loadAllProjects(), loadCollections()])
+        await Promise.all([loadAllProjects(), loadCollections(), loadLastOpenedAt()])
       } while (refreshQueued)
     } finally {
       refreshInFlight = null
@@ -714,36 +725,92 @@ const baseProjects = computed(() => {
   return list.filter((p) => members.has(p.projectKey))
 })
 
-// 排序后的项目列表（用于拖拽排序）
-const sortedProjectKeys = ref<string[]>([])
+// ========================
+// 排序
+// ========================
 
-// 实际显示的项目列表（支持置顶+排序）
-const visibleProjects = computed(() => {
-  // 如果还没有初始化排序，使用原始顺序
-  if (sortedProjectKeys.value.length === 0) {
-    return baseProjects.value
+type SortMode = 'recent' | 'name'
+
+const SORT_STORAGE_KEY = 'home.projectSort'
+
+const readSavedSortMode = (): SortMode => {
+  try {
+    return localStorage.getItem(SORT_STORAGE_KEY) === 'name' ? 'name' : 'recent'
+  } catch {
+    return 'recent'
   }
+}
 
-  // 根据sortedProjectKeys排序
-  const projectMap = new Map(baseProjects.value.map((p) => [p.projectKey, p]))
-  const sorted: ProjectRecord[] = []
+const sortMode = ref<SortMode>(readSavedSortMode())
 
-  sortedProjectKeys.value.forEach((key) => {
-    const proj = projectMap.get(key)
-    if (proj) {
-      sorted.push(proj)
-      projectMap.delete(key)
+const sortTitle = computed(() =>
+  sortMode.value === 'recent'
+    ? t('page.home.project.sortByRecent')
+    : t('page.home.project.sortByName')
+)
+
+const toggleSortMode = (): void => {
+  sortMode.value = sortMode.value === 'recent' ? 'name' : 'recent'
+  try {
+    localStorage.setItem(SORT_STORAGE_KEY, sortMode.value)
+  } catch {
+    // 存不下就只管这一次
+  }
+}
+
+/** 工程目录统一成小写正斜杠、去掉末尾的 project.godot 再比：Godot 名单里记的是目录，库里可能是文件 */
+const normalizeProjectDir = (p: string | null | undefined): string =>
+  (p || '')
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/\/+/g, '/')
+    .replace(/\/project\.godot$/i, '')
+    .replace(/\/$/, '')
+    .toLowerCase()
+
+/**
+ * 上次打开时间读 Godot 项目管理器那份名单（见 main/godot/recentProjects.ts），
+ * 跟托盘「最近项目」同源：从盒子开的、从 Godot 项目管理器开的都算。
+ * 名单里没有的工程排在最后，再按名字排。
+ */
+const lastOpenedAt = ref<Map<string, number>>(new Map())
+
+const loadLastOpenedAt = async (): Promise<void> => {
+  try {
+    const result = await window.api.godotProjects.recent()
+    const map = new Map<string, number>()
+    for (const entry of result?.projects ?? []) {
+      const key = normalizeProjectDir(entry.projectPath)
+      const time = new Date(entry.lastOpenTime).getTime()
+      if (!key || Number.isNaN(time)) continue
+      if (time > (map.get(key) ?? -Infinity)) map.set(key, time)
     }
+    lastOpenedAt.value = map
+  } catch (err) {
+    console.error('[ProjectSection] 读取最近打开时间失败:', err)
+  }
+}
+
+const compareByName = (a: ProjectRecord, b: ProjectRecord): number =>
+  (a.projectName || '').localeCompare(b.projectName || '', undefined, {
+    numeric: true,
+    sensitivity: 'base'
   })
 
-  // 添加新项目（不在sortedProjectKeys中的）
-  projectMap.forEach((proj) => sorted.push(proj))
+const compareProjects = (a: ProjectRecord, b: ProjectRecord): number => {
+  if (sortMode.value === 'recent') {
+    const timeA = lastOpenedAt.value.get(normalizeProjectDir(a.originPath || a.projectPath)) ?? -Infinity
+    const timeB = lastOpenedAt.value.get(normalizeProjectDir(b.originPath || b.projectPath)) ?? -Infinity
+    if (timeA !== timeB) return timeB > timeA ? 1 : -1
+  }
+  return compareByName(a, b)
+}
 
-  // 分离置顶和非置顶项目
+// 实际显示的项目列表：置顶在前，各自按当前排序方式排；有搜索词时按相关度
+const visibleProjects = computed(() => {
+  const sorted = [...baseProjects.value].sort(compareProjects)
   const pinnedProjects = sorted.filter((p) => p.isPinned === 1)
   const normalProjects = sorted.filter((p) => p.isPinned !== 1)
-
-  // 置顶项目在前，非置顶项目在后
   return rankProjectSearch([...pinnedProjects, ...normalProjects], keyword.value)
 })
 
@@ -1061,46 +1128,6 @@ const handleCollectionNameSuccess = async (payload: {
   }
 }
 
-// 监听baseProjects变化，更新sortedProjectKeys
-watch(
-  baseProjects,
-  (newProjects) => {
-    const currentKeys = new Set(sortedProjectKeys.value)
-    const newKeys = newProjects.map((p) => p.projectKey)
-    const newKeySet = new Set(newKeys)
-
-    // 检查是否有新增或删除的项目
-    const hasChanges =
-      newKeys.length !== sortedProjectKeys.value.length ||
-      newKeys.some((k) => !currentKeys.has(k)) ||
-      sortedProjectKeys.value.some((k) => !newKeySet.has(k))
-
-    // 只在首次初始化或项目列表有增删时更新
-    if (sortedProjectKeys.value.length === 0 || hasChanges) {
-      // 分离置顶和非置顶项目
-      const pinnedProjects = newProjects.filter((p) => p.isPinned === 1)
-      const normalProjects = newProjects.filter((p) => p.isPinned !== 1)
-
-      // 分别按sort_order排序
-      const sortByOrder = (a: ProjectRecord, b: ProjectRecord) => {
-        const orderA = a.sort_order ?? 0
-        const orderB = b.sort_order ?? 0
-        return orderA - orderB
-      }
-
-      pinnedProjects.sort(sortByOrder)
-      normalProjects.sort(sortByOrder)
-
-      // 合并：置顶在前
-      sortedProjectKeys.value = [
-        ...pinnedProjects.map((p) => p.projectKey),
-        ...normalProjects.map((p) => p.projectKey)
-      ]
-    }
-  },
-  { immediate: true }
-)
-
 // 拖拽交互：项目拖到分组按钮上
 const draggingProjectKey = ref<string | null>(null)
 
@@ -1142,148 +1169,6 @@ const handleDragEndProject = (): void => {
   dragOverlayText.value = ''
   draggingProjectKey.value = null
   dragOverFilterKey.value = null
-  insertPosition.value = null
-}
-
-// ========================
-// 拖拽排序功能
-// ========================
-
-// 拖拽排序状态
-const insertPosition = ref<number | null>(null) // 插入位置索引
-
-/**
- * 处理grid的dragover事件，检测插入位置
- * 修复：使用最近距离算法替代简单的线性扫描，解决多行Grid排序错乱问题
- */
-const handleGridDragOver = (e: DragEvent): void => {
-  if (!draggingProjectKey.value) return
-
-  // 网格里松手是排序，同样得把 dropEffect 写成 move，否则光标一路都是禁用图标
-  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
-
-  // 获取mixed-grid中只包含project-card的元素
-  const target = e.target as HTMLElement
-  const grid = target.closest('.mixed-grid') as HTMLElement
-  if (!grid) return
-
-  const projectCards = Array.from(grid.querySelectorAll('.project-card'))
-
-  if (projectCards.length === 0) {
-    insertPosition.value = null
-    return
-  }
-
-  // 寻找距离鼠标最近的卡片
-  let closestIndex = -1
-  let minDistance = Infinity
-
-  for (let i = 0; i < projectCards.length; i++) {
-    const card = projectCards[i] as HTMLElement
-    const rect = card.getBoundingClientRect()
-
-    // 计算卡片中心点
-    const cx = rect.left + rect.width / 2
-    const cy = rect.top + rect.height / 2
-
-    // 计算鼠标到卡片中心的距离（平方）
-    const dist = Math.pow(e.clientX - cx, 2) + Math.pow(e.clientY - cy, 2)
-
-    if (dist < minDistance) {
-      minDistance = dist
-      closestIndex = i
-    }
-  }
-
-  // 根据相对于最近卡片的位置确定插入点
-  if (closestIndex !== -1) {
-    const closestCard = projectCards[closestIndex] as HTMLElement
-    const rect = closestCard.getBoundingClientRect()
-    const cx = rect.left + rect.width / 2
-
-    // 如果鼠标在卡片中心左侧，插入到该卡片前；否则插入到该卡片后
-    if (e.clientX < cx) {
-      insertPosition.value = closestIndex
-    } else {
-      insertPosition.value = closestIndex + 1
-    }
-  } else {
-    insertPosition.value = projectCards.length
-  }
-}
-
-/**
- * 处理grid的drop事件，执行排序
- */
-const handleGridDrop = async (): Promise<void> => {
-  if (insertPosition.value === null || !draggingProjectKey.value) {
-    insertPosition.value = null
-    return
-  }
-
-  const dragKey = draggingProjectKey.value
-  const newIndex = insertPosition.value
-
-  // 找到draggingProject在当前数组中的索引
-  const currentIndex = sortedProjectKeys.value.indexOf(dragKey)
-
-  if (currentIndex === -1) {
-    insertPosition.value = null
-    return
-  }
-
-  // 重新排列数组
-  const newKeys = [...sortedProjectKeys.value]
-  // 移除原位置
-  newKeys.splice(currentIndex, 1)
-  // 插入新位置
-  const adjustedIndex = newIndex > currentIndex ? newIndex - 1 : newIndex
-  newKeys.splice(adjustedIndex, 0, dragKey)
-
-  // 更新排序
-  sortedProjectKeys.value = newKeys
-
-  // 持久化到数据库：分别处理置顶和非置顶项目
-  try {
-    // 获取所有项目，区分置顶和非置顶
-    const allProjects = baseProjects.value
-    const projectMap = new Map(allProjects.map((p) => [p.projectKey, p]))
-
-    const pinnedKeys: string[] = []
-    const normalKeys: string[] = []
-
-    newKeys.forEach((key) => {
-      const project = projectMap.get(key)
-      if (project) {
-        if (project.isPinned === 1) {
-          pinnedKeys.push(key)
-        } else {
-          normalKeys.push(key)
-        }
-      }
-    })
-
-    // 分别更新置顶和非置顶项目的sort_order
-    const updates: Array<{ key: string; sort_order: number }> = []
-
-    pinnedKeys.forEach((key, index) => {
-      updates.push({ key, sort_order: index })
-    })
-
-    normalKeys.forEach((key, index) => {
-      updates.push({ key, sort_order: index })
-    })
-
-    // 批量更新
-    for (const { key, sort_order } of updates) {
-      await window.api.database.project.update(key, { sort_order } as any)
-    }
-  } catch (error) {
-    console.error('保存排序失败:', error)
-  }
-
-  // 清除状态
-  insertPosition.value = null
 }
 
 // 右键菜单逻辑

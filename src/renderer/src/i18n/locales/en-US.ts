@@ -1905,6 +1905,8 @@ First work out why the install failed from the output above. If you can run comm
         searchPlaceholder: 'Search my projects',
         engineFilter: 'Filter by engine version',
         allEngineVersions: 'All versions',
+        sortByRecent: 'Sort by last opened',
+        sortByName: 'Sort by name',
         unknownEngineVersion: 'Unknown version',
         noVersionResults: 'No "{version}" projects',
         noVersionResultsInGroup: 'No {version} projects in "{group}"',
