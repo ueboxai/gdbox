@@ -35,7 +35,7 @@ Hook 是用户自己的一条命令，盒子在固定时机替用户跑它。它
 
 - 工具事件：`PreToolUse`（工具执行前）、`PostToolUse`（成功后）、`PostToolUseFailure`（执行了但失败后）。
 - 会话事件（不写 `matcher`）：`UserPromptSubmit`（用户每发一条消息、每次插话）、`SessionStart`（新会话第一条消息前）、`Stop`（一轮要结束时）。
-- `matcher`：工具名正则，**匹配整个名字**。`editor_play` 不会匹配 `editor_play_scene`，要前缀就写 `editor_.*`。不写或写 `*` 是全部工具。
+- `matcher`：工具名正则，**匹配整个名字**。`editor_play` 只匹配它自己，要匹配所有 `editor_` 开头的工具就写 `editor_.*`。不写或写 `*` 是全部工具。
 - `command`：交给系统 shell（Windows 是 cmd）。工程 hook 的工作目录是工程根，个人 hook 是 `%APPDATA%\GDBox`。
 - `timeout`：秒，默认 60。
 - `failClosed`：hook 自己崩了、超时时是否拦下这一步。签出、禁写这类规则写 `true`；提醒、记日志写 `false` 或不写。

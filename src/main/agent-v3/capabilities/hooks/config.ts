@@ -79,7 +79,7 @@ export function hookLabel(command: string): string {
 /**
  * matcher → 锚定的正则。
  *
- * 锚定整段：`editor_play` 只认 `editor_play`，不顺带认 `editor_play_scene`；要前缀匹配就写 `editor_.*`。
+ * 锚定整段：`editor_play` 只认 `editor_play`，不顺带认名字更长的；要前缀匹配就写 `editor_.*`。
  */
 function compileMatcher(source: string): RegExp {
   return new RegExp(`^(?:${source})$`)
