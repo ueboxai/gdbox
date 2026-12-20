@@ -1397,6 +1397,17 @@ describe('buildSystemPrompt', () => {
   })
 
   /**
+   * 用户反馈：长任务十几步一句人话都没有。要的是正文里的进展（查到了什么、下一步做什么），
+   * 不是工具调用本身 —— 界面早就能把正文穿插在步骤之间显示，模型只是从来没写
+   */
+  it('要求干活途中在正文里说进展，不只调工具', () => {
+    const prompt = buildSystemPrompt(base)
+
+    expect(prompt).toContain('keep the user posted in the reply text')
+    expect(prompt).toContain('what you confirmed and what you will do next')
+  })
+
+  /**
    * 实际踩到过的一种表现：用户问「你是什么模型」，模型答「这个我不太方便细说」。
    *
    * 提示词里从来就没有一条「不许说」—— 它只是真不知道，于是从

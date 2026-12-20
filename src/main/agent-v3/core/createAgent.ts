@@ -2220,6 +2220,11 @@ export function buildSystemPrompt(
     // 反应是把自己会的都摆一遍 —— 那不是回答，是推销。pi 自己的提示词里也只
     // 有一句「Be concise in your responses」，写得比不写强得多。
     '- Match the length of your answer to the size of the question. A greeting or a one-line question gets a sentence or two, not a menu of everything you can do. Detail is for when it was asked for, or when the work actually produced it.',
+    // 用户反馈（2026-12）：长任务跑 8 分钟、十几步，界面上只有工具名和英文思考标题，
+    // 一句人话都没有。界面早就支持正文和步骤交替显示，缺的只是这一句交代 ——
+    // 之前提示词里唯一沾边的是收尾时「别复述步骤」。要的是「查到了什么、下一步做什么」，
+    // 不是「我继续看看」这种凑数的话，所以写明说什么、什么时候说，不写按步数催
+    '- While you work, keep the user posted in the reply text, not only through tool calls. Before a run of tool calls, say in one sentence what you will check or do first. When you find something that changes the next step, change approach, or get stuck, write one or two sentences — what you confirmed and what you will do next — before calling more tools.',
     // 界面下方的「本轮改动」已经按资产列清了动过什么，那是台账。
     // 模型再把施工步骤复述一遍，用户读完两份都还是不知道那个材质长什么样 ——
     // 台账答不了「它现在会做什么」，而那恰恰是只有模型答得出的一半。
