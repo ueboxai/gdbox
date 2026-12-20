@@ -1,5 +1,5 @@
 <template>
-  <section v-if="plan.length" class="activity-block">
+  <section v-if="plan.length" class="activity-block panel-plan">
     <div class="block-head">
       <span class="block-title">{{ t('activityPanel.plan.title') }}</span>
       <span class="block-meta">{{ done }} / {{ plan.length }}</span>
@@ -24,3 +24,20 @@ const props = defineProps<{
 const { t } = useI18n()
 const done = computed(() => props.plan.filter((item) => item.status === 'completed').length)
 </script>
+
+<style scoped>
+.panel-plan :deep(.plan-checklist) {
+  padding: 0;
+  margin: 0;
+  border: none;
+  gap: var(--space-1);
+}
+
+.panel-plan :deep(.plan-text) {
+  overflow-wrap: anywhere;
+}
+
+.panel-plan :deep(.is-in_progress) {
+  font-weight: var(--font-weight-semibold);
+}
+</style>

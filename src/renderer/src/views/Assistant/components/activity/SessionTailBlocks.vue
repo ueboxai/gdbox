@@ -1,24 +1,28 @@
 <template>
-  <!-- 连接：每个 MCP server 一行。状态和设置 → MCP 里那份是同一份 -->
-  <section v-if="servers.length" class="activity-block">
-    <div class="block-head">
-      <span class="block-title">{{ t('activityPanel.connections.title') }}</span>
-    </div>
-    <div v-for="server in servers" :key="server.id" class="line">
-      <span class="state-dot" :class="stateOf(server)" />
-      <span class="grow">{{ server.id }}</span>
-      <span class="meta">{{ metaOf(server) }}</span>
-    </div>
-  </section>
-
-  <!-- 改动：整条对话改过的东西。文件点开改动审阅；引擎里的东西没有文件可开 -->
   <section v-if="activity.changes.length" class="activity-block">
     <div class="block-head">
       <span class="block-title">{{ t('activityPanel.changes.title') }}</span>
+      <span v-if="hiddenFailures" class="failure">
+        {{ t('assistant.changes.partialFailed', { count: hiddenFailures }) }}
+      </span>
+      <AppButton
+        v-if="activity.changes.length > PREVIEW_LIMIT"
+        variant="text"
+        size="small"
+        :aria-expanded="showChanges"
+        @click="showChanges = !showChanges"
+      >
+        {{
+          showChanges
+            ? t('activityPanel.collapse')
+            : t('activityPanel.showAll', { count: activity.changes.length })
+        }}
+      </AppButton>
+      <span v-else class="block-meta">{{ activity.changes.length }}</span>
     </div>
-    <template v-for="group in activity.changes" :key="group.key">
+    <template v-for="{ group, stat, failure } in changeRows" :key="group.key">
       <button
-        v-if="group.local && openReview"
+        v-if="stat"
         type="button"
         class="line clickable"
         :title="group.target"
@@ -26,16 +30,18 @@
       >
         <PhFile class="line-icon" />
         <span class="grow">{{ basenameOf(group.target) }}</span>
-        <template v-if="diffStat(group.target)">
-          <span class="added">+{{ diffStat(group.target)!.added }}</span>
-          <span class="removed">−{{ diffStat(group.target)!.removed }}</span>
-        </template>
+        <span v-if="failure" class="failure">{{ failure }}</span>
+        <span class="added">+{{ stat.added }}</span>
+        <span class="removed">−{{ stat.removed }}</span>
       </button>
       <div v-else class="line" :title="group.target">
         <PhFile v-if="group.local" class="line-icon" />
         <PhCube v-else class="line-icon" />
         <span class="grow">{{ nameOf(group) }}</span>
-        <span v-if="group.kind" class="meta">{{ t(`assistant.changes.kinds.${group.kind}`) }}</span>
+        <span v-if="failure" class="failure">{{ failure }}</span>
+        <span v-else-if="group.kind" class="meta">{{
+          t(`assistant.changes.kinds.${group.kind}`)
+        }}</span>
       </div>
     </template>
   </section>
@@ -44,9 +50,23 @@
   <section v-if="activity.outputs.length" class="activity-block">
     <div class="block-head">
       <span class="block-title">{{ t('activityPanel.outputs.title') }}</span>
+      <AppButton
+        v-if="activity.outputs.length > PREVIEW_LIMIT"
+        variant="text"
+        size="small"
+        :aria-expanded="showOutputs"
+        @click="showOutputs = !showOutputs"
+      >
+        {{
+          showOutputs
+            ? t('activityPanel.collapse')
+            : t('activityPanel.showAll', { count: activity.outputs.length })
+        }}
+      </AppButton>
+      <span v-else class="block-meta">{{ activity.outputs.length }}</span>
     </div>
     <button
-      v-for="output in activity.outputs"
+      v-for="output in showOutputs ? activity.outputs : activity.outputs.slice(-PREVIEW_LIMIT)"
       :key="output.path"
       type="button"
       class="line clickable"
@@ -60,16 +80,25 @@
       <span class="grow">{{ basenameOf(output.path) }}</span>
     </button>
   </section>
+
+  <!-- 连接：每个 MCP server 一行。状态和设置 → MCP 里那份是同一份 -->
+  <section v-if="servers.length" class="activity-block">
+    <div class="block-head">
+      <span class="block-title">{{ t('activityPanel.connections.title') }}</span>
+    </div>
+    <div v-for="server in servers" :key="server.id" class="line">
+      <span class="state-dot" :class="stateOf(server)" />
+      <span class="grow">{{ server.id }}</span>
+      <span class="meta">{{ metaOf(server) }}</span>
+    </div>
+  </section>
 </template>
 
 <script setup lang="ts">
-/**
- * 活动面板上下文块下面的三块：连接、改动、产出。没内容的块不出现。
- * 汇总规则在 `sessionActivity.ts`，和回复里那几块同一套。
- */
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { PhCube, PhFile, PhFilmStrip, PhImage, PhMusicNotes } from '@phosphor-icons/vue'
+import AppButton from '@renderer/components/AppButton.vue'
 import { mcpClientAPI } from '@renderer/api/mcp'
 import { message } from '@renderer/utils/messageManager'
 import { fileDiff } from '@core/shared/fileChange'
@@ -77,22 +106,11 @@ import { useFileReview } from '../../composables/useFileReview'
 import { changeLabelKey, type ChangeGroup } from '../../composables/changeSummary'
 import { basenameOf, type SessionActivity } from '../../composables/sessionActivity'
 
-const props = defineProps<{
-  activity: SessionActivity
-  /** 一轮跑完重读一次 MCP 状态：这一轮里可能连上、断开了 server */
-  running?: boolean
-}>()
-
+const props = defineProps<{ activity: SessionActivity; running?: boolean }>()
 const { t } = useI18n()
 const openReview = useFileReview()
 
-type ServerStatus = {
-  id: string
-  connected: boolean
-  toolCount: number
-  disabled?: boolean
-  error?: string
-}
+type ServerStatus = Awaited<ReturnType<typeof mcpClientAPI.getSettings>>['statuses'][number]
 const servers = ref<ServerStatus[]>([])
 
 async function loadServers(): Promise<void> {
@@ -122,6 +140,33 @@ function metaOf(server: ServerStatus): string {
   if (server.disabled) return t('activityPanel.connections.disabled')
   if (!server.connected) return t('activityPanel.connections.disconnected')
   return t('activityPanel.connections.tools', { count: server.toolCount })
+}
+
+// 长清单只预览末尾几项，给后面的块留位置。收起时仍提醒被折叠的失败步骤。
+const PREVIEW_LIMIT = 5
+const showChanges = ref(false)
+const showOutputs = ref(false)
+const hiddenFailures = computed(() =>
+  showChanges.value
+    ? 0
+    : props.activity.changes
+        .slice(0, -PREVIEW_LIMIT)
+        .reduce((count, group) => count + group.failedCount, 0)
+)
+const changeRows = computed(() => {
+  const groups = props.activity.changes
+  return (showChanges.value ? groups : groups.slice(-PREVIEW_LIMIT)).map((group) => ({
+    group,
+    stat: group.local && openReview ? diffStat(group.target) : undefined,
+    failure: failureLabel(group)
+  }))
+})
+
+function failureLabel(group: ChangeGroup): string {
+  if (!group.failedCount) return ''
+  return group.failedCount === group.stepCount
+    ? t('assistant.changes.failed')
+    : t('assistant.changes.partialFailed', { count: group.failedCount })
 }
 
 function nameOf(group: ChangeGroup): string {
@@ -170,17 +215,17 @@ async function openOutput(path: string): Promise<void> {
 .line {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2);
   min-width: 0;
-  padding: 5px 0;
+  padding: var(--space-1) 0;
   font-size: 13px;
   color: var(--color-text-primary);
 }
 
 .line.clickable {
-  width: calc(100% + 12px);
-  margin: 0 -6px;
-  padding: 5px 6px;
+  width: calc(100% + var(--space-4));
+  margin: 0 calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
   border: none;
   border-radius: var(--radius-sm);
   background: none;
@@ -201,7 +246,7 @@ async function openOutput(path: string): Promise<void> {
 
 .line-icon {
   flex: none;
-  font-size: 16px;
+  font-size: var(--font-size-md);
   color: var(--color-text-secondary);
 }
 
@@ -215,18 +260,19 @@ async function openOutput(path: string): Promise<void> {
 
 .meta {
   flex: none;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 
 .added {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
   color: var(--color-success-text);
 }
 
+.failure,
 .removed {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
   color: var(--color-danger-text);
 }
@@ -234,8 +280,8 @@ async function openOutput(path: string): Promise<void> {
 // 连上用强调色 —— 绿点留给「任务完成」（同工程胶囊的约定）
 .state-dot {
   flex: none;
-  width: 7px;
-  height: 7px;
+  width: var(--space-2);
+  height: var(--space-2);
   border-radius: 50%;
   background: var(--color-text-muted);
 

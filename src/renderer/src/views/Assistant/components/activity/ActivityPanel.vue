@@ -15,6 +15,7 @@
     <PlanBlock :plan="activity.plan" :live="running && activity.planIsLatest" />
 
     <ContextBlock
+      :key="chatSid"
       :chat-sid="chatSid"
       :running="running"
       :freshable="freshable"
@@ -23,7 +24,7 @@
       @fresh-context="emit('fresh-context')"
     />
 
-    <SessionTailBlocks :activity="activity" :running="running" />
+    <SessionTailBlocks :key="`results-${chatSid}`" :activity="activity" :running="running" />
   </aside>
 </template>
 
@@ -31,9 +32,8 @@
 /**
  * 对话页的活动面板：这条对话的状态放在一列里。
  *
- * 块的顺序和取舍见 `docs/上下文构成-2026-12-13.md` 第 3 节。没内容的块自己不出现
- * （上下文块在第一次请求之前没有数）。固定成一列还是悬浮由外面（Welcome）按宽度定，
- * 这里只管 `floating` 时换一身样子。
+ * 计划下方固定放上下文摘要，改动和产出再多也不会把用量挤到后面。空块自己隐藏。
+ * 固定成一列还是悬浮由外面（Welcome）按宽度定。
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -92,7 +92,7 @@ const activity = computed(() => collectSessionActivity(props.messages ?? []))
 }
 
 :deep(.activity-block) {
-  padding: 12px 14px;
+  padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--color-separator);
 
   &:last-child {
@@ -104,18 +104,18 @@ const activity = computed(() => collectSessionActivity(props.messages ?? []))
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
 }
 
 :deep(.block-meta) {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
 }
 
 :deep(.block-title) {
-  font-size: 12px;
-  font-weight: var(--font-weight-medium);
-  color: var(--color-text-muted);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
 }
 </style>

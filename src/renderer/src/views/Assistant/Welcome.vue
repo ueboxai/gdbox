@@ -7,7 +7,6 @@
     <div
       class="assistant-welcome"
       :class="{ 'is-conversation': conversationMode }"
-      :style="{ '--composer-height': composerHeightVar }"
       @mousemove="handleSphereMouseMove"
     >
       <div class="sticky-header">
@@ -122,11 +121,7 @@
         </div>
       </section>
 
-      <section
-        v-if="conversationMode"
-        ref="chatComposerRef"
-        class="composer-section chat-composer-sticky"
-      >
+      <section v-if="conversationMode" class="composer-section chat-composer-sticky">
         <!--
           审批框的停靠位：空的时候一点高度都不占，有待审批时从这里顶起来，
           正好落在输入框上方 —— 你刚打完字的地方。
@@ -134,14 +129,12 @@
           框本身挂在 `MainLayout` 上（助手页没有 keepAlive，挂这儿切页就没了），
           只是把内容 Teleport 进来。理由和取舍见 `useApprovalDock.ts`。
 
-          放在这一层里面（而不是当它的兄弟）是为了蹭 `chatComposerRef` 那个
-          ResizeObserver：卡片一出来，`--composer-height` 自己就长高了，
-          对话区按新值收缩，输入框和卡片都还在可视区里。当兄弟节点的话
-          得再写一套测量，还容易把 sticky 的输入框顶出屏幕。
+          放在这一层里面（而不是当它的兄弟）：卡片一出来，这一层自己长高，
+          上面的消息区按 flex 收缩，输入框和卡片都还在可视区里。
         -->
         <div :ref="setApprovalDock" class="approval-dock"></div>
 
-        <!-- 对话页的语音状态条放在输入框这一层：高度算进 --composer-height，不盖住消息区 -->
+        <!-- 对话页的语音状态条放在输入框这一层：消息区跟着收缩，不会被盖住 -->
         <VoiceStatusPanel
           v-if="showVoiceStatus"
           :voice="voice"
@@ -232,7 +225,6 @@
           @toggle-ask-mode="handleAskModeChange"
           @bind-wiki="handleBindWiki"
           @clear-bound-wiki="handleClearBoundWiki"
-          @images-change="handleComposerImagesChange"
           @steer="handleComposerSteer"
           @cancel-queued="handleCancelQueuedFollowUp"
           @steer-queued="handleSteerQueuedFollowUp"
@@ -643,17 +635,6 @@ function handleUserScrolledAway(isAway: boolean) {
   atBottom.value = !isAway
 }
 
-/** 输入框是否有待发送图片，用于首帧测量前的高度兜底 */
-const hasComposerImages = ref(false)
-
-/**
- * 输入框的真实高度。
- * 长文本、图片预览、@ 提及都会把输入框撑高，写死 130/210px 会让对话区
- * 算出的 max-height 偏大，多出来的部分把 sticky 输入框顶出可视区。
- * 这里实测高度，对话区按实测值收缩，输入框永远贴在窗口底部。
- */
-const chatComposerRef = ref<HTMLElement | null>(null)
-
 /**
  * 审批框停靠位的函数 ref。绑在输入框上方那个空 div 上，
  * 应用级的 `SensitiveActionConfirm` 会把内容 Teleport 到这里。
@@ -661,34 +642,6 @@ const chatComposerRef = ref<HTMLElement | null>(null)
 const setApprovalDock = provideApprovalDock(sid)
 /** 输入框。欢迎态和对话态各一个，同一时刻只挂着一个 */
 const composerRef = ref<InstanceType<typeof InputComposer> | null>(null)
-
-const composerHeightPx = ref(0)
-const composerHeightVar = computed(() => {
-  if (composerHeightPx.value > 0) return `${composerHeightPx.value}px`
-  return hasComposerImages.value ? '210px' : '130px'
-})
-
-let composerResizeObserver: ResizeObserver | null = null
-
-watch(chatComposerRef, (el) => {
-  composerResizeObserver?.disconnect()
-  composerResizeObserver = null
-  if (!el) {
-    composerHeightPx.value = 0
-    return
-  }
-  composerHeightPx.value = Math.round(el.getBoundingClientRect().height)
-  composerResizeObserver = new ResizeObserver((entries) => {
-    const h = entries[0]?.borderBoxSize?.[0]?.blockSize ?? el.getBoundingClientRect().height
-    if (h > 0) composerHeightPx.value = Math.round(h)
-  })
-  composerResizeObserver.observe(el)
-})
-
-onBeforeUnmount(() => {
-  composerResizeObserver?.disconnect()
-  composerResizeObserver = null
-})
 
 /** 球体交互：鼠标相对于球体中心的归一化坐标 (-1 到 1) */
 const sphereMouseX = ref(0)
@@ -1685,15 +1638,6 @@ function handleClearBoundWiki(): void {
   if (!sid.value) return
   chatStore.clearBoundNotebook(sid.value)
   message.success(t('actionToast.notebook.unbound'))
-}
-
-/**
- * 处理输入框图片变化事件
- * 用于动态调整对话区域高度，防止滚动到底部按钮被图片预览遮挡
- * @param hasImages 是否有待发送图片
- */
-function handleComposerImagesChange(hasImages: boolean): void {
-  hasComposerImages.value = hasImages
 }
 
 /**
@@ -2838,7 +2782,6 @@ provideOpenInBrowser(browserSessionId, selectBrowserPage)
   color: var(--color-text-primary);
   background: transparent;
   justify-content: center;
-  /* --composer-height 由模板绑定输入框的实测高度，测量前用 130/210px 兜底 */
   overflow-y: overlay; /* 防止滚动条出现导致的布局抖动 */
 }
 
@@ -2859,7 +2802,6 @@ provideOpenInBrowser(browserSessionId, selectBrowserPage)
   top: 0;
   left: 0;
   width: calc(100% - var(--space-2));
-  padding-top: var(--space-3);
   background: var(--color-bg-surface);
 }
 
@@ -2917,6 +2859,7 @@ provideOpenInBrowser(browserSessionId, selectBrowserPage)
 }
 
 .chat-composer-sticky {
+  flex: none;
   position: relative;
   z-index: 1;
   margin-bottom: 14px;
@@ -2965,17 +2908,19 @@ provideOpenInBrowser(browserSessionId, selectBrowserPage)
 }
 
 /*
- * 消息区铺满整页，顶栏和输入框浮在它上面，滚动条才能从上到下贯通。
- * 被盖住的两头由 ChatLog 按下面两个变量留白，最后一条消息仍停在输入框上方。
+ * 消息区占掉输入框上面剩下的高度，滚到底也不会钻到输入框下面。
+ * 输入框长高（多行、附件、插话条、排队消息）时由 flex 收缩消息区，不用测高度。
+ * 顶栏仍然浮在上面，被盖住的那段由 ChatLog 按 --chat-log-top-gap 留白。
  */
 .chat-log-area {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   --chat-log-top-gap: 70px;
-  --chat-log-bottom-gap: calc(var(--composer-height) + 14px);
   overflow: hidden; /* 改为hidden，让RecycleScroller自己处理滚动 */
   overscroll-behavior: contain;
 }
@@ -2988,7 +2933,7 @@ provideOpenInBrowser(browserSessionId, selectBrowserPage)
 
 .new-msg-toast {
   position: absolute;
-  bottom: calc(var(--chat-log-bottom-gap) + 19px);
+  bottom: 19px;
   align-self: center;
 }
 

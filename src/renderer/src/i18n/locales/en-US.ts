@@ -6328,9 +6328,11 @@ First work out why the install failed from the output above. If you can run comm
     uploadFailedWithError: 'Failed to upload {name}: {error}',
     uploadFailed: 'Failed to upload {name}'
   },
-  // The chat page's activity panel: this chat's project, plan, context, connections, changes, outputs
+  // The chat page's activity panel: project, plan, context, changes, outputs, connections
   activityPanel: {
     toggle: 'Activity panel',
+    showAll: 'Show all {count}',
+    collapse: 'Show less',
     project: {
       title: 'Project',
       editorConnected: 'Editor connected',
@@ -6343,14 +6345,23 @@ First work out why the install failed from the output above. If you can run comm
       title: 'Context',
       used: 'Used',
       compact: 'Compact',
+      compactHint:
+        'Only chat content is compacted. Tool definitions and other fixed content stay in context.',
       compacting: 'Compacting…',
-      fresh: 'Clear',
+      fresh: 'New chat',
+      freshHint: 'Reuse these settings. The original chat stays in the sidebar.',
+      remaining: 'Until auto-compact',
+      nearLimit: 'Auto-compact in',
+      atLimit: 'Auto-compact threshold reached',
+      showDetails: 'Show breakdown',
+      hideDetails: 'Hide breakdown',
+      deferredTitle: 'On demand · excluded from current usage',
       dialogGroup: 'Chat',
       fixedGroup: 'Always included',
       buffer: 'Auto-compact buffer',
       free: 'Free space',
-      deferredBuiltin: 'Built-in tools (loaded on demand)',
-      deferredMcp: 'MCP tools (loaded on demand)',
+      deferredBuiltin: 'Built-in tools',
+      deferredMcp: 'MCP tools',
       toolSettings: 'Tool settings',
       part: {
         messages: 'Messages',
@@ -6365,10 +6376,10 @@ First work out why the install failed from the output above. If you can run comm
         instructions: 'Standing instructions'
       },
       list: {
-        builtin: 'Built-in tools',
-        mcp: 'MCP tools',
-        skills: 'Skills',
-        injected: 'Attached context'
+        builtin: 'Built-in tool list',
+        mcp: 'MCP tool list',
+        skills: 'Skill list',
+        injected: 'Context sources'
       },
       injected: {
         knowledge: 'Knowledge base',

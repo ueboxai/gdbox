@@ -25,8 +25,7 @@ export const CONTEXT_HIGH_PERCENT = 80
  * 第一轮跑起来之前没有数据，那时 `usage` 为空、界面不显示 —— 宁可空着，
  * 也不给一个估出来会误导的数。
  *
- * 放在右上角「⋯」里而不是输入框那一排：输入框旁边一个不带字的圆环，
- * 订阅用户会当成剩余额度。
+ * 活动面板和顶栏开关共用同一条提醒线。
  */
 export function useContextUsage(chatSid: Ref<string | undefined>): ContextUsageState {
   const { t } = useI18n()
@@ -43,7 +42,16 @@ export function useContextUsage(chatSid: Ref<string | undefined>): ContextUsageS
   /** 大窗口模型聊十几轮也才百分之几，一直显示 0% 会让人以为坏了 */
   const percentLabel = computed(() => (percent.value < 1 ? '<1%' : `${percent.value}%`))
 
-  const high = computed(() => !!usage.value && percent.value >= CONTEXT_HIGH_PERCENT)
+  const high = computed(() => {
+    const value = usage.value
+    if (!value || value.contextWindow <= 0) return false
+    // 大窗口到 80% 提醒。小窗口的压缩线可能更早，也给用户留出窗口的 5%。
+    const { tokens, contextWindow, compactAt } = value
+    return (
+      tokens >= (contextWindow * CONTEXT_HIGH_PERCENT) / 100 ||
+      (compactAt !== undefined && compactAt > 0 && compactAt - tokens <= contextWindow * 0.05)
+    )
+  })
 
   /** 记在 store 里按对话分开，切走标签页再回来还能看到「正在压」 */
   const compacting = computed(() => (chatSid.value ? store.isCompacting(chatSid.value) : false))

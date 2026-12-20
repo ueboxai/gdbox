@@ -6156,9 +6156,11 @@ export default {
     uploadFailedWithError: '{name} 上传失败：{error}',
     uploadFailed: '{name} 上传失败'
   },
-  // 对话页的活动面板：这条对话的项目、计划、上下文、连接、改动、产出
+  // 对话页的活动面板：这条对话的项目、计划、上下文、改动、产出、连接
   activityPanel: {
     toggle: '活动面板',
+    showAll: '展开全部 {count} 项',
+    collapse: '收起',
     project: {
       title: '项目',
       editorConnected: '编辑器已连接',
@@ -6171,14 +6173,22 @@ export default {
       title: '上下文',
       used: '已使用',
       compact: '压缩',
+      compactHint: '只压缩对话内容，工具说明等固定内容仍会保留。',
       compacting: '正在压缩…',
-      fresh: '清空',
+      fresh: '新开对话',
+      freshHint: '沿用当前设置，原对话仍保留在侧边栏。',
+      remaining: '距自动压缩',
+      nearLimit: '距自动压缩仅剩',
+      atLimit: '已达自动压缩阈值',
+      showDetails: '查看详细构成',
+      hideDetails: '收起详细构成',
+      deferredTitle: '按需加载，未计入当前用量',
       dialogGroup: '对话内容',
       fixedGroup: '固定内容',
       buffer: '压缩缓冲区',
       free: '可用空间',
-      deferredBuiltin: '内置工具（按需加载）',
-      deferredMcp: 'MCP 工具（按需加载）',
+      deferredBuiltin: '内置工具',
+      deferredMcp: 'MCP 工具',
       toolSettings: '工具设置',
       part: {
         messages: '消息',
@@ -6193,10 +6203,10 @@ export default {
         instructions: '常驻说明'
       },
       list: {
-        builtin: '内置工具',
-        mcp: 'MCP 工具',
-        skills: '技能',
-        injected: '附带内容'
+        builtin: '内置工具清单',
+        mcp: 'MCP 工具清单',
+        skills: '技能清单',
+        injected: '附带内容来源'
       },
       injected: {
         knowledge: '知识库',

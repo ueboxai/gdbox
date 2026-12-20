@@ -1,22 +1,12 @@
 <template>
-  <section v-if="usage" class="activity-block context-block">
+  <section v-if="usage" class="activity-block context-block" :class="{ high }">
     <div class="block-head">
       <span class="block-title">{{ t('activityPanel.context.title') }}</span>
+      <strong class="percent">{{ formatWindowPercent(view.used, view.window) }}</strong>
     </div>
 
-    <div class="used-line">
-      <span>
-        {{ t('activityPanel.context.used') }}
-        <b>{{ formatWindowPercent(view.used, view.window) }}</b>
-      </span>
-      <span class="used-total"
-        >{{ formatTokenCount(view.used) }} / {{ formatTokenCount(view.window) }}</span
-      >
-    </div>
-
-    <!-- 整个窗口：已用的按类分段，然后是可用空间，最右一截是压缩缓冲区 -->
-    <div class="bar" :class="{ focus: hot !== null }">
-      <template v-if="segments.length">
+    <div class="bar" :class="{ focus: hot !== null }" aria-hidden="true">
+      <template v-if="expanded && segments.length">
         <div
           v-for="segment in segments"
           :key="segment.key"
@@ -25,39 +15,84 @@
           :style="{ width: widthOf(segment.tokens), background: colorOf(segment.key) }"
         />
       </template>
+      <template v-else-if="view.groups.length">
+        <div
+          v-for="group in view.groups"
+          :key="group.key"
+          class="seg"
+          :class="`usage-${group.key}`"
+          :style="{ width: widthOf(group.tokens) }"
+        />
+      </template>
       <div v-else class="seg used-plain" :style="{ width: widthOf(view.used) }" />
       <div class="seg" :class="{ hot: hot === 'free' }" :style="{ width: widthOf(view.free) }" />
       <div
         class="seg buffer"
         :class="{ hot: hot === 'buffer' }"
-        :style="{ width: widthOf(view.buffer) }"
+        :style="{ width: widthOf(Math.min(view.buffer, view.window - view.used)) }"
       />
     </div>
 
-    <!-- 原来在「⋯」菜单里的三个动作，规则不变 -->
+    <div class="summary">
+      <div class="summary-row used-line">
+        <span>{{ t('activityPanel.context.used') }}</span>
+        <span>{{ t('assistant.tokenUsage.label', { total: usedTotal }) }}</span>
+      </div>
+      <div v-for="group in view.groups" :key="group.key" class="summary-row">
+        <span>
+          <span v-if="!expanded" class="dot" :class="`usage-${group.key}`" />
+          {{ t(`activityPanel.context.${group.key}Group`) }}
+        </span>
+        <span>{{ formatTokenCount(group.tokens) }}</span>
+      </div>
+      <div class="summary-row remaining">
+        <span role="status">
+          <PhWarningCircle v-if="high" aria-hidden="true" />
+          {{ remainingLabel }}
+        </span>
+        <span v-if="!high || view.free">{{ formatTokenCount(view.free) }}</span>
+      </div>
+    </div>
+
     <div class="actions">
-      <AppButton variant="soft" size="small" :disabled="running || compacting" @click="compact">
-        {{
-          compacting ? t('activityPanel.context.compacting') : t('activityPanel.context.compact')
-        }}
-      </AppButton>
-      <AppButton
-        v-if="freshable"
-        variant="soft"
-        size="small"
-        :disabled="running || empty"
-        @click="emit('fresh-context')"
-      >
-        {{ t('activityPanel.context.fresh') }}
-      </AppButton>
+      <AppTooltip :title="t('activityPanel.context.compactHint')">
+        <AppButton variant="soft" size="small" :disabled="running || compacting" @click="compact">
+          {{
+            compacting ? t('activityPanel.context.compacting') : t('activityPanel.context.compact')
+          }}
+        </AppButton>
+      </AppTooltip>
+      <AppTooltip v-if="freshable" :title="t('activityPanel.context.freshHint')">
+        <AppButton
+          variant="soft"
+          size="small"
+          :disabled="running || empty"
+          @click="emit('fresh-context')"
+        >
+          {{ t('activityPanel.context.fresh') }}
+        </AppButton>
+      </AppTooltip>
       <AppButton variant="soft" size="small" :disabled="empty" @click="emit('side-question')">
         {{ t('assistant.sideQuestion.open') }}
       </AppButton>
     </div>
 
-    <div @mouseleave="hot = null">
+    <AppButton
+      class="details-toggle"
+      variant="text"
+      size="small"
+      :aria-expanded="expanded"
+      @click="toggleDetails"
+    >
+      <template #icon><PhCaretRight class="caret" aria-hidden="true" /></template>
+      {{
+        expanded ? t('activityPanel.context.hideDetails') : t('activityPanel.context.showDetails')
+      }}
+    </AppButton>
+
+    <div v-if="expanded" class="breakdown" @mouseleave="hot = null">
       <template v-for="group in view.groups" :key="group.key">
-        <div class="row group-head">
+        <div class="row group-head" @mouseenter="hot = null">
           <span class="name">{{ t(`activityPanel.context.${group.key}Group`) }}</span>
           <span class="num">{{ formatTokenCount(group.tokens) }}</span>
           <span class="pct">{{ formatWindowPercent(group.tokens, view.window) }}</span>
@@ -74,7 +109,7 @@
             {{ t(`activityPanel.context.part.${row.key}`) }}
           </span>
           <span class="num">{{ formatTokenCount(row.tokens) }}</span>
-          <span class="pct strong">{{ formatWindowPercent(row.tokens, view.window) }}</span>
+          <span class="pct">{{ formatWindowPercent(row.tokens, view.window) }}</span>
         </div>
       </template>
 
@@ -93,8 +128,9 @@
       </div>
     </div>
 
-    <template v-if="view.deferred.builtin || view.deferred.mcp">
+    <template v-if="expanded && (view.deferred.builtin || view.deferred.mcp)">
       <div class="divider" />
+      <div class="deferred-title">{{ t('activityPanel.context.deferredTitle') }}</div>
       <div v-if="view.deferred.builtin" class="row dim">
         <span class="name"
           ><span class="dot dot-none" />{{ t('activityPanel.context.deferredBuiltin') }}</span
@@ -111,11 +147,16 @@
       </div>
     </template>
 
-    <template v-if="hasLists">
+    <template v-if="expanded && hasLists">
       <div class="divider" />
 
       <div v-if="view.lists.builtin.length" class="list" :class="{ open: opened.has('builtin') }">
-        <button type="button" class="list-head" @click="toggle('builtin')">
+        <button
+          type="button"
+          class="list-head"
+          :aria-expanded="opened.has('builtin')"
+          @click="toggle('builtin')"
+        >
           <PhCaretRight class="caret" />
           <span>{{ t('activityPanel.context.list.builtin') }}</span>
           <span class="count">{{ builtinCount }}</span>
@@ -135,7 +176,12 @@
       </div>
 
       <div v-if="view.lists.mcp.length" class="list" :class="{ open: opened.has('mcp') }">
-        <button type="button" class="list-head" @click="toggle('mcp')">
+        <button
+          type="button"
+          class="list-head"
+          :aria-expanded="opened.has('mcp')"
+          @click="toggle('mcp')"
+        >
           <PhCaretRight class="caret" />
           <span>{{ t('activityPanel.context.list.mcp') }}</span>
           <span class="count">{{ mcpCount }}</span>
@@ -147,7 +193,12 @@
             class="list"
             :class="{ open: opened.has(`mcp:${server.server}`) }"
           >
-            <button type="button" class="item item-toggle" @click="toggle(`mcp:${server.server}`)">
+            <button
+              type="button"
+              class="item item-toggle"
+              :aria-expanded="opened.has(`mcp:${server.server}`)"
+              @click="toggle(`mcp:${server.server}`)"
+            >
               <PhCaretRight class="caret" />
               <span class="label">{{ server.server }}</span>
               <span class="num">{{ formatTokenCount(server.tokens) }}</span>
@@ -163,7 +214,12 @@
       </div>
 
       <div v-if="view.lists.skills.length" class="list" :class="{ open: opened.has('skills') }">
-        <button type="button" class="list-head" @click="toggle('skills')">
+        <button
+          type="button"
+          class="list-head"
+          :aria-expanded="opened.has('skills')"
+          @click="toggle('skills')"
+        >
           <PhCaretRight class="caret" />
           <span>{{ t('activityPanel.context.list.skills') }}</span>
           <span class="count">{{ view.lists.skills.length }}</span>
@@ -177,7 +233,12 @@
       </div>
 
       <div v-if="view.lists.injected.length" class="list" :class="{ open: opened.has('injected') }">
-        <button type="button" class="list-head" @click="toggle('injected')">
+        <button
+          type="button"
+          class="list-head"
+          :aria-expanded="opened.has('injected')"
+          @click="toggle('injected')"
+        >
           <PhCaretRight class="caret" />
           <span>{{ t('activityPanel.context.list.injected') }}</span>
           <span class="count">{{ view.lists.injected.length }}</span>
@@ -194,16 +255,12 @@
 </template>
 
 <script setup lang="ts">
-/**
- * 活动面板的上下文块。算数在 `contextBreakdown.ts`，这里只画。
- *
- * 三个动作原来在顶栏「⋯」菜单里，挪过来时规则一条没改：跑着的时候「压缩」「清空」
- * 不能点（会和本轮抢同一份历史），「侧边提问」能点（那正是最想问「它在干嘛」的时候）。
- */
+/** 上下文摘要和明细共用同一次用量上报。任务执行时仍可以侧边提问。 */
 import { computed, ref, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { PhCaretRight } from '@phosphor-icons/vue'
+import { PhCaretRight, PhWarningCircle } from '@phosphor-icons/vue'
+import AppTooltip from '@renderer/components/AppTooltip.vue'
 import AppButton from '@renderer/components/AppButton.vue'
 import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
 import type { ContextPartKey } from '@core/shared/contextComposition'
@@ -226,7 +283,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const router = useRouter()
 const store = useChatSessionsStore()
-const { usage, compacting, compact } = useContextUsage(toRef(props, 'chatSid'))
+const { usage, high, compacting, compact } = useContextUsage(toRef(props, 'chatSid'))
 
 const composition = computed(() =>
   props.chatSid ? store.getContextComposition(props.chatSid) : undefined
@@ -235,6 +292,14 @@ const composition = computed(() =>
 const view = computed(() =>
   buildContextBreakdown(usage.value ?? { tokens: 0, contextWindow: 0 }, composition.value)
 )
+
+const usedTotal = computed(
+  () => `${formatTokenCount(view.value.used)} / ${formatTokenCount(view.value.window)}`
+)
+const remainingLabel = computed(() => {
+  if (!high.value) return t('activityPanel.context.remaining')
+  return view.value.free ? t('activityPanel.context.nearLimit') : t('activityPanel.context.atLimit')
+})
 
 /** 进度条上的已用段：对话内容在前、固定内容在后，和表的顺序一致 */
 const segments = computed(() => view.value.groups.flatMap((group) => group.rows))
@@ -254,6 +319,12 @@ const hasLists = computed(() => {
 
 /** 鼠标停在哪一行：进度条上只亮那一段 */
 const hot = ref<string | null>(null)
+const expanded = ref(false)
+
+function toggleDetails(): void {
+  expanded.value = !expanded.value
+  hot.value = null
+}
 
 const opened = ref(new Set<string>())
 function toggle(id: string): void {
@@ -282,7 +353,7 @@ function colorOf(key: ContextPartKey): string {
 
 function widthOf(tokens: number): string {
   const window = view.value.window
-  return window > 0 ? `${(tokens / window) * 100}%` : '0%'
+  return window > 0 ? `${(Math.max(0, tokens) / window) * 100}%` : '0%'
 }
 
 function openToolSettings(): void {
@@ -291,31 +362,59 @@ function openToolSettings(): void {
 </script>
 
 <style scoped lang="less">
-.used-line {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 6px;
-  font-size: 14px;
+.context-block {
+  font-variant-numeric: tabular-nums;
+}
 
-  b {
-    font-weight: var(--font-weight-semibold);
+.percent {
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+}
+
+.summary {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+}
+
+.summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  line-height: var(--line-height-relaxed);
+
+  > :first-child {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--color-text-secondary);
   }
 }
 
-.used-total {
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
+.high {
+  .percent,
+  .remaining,
+  .remaining > :first-child {
+    color: var(--color-warning-text);
+  }
+}
+
+.usage-dialog {
+  background: var(--color-series-messages);
+}
+
+.usage-fixed {
+  background: var(--color-series-fixed-1);
 }
 
 .bar {
   display: flex;
-  height: 6px;
-  margin-bottom: 10px;
+  height: var(--space-2);
+  margin-bottom: var(--space-2);
   overflow: hidden;
-  border-radius: 3px;
-  background: var(--color-bg-sunken);
+  border-radius: var(--radius-full);
+  background: var(--color-separator);
 }
 
 .seg {
@@ -341,19 +440,42 @@ function openToolSettings(): void {
 
 .actions {
   display: flex;
-  gap: 6px;
-  margin: 2px 0 8px;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 var(--space-2);
+
+  :deep(.app-button) {
+    flex: auto;
+    padding-inline: var(--space-1);
+  }
+}
+
+.details-toggle {
+  justify-content: flex-start;
+  width: calc(100% + var(--space-4));
+  margin-inline: calc(-1 * var(--space-2));
+  color: var(--color-text-secondary);
+}
+
+.details-toggle[aria-expanded='true'] .caret {
+  transform: rotate(90deg);
+}
+
+.deferred-title {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  margin-bottom: var(--space-1);
 }
 
 .row {
   display: grid;
-  grid-template-columns: 1fr 52px 48px;
-  column-gap: 8px;
+  grid-template-columns: minmax(0, 1fr) 4em 4em;
+  column-gap: var(--space-1);
   align-items: center;
-  margin: 0 -6px;
-  padding: 3px 6px;
+  margin: 0 calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--font-size-sm);
 
   &.hot {
     background: var(--color-bg-surface-hover);
@@ -362,28 +484,21 @@ function openToolSettings(): void {
   &.dim .name {
     color: var(--color-text-secondary);
   }
-
-  &.dim .pct {
-    color: var(--color-text-muted);
-  }
 }
 
 .group-head {
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--color-text-muted);
-
-  .name {
-    color: var(--color-text-muted);
-  }
+  margin-top: var(--space-2);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
 }
 
 .name {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   color: var(--color-text-primary);
 }
 
@@ -397,14 +512,14 @@ function openToolSettings(): void {
   color: var(--color-text-secondary);
 }
 
-.pct.strong {
-  font-weight: var(--font-weight-medium);
+.row:not(.group-head) .pct {
+  color: var(--color-text-muted);
 }
 
 .dot {
   flex: none;
-  width: 8px;
-  height: 8px;
+  width: var(--space-2);
+  height: var(--space-2);
   border-radius: 2px;
 }
 

@@ -31,14 +31,12 @@ describe('realtime voice session ownership', () => {
   })
 
   /*
-   * 对话页的消息区铺满整页、输入框浮在上面。状态条要是放在输入框外面，
-   * 它既不算进 --composer-height、又被消息区盖住，静音、重试都点不到。
+   * 对话页的状态条和输入框同属一层，一起贴在消息区下面，
+   * 消息区按这一层的实际高度收缩，静音、重试不会被消息盖住。
    */
   it('对话页的语音状态条放在输入框那一层里', () => {
-    const composerSection = welcome.slice(
-      welcome.indexOf('ref="chatComposerRef"'),
-      welcome.indexOf('</section>', welcome.indexOf('ref="chatComposerRef"'))
-    )
+    const start = welcome.indexOf('class="composer-section chat-composer-sticky"')
+    const composerSection = welcome.slice(start, welcome.indexOf('</section>', start))
     expect(composerSection).toContain('<VoiceStatusPanel')
     // 外面那一份只给首页
     expect(welcome).toContain('v-if="!conversationMode && showVoiceStatus"')

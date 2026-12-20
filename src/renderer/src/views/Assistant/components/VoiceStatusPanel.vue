@@ -41,8 +41,8 @@
 /**
  * 语音通话的状态条：连接中 / 通话中 / 出错，以及静音、回到通话那条对话、重试。
  *
- * 首页放在问候语上方；对话页放进输入框那一层（`chatComposerRef`），
- * 这样高度算进 `--composer-height`，不会盖住铺满整页的消息区最后几行。
+ * 首页放在问候语上方；对话页放进输入框那一层（`chat-composer-sticky`），
+ * 消息区跟着收缩，不会被盖住。
  */
 import AppButton from '@renderer/components/AppButton.vue'
 import { computed } from 'vue'

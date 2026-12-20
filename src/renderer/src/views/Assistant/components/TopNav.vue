@@ -1,5 +1,5 @@
 <template>
-  <div class="top-nav">
+  <div class="top-nav" :class="{ 'with-activity': showActivityToggle }">
     <!-- 左侧标题区域：仅在知识库模式下显示 -->
     <div v-if="notebookMode" class="left">
       <span class="notebook-title">{{ t('notebook.detail.chatWithKnowledge') }}</span>
@@ -7,11 +7,7 @@
     <div class="right">
       <!-- 这条对话的工程能直接运行：改完一句话点一下就玩到新版本 -->
       <PlayGameButton :chat-sid="chatSid" />
-      <!--
-        活动面板的开关。原来顶栏上的工程胶囊和「⋯」菜单（上下文用量、压缩、
-        侧边提问）都挪进了面板。面板收起时上下文快满，在开关上亮一个点 ——
-        就是原来「⋯」按钮上那个点。
-      -->
+      <!-- 面板收起时，开关上的点提醒用户上下文接近自动压缩线。 -->
       <button
         v-if="showActivityToggle"
         type="button"
@@ -22,7 +18,7 @@
         :title="t('activityPanel.toggle')"
         @click="toggleActivity"
       >
-        <PhSidebarSimple class="toggle-icon" mirrored aria-hidden="true" />
+        <PhListChecks class="toggle-icon" aria-hidden="true" />
         <span v-if="!activityOpen && contextHigh" class="toggle-dot" aria-hidden="true" />
       </button>
     </div>
@@ -32,7 +28,7 @@
 <script setup lang="ts">
 import { toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { PhSidebarSimple } from '@phosphor-icons/vue'
+import { PhListChecks } from '@phosphor-icons/vue'
 import PlayGameButton from './PlayGameButton.vue'
 import { useContextUsage } from '../composables/useContextUsage'
 import { useActivityPanel } from '../composables/useActivityPanel'
@@ -62,8 +58,13 @@ const { open: activityOpen, toggle: toggleActivity } = useActivityPanel()
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 24px;
+  padding: var(--space-2) var(--space-6);
   color: var(--color-text-primary);
+
+  // 对话页外层已给滚动条留出一个 --space-2，不再叠加右边距。
+  &.with-activity {
+    padding-right: 0;
+  }
 }
 
 .left {
@@ -83,7 +84,7 @@ const { open: activityOpen, toggle: toggleActivity } = useActivityPanel()
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-2);
   cursor: default;
 }
 
@@ -92,9 +93,11 @@ const { open: activityOpen, toggle: toggleActivity } = useActivityPanel()
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 4px 6px;
+  width: var(--space-7);
+  height: var(--space-7);
+  padding: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--color-text-secondary);
   font: inherit;
@@ -116,7 +119,7 @@ const { open: activityOpen, toggle: toggleActivity } = useActivityPanel()
 }
 
 .toggle-icon {
-  font-size: 16px;
+  font-size: var(--font-size-md);
 }
 
 .toggle-dot {
