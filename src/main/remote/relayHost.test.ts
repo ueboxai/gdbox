@@ -24,12 +24,26 @@ const HOST_ID = 'host_abcdefghijklmnopqrstuvwxyz'
  * 最小中转：主机 `hello` 后回 `ready`（key 不认就 4003 关掉）；手机连 `/relay/c/<id>` 就给主机发 `open`，
  * 之后两边的 `data` 原样转；`GET /relay/h/<id>/` 向主机要页面。
  */
-function fakeRelay(authorized: string, ready: Record<string, unknown> = {}): Server {
+function fakeRelay(
+  authorized: string,
+  ready: Record<string, unknown> = {},
+  quirks: {
+    autoPong?: boolean
+    rejectWith?: number
+    /** 主机的 ping 过这么久才回 */
+    pongDelayMs?: number
+    /** 记下主机连上来过几次 */
+    onHostConnect?: () => void
+  } = {}
+): Server {
   let hostSocket: WebSocket | null = null
   const clients = new Map<string, WebSocket>()
   const pages = new Map<string, (html: string) => void>()
   let counter = 0
-  const wss = new WebSocketServer({ noServer: true })
+  const wss = new WebSocketServer({
+    noServer: true,
+    autoPong: quirks.pongDelayMs ? false : (quirks.autoPong ?? true)
+  })
   const server = createServer((req, res) => {
     if (!hostSocket || !req.url?.startsWith(`/relay/h/${HOST_ID}/`))
       return void res.writeHead(404).end()
@@ -40,9 +54,13 @@ function fakeRelay(authorized: string, ready: Record<string, unknown> = {}): Ser
   server.on('upgrade', (req, socket, head) => {
     wss.handleUpgrade(req, socket, head, (ws) => {
       if (req.url === '/relay/host') {
+        quirks.onHostConnect?.()
+        const delay = quirks.pongDelayMs
+        if (delay) ws.on('ping', (data) => setTimeout(() => ws.pong(data), delay))
         ws.once('message', (raw) => {
           const hello = JSON.parse(String(raw)) as { key: string }
           if (hello.key !== authorized) return ws.close(4003, 'unauthorized')
+          if (quirks.rejectWith) return ws.close(quirks.rejectWith, 'rejected')
           hostSocket = ws
           ws.send(JSON.stringify({ t: 'ready', ...ready }))
           ws.on('message', (data) => {
@@ -129,17 +147,30 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-function startHost(authKey = 'plan-key'): void {
+function startHost(
+  authKey: string | (() => string) = 'plan-key',
+  extra: Partial<ConstructorParameters<typeof RelayHost>[0]> = {}
+): void {
   host = new RelayHost({
     url: `ws://${relayOrigin}/relay/host`,
-    authKey,
+    authKey: typeof authKey === 'function' ? authKey : () => authKey,
     hostId: HOST_ID,
     relayKey: key,
     localPort: () => local.relayPort,
     page: '<html>page</html>',
-    onStatus: (status) => statuses.push(status)
+    onStatus: (status) => statuses.push(status),
+    ...extra
   })
   host.start()
+}
+
+/** 把默认那台假中转换成带怪癖的一台 */
+async function swapRelay(quirks: Parameters<typeof fakeRelay>[2]): Promise<void> {
+  relayServer.closeAllConnections()
+  await new Promise<void>((resolve) => relayServer.close(() => resolve()))
+  relayServer = fakeRelay('plan-key', {}, quirks)
+  await new Promise<void>((resolve) => relayServer.listen(0, '127.0.0.1', () => resolve()))
+  relayOrigin = `127.0.0.1:${(relayServer.address() as AddressInfo).port}`
 }
 
 /** 按页面协议说话的假手机 */
@@ -154,6 +185,8 @@ async function phone(): Promise<{
     data: Record<string, unknown>
     raw: Record<string, unknown>
   }>
+  /** 发一帧别的（`ws-open` 之类），nonce 和序号照带 */
+  send(frame: Record<string, unknown>): void
   raw: WebSocket
   replies: unknown[]
 }> {
@@ -180,6 +213,7 @@ async function phone(): Promise<{
   return {
     raw: ws,
     replies,
+    send: (frame) => ws.send(sealFrame(key, HOST_ID, { ...frame, nonce, seq: ++seq })),
     request: (method, path, body, token) =>
       new Promise((resolve) => {
         const id = String(next++)
@@ -269,6 +303,84 @@ describe('经中转远程控制', () => {
     await vi.waitFor(() => expect(statuses).toContain('unauthorized'))
   })
 
+  it('每次重连都重新取 Key：先没有、后来连上账号，自己就连回来了', async () => {
+    let current = ''
+    startHost(() => current, { timing: { maxBackoffMs: 40 } })
+    await vi.waitFor(() => expect(statuses).toContain('unauthorized'))
+    expect(statuses).not.toContain('online')
+    current = 'plan-key'
+    await vi.waitFor(() => expect(statuses).toContain('online'))
+  })
+
+  it('中转没回音（电脑睡过、换了网）：掐掉这条连接重连', async () => {
+    await swapRelay({ autoPong: false })
+    startHost('plan-key', { timing: { pingMs: 40 } })
+    await vi.waitFor(
+      () =>
+        expect(statuses.filter((status) => status === 'online').length).toBeGreaterThanOrEqual(2),
+      { timeout: 5000 }
+    )
+    expect(statuses).toContain('offline')
+  })
+
+  it('账号下的电脑数超了：报 hostLimit，不是含糊的断开；之后慢慢重试，不连着撞', async () => {
+    let connects = 0
+    await swapRelay({ rejectWith: 4029, onHostConnect: () => connects++ })
+    startHost()
+    await vi.waitFor(() => expect(statuses).toContain('hostLimit'))
+    // 普通断线一秒后就重连；这种要等到重连间隔的上限
+    await new Promise((resolve) => setTimeout(resolve, 1300))
+    expect(connects).toBe(1)
+  })
+
+  it('睡醒时 kick：连接是好的就留着，哪怕定时心跳正好到点', async () => {
+    await swapRelay({ pongDelayMs: 30 })
+    startHost('plan-key', { timing: { pingMs: 100, kickPongMs: 200 } })
+    await vi.waitFor(() => expect(statuses).toContain('online'))
+    // 连着 kick 一阵，总有几次落在心跳到点前、pong 还没回来的那一会儿
+    for (let i = 0; i < 40; i++) {
+      host.kick()
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    expect(statuses).not.toContain('offline')
+    expect(statuses.filter((status) => status === 'online')).toHaveLength(1)
+  })
+
+  it('睡醒时 kick：中转没回音就掐掉重连，不等下一拍心跳', async () => {
+    await swapRelay({ autoPong: false })
+    startHost('plan-key', { timing: { pingMs: 60_000, kickPongMs: 40 } })
+    await vi.waitFor(() => expect(statuses).toContain('online'))
+    host.kick()
+    await vi.waitFor(
+      () =>
+        expect(statuses.filter((status) => status === 'online').length).toBeGreaterThanOrEqual(2),
+      { timeout: 5000 }
+    )
+    expect(statuses).toContain('offline')
+  })
+
+  it('睡醒时 kick：正等着下一次重连的马上连', async () => {
+    let current = ''
+    startHost(() => current, { timing: { maxBackoffMs: 60_000 } })
+    await vi.waitFor(() => expect(statuses).toContain('unauthorized'))
+    current = 'plan-key'
+    host.kick()
+    await vi.waitFor(() => expect(statuses).toContain('online'))
+  })
+
+  it('本机服务没起来：请求回 503、推送回关闭，手机不用干等到超时', async () => {
+    startHost('plan-key', { localPort: () => null })
+    await vi.waitFor(() => expect(statuses).toContain('online'))
+    const p = await phone()
+    expect((await p.request('GET', '/rc/info')).status).toBe(503)
+    p.send({ kind: 'ws-open' })
+    await vi.waitFor(() =>
+      expect(p.replies).toContainEqual(expect.objectContaining({ kind: 'ws-close', code: 1011 }))
+    )
+    p.raw.close()
+  })
+
   it('中转说是免费档：报给设置页，经它来的大图请求被本机服务拦下', async () => {
     relayServer.closeAllConnections()
     await new Promise<void>((resolve) => relayServer.close(() => resolve()))
@@ -279,7 +391,7 @@ describe('经中转远程控制', () => {
     const plans: unknown[] = []
     host = new RelayHost({
       url: `ws://${relayOrigin}/relay/host`,
-      authKey: 'plan-key',
+      authKey: () => 'plan-key',
       hostId: HOST_ID,
       relayKey: key,
       localPort: () => local.relayPort,

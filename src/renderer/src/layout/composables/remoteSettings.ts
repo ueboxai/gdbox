@@ -18,6 +18,7 @@ import type {
 import { REMOTE_APPROVAL_MODES } from '@core/shared/remoteAccess'
 import { aiProviderAPI } from '@renderer/api/aiProvider'
 import { agentV3API } from '@renderer/api/agentV3'
+import i18n from '@renderer/i18n'
 import {
   collectKnownProjects,
   libraryProjectRefs,
@@ -32,6 +33,7 @@ import { useChatSidebarStore } from '@renderer/store/modules/chatSidebarStore'
 import { useTabsStore } from '@renderer/store/modules/tabs'
 import { deleteChatSession } from '@renderer/composables/deleteChatSession'
 import { chatHistoryStorage } from '@renderer/utils/chatHistoryStorage'
+import { skillDescription, skillDisplayName } from '@renderer/utils/skillDescription'
 import { buildAgentModelCatalog } from '@renderer/views/Assistant/composables/agentModelSelection'
 import {
   resolvePermissionMode,
@@ -188,13 +190,24 @@ export function createRemoteSettingsPort(
   }
 }
 
-/** 开着的技能，名字和一句说明。读不到就不给（手机上那一栏不显示） */
-async function enabledSkills(): Promise<Array<{ name: string; description: string }>> {
+/**
+ * 开着的技能，名字和一句说明。读不到就不给（手机上那一栏不显示）。
+ * 显示名和说明按桌面当前语言取，和桌面输入框的技能菜单一致；`name` 仍是 `$名字` 插入用的键。
+ */
+async function enabledSkills(): Promise<NonNullable<RemoteOptions['skills']>> {
   try {
     const { skills } = await agentV3API.listSkills()
+    const { t, te } = i18n.global
     return skills
       .filter((skill) => skill.enabled)
-      .map((skill) => ({ name: skill.name, description: skill.description }))
+      .map((skill) => {
+        const label = skillDisplayName(skill, te, t)
+        return {
+          name: skill.name,
+          ...(label !== skill.name ? { label } : {}),
+          description: skillDescription(skill, te, t)
+        }
+      })
   } catch {
     return []
   }

@@ -17,6 +17,7 @@ describe('同时连几台中转', () => {
   it('一台在线就算在线；都不在线先报要用户处理的', () => {
     expect(combinedStatus([entry(US, 'offline'), entry(CN, 'online')])).toBe('online')
     expect(combinedStatus([entry(US, 'offline'), entry(CN, 'unauthorized')])).toBe('unauthorized')
+    expect(combinedStatus([entry(US, 'hostLimit'), entry(CN, 'offline')])).toBe('hostLimit')
     expect(combinedStatus([entry(US, 'connecting'), entry(CN, 'offline')])).toBe('connecting')
     expect(combinedStatus([entry(US, 'offline'), entry(CN, 'offline')])).toBe('offline')
   })

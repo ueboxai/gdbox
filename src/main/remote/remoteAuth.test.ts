@@ -47,6 +47,22 @@ describe('RemoteAuth', () => {
     })
   })
 
+  it('应用刚启动时同时来的几次校验等同一次读盘，后到的不会拿空名单把手机判成未授权', async () => {
+    const file = join(dir, 'devices.json')
+    const first = new RemoteAuth(file, clock)
+    const paired = await first.pair(first.createPairing('read').code, 'Android')
+
+    const restarted = new RemoteAuth(file, clock)
+    const seen = await Promise.all([
+      restarted.verify(paired!.token),
+      restarted.verify(paired!.token),
+      restarted.listDevices()
+    ])
+    expect(seen[0]).toMatchObject({ name: 'Android' })
+    expect(seen[1]).toMatchObject({ name: 'Android' })
+    expect(seen[2]).toHaveLength(1)
+  })
+
   it('吊销之后不认；三十天没用过的自动失效', async () => {
     const auth = new RemoteAuth(join(dir, 'devices.json'), clock)
     const a = await auth.pair(auth.createPairing('read').code, 'A')

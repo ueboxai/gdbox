@@ -29,6 +29,7 @@ export type RemoteRelayStatus =
   | 'offline'
   | 'unauthorized'
   | 'conflict'
+  | 'hostLimit'
   | 'quota'
 
 export interface RemoteRelayState {
@@ -102,8 +103,8 @@ export interface RemoteOptions {
   approvalModes: readonly RemoteApprovalMode[]
   defaultApprovalMode: RemoteApprovalMode
   projects: Array<RemoteProjectRef & { connected: boolean }>
-  /** 开着的技能。手机上插 `$名字` 进消息，和桌面输入框一样 */
-  skills?: Array<{ name: string; description: string }>
+  /** 开着的技能。手机上插 `$名字` 进消息，和桌面输入框一样；`label` 是按桌面语言给的显示名，没有就显示 `name` */
+  skills?: Array<{ name: string; label?: string; description: string }>
 }
 
 /** `GET /rc/chats/:id/settings`：这条对话此刻生效的设置 */

@@ -6,6 +6,9 @@
  *
  * 防重放：每条通道开头这边先发一个随机 nonce，手机之后每帧都要带上它和递增的序号；
  * 中转把旧通道录下来的帧塞进新通道，nonce 对不上，丢掉。
+ *
+ * 断线自己重连。连着的时候每隔一会儿 ping 一次，没等到 pong 就当这条连接已经断了
+ * （电脑睡过一觉、换了网，TCP 不会主动告诉这边），掐掉重连。
  */
 
 import { randomBytes } from 'node:crypto'
@@ -19,6 +22,7 @@ export type RelayStatus =
   | 'online'
   | 'unauthorized'
   | 'conflict'
+  | 'hostLimit'
   | 'offline'
   | 'quota'
 
@@ -32,8 +36,11 @@ export interface RelayPlan {
 export interface RelayHostOptions {
   /** `wss://…/relay/host` */
   url: string
-  /** 给中转校验的 key：Box Plan 的 Key，或自建中转的共享密钥 */
-  authKey: string
+  /**
+   * 给中转校验的 key：Box Plan 的 Key，或自建中转的共享密钥。
+   * 每次连接都重新取：用户重新登录、换了 Key，下一次重连就用上新的。取不到回空串
+   */
+  authKey(): Promise<string> | string
   hostId: string
   relayKey: Buffer
   /** 本机远程控制服务的端口；没在跑回 null */
@@ -41,6 +48,26 @@ export interface RelayHostOptions {
   page: string
   onStatus(status: RelayStatus): void
   onPlan?(plan: RelayPlan): void
+  /** 测试里把几个等待时间调短 */
+  timing?: Partial<RelayTiming>
+}
+
+export interface RelayTiming {
+  /** 多久 ping 一次；下一次 ping 前还没等到 pong 就掐掉 */
+  pingMs: number
+  /** 连上后多久没等到 `ready` 就掐掉重连 */
+  readyMs: number
+  /** 重连间隔的上限；Key 不认、主机数超了、被顶掉时直接用它 */
+  maxBackoffMs: number
+  /** `kick` 后等 pong 的时间：中转一来一回远用不了这么久 */
+  kickPongMs: number
+}
+
+const DEFAULT_TIMING: RelayTiming = {
+  pingMs: 25_000,
+  readyMs: 20_000,
+  maxBackoffMs: 60_000,
+  kickPongMs: 5_000
 }
 
 interface Channel {
@@ -62,7 +89,7 @@ interface PhoneMessage {
   data?: string
 }
 
-const MAX_BACKOFF_MS = 60_000
+const UNREACHABLE = '{"error":"unreachable"}'
 
 export class RelayHost {
   private socket: WebSocket | null = null
@@ -70,51 +97,133 @@ export class RelayHost {
   private stopped = false
   private retry = 0
   private timer: NodeJS.Timeout | null = null
+  private heartbeat: NodeJS.Timeout | null = null
+  private readyTimer: NodeJS.Timeout | null = null
+  private awaitingPong = false
+  /** 中转每来一帧或一个 pong 加一；`kick` 靠它看 ping 之后有没有回音 */
+  private heard = 0
+  /** 每次 connect 加一：取 Key 是异步的，回来时发现已经不是这一次了就作罢 */
+  private attempt = 0
+  private readonly timing: RelayTiming
   /** 中转给的档位；免费档经中转的请求会被本机服务限制 */
   private tier: 'free' | 'plan' = 'free'
 
-  constructor(private readonly options: RelayHostOptions) {}
+  constructor(private readonly options: RelayHostOptions) {
+    this.timing = { ...DEFAULT_TIMING, ...options.timing }
+  }
 
   start(): void {
     this.stopped = false
-    this.connect()
+    void this.connect()
   }
 
   stop(): void {
     this.stopped = true
+    this.attempt += 1
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
+    this.stopHeartbeat()
     this.closeChannels()
     this.socket?.close()
     this.socket = null
   }
 
-  private connect(): void {
+  /**
+   * 电脑睡醒时调：在等重连的马上连；看着还连着的 ping 一下，很快没回音就掐掉重连，
+   * 不等下一拍心跳。ID 冲突那种不会自己好的不动。
+   */
+  kick(): void {
+    if (this.stopped) return
+    const socket = this.socket
+    if (!socket) {
+      if (!this.timer) return
+      clearTimeout(this.timer)
+      this.retry = 0
+      void this.connect()
+      return
+    }
+    if (socket.readyState !== WebSocket.OPEN) return
+    // 自己记有没有回音，不和定时心跳共用一个标记：共用的话这边刚 ping 完心跳正好到点，
+    // 会把好好的连接当成上一拍没回而掐掉
+    const before = this.heard
+    socket.ping()
+    setTimeout(() => {
+      if (this.socket === socket && this.heard === before) socket.terminate()
+    }, this.timing.kickPongMs)
+  }
+
+  private async connect(): Promise<void> {
+    const attempt = ++this.attempt
+    this.timer = null
     this.options.onStatus('connecting')
-    const socket = new WebSocket(this.options.url)
+    const authKey = await Promise.resolve()
+      .then(() => this.options.authKey())
+      .catch(() => '')
+    if (this.stopped || attempt !== this.attempt) return
+    if (!authKey) {
+      // 账号退出了、密钥库读不出来：隔一阵再看，连上账号就能自己恢复
+      this.options.onStatus('unauthorized')
+      this.timer = setTimeout(() => void this.connect(), this.timing.maxBackoffMs)
+      return
+    }
+    const socket = new WebSocket(this.options.url, { handshakeTimeout: this.timing.readyMs })
     this.socket = socket
     socket.on('open', () => {
-      socket.send(
-        JSON.stringify({ t: 'hello', key: this.options.authKey, hostId: this.options.hostId })
-      )
+      socket.send(JSON.stringify({ t: 'hello', key: authKey, hostId: this.options.hostId }))
+      this.startHeartbeat(socket)
     })
-    socket.on('message', (raw) => this.onRelayMessage(String(raw)))
+    socket.on('message', (raw) => {
+      this.awaitingPong = false
+      this.heard += 1
+      this.onRelayMessage(String(raw))
+    })
+    socket.on('pong', () => {
+      this.awaitingPong = false
+      this.heard += 1
+    })
     socket.on('error', () => undefined)
     socket.on('close', (code) => {
       if (this.socket !== socket) return
       this.socket = null
+      this.stopHeartbeat()
       this.closeChannels()
       if (this.stopped) return
       if (code === 4009) {
         this.options.onStatus('conflict')
         return
       }
-      this.options.onStatus(code === 4003 ? 'unauthorized' : 'offline')
-      // 授权失效时慢慢试：用户续了套餐就能自己连回来
-      const delay =
-        code === 4003 ? MAX_BACKOFF_MS : Math.min(1000 * 2 ** this.retry++, MAX_BACKOFF_MS)
-      this.timer = setTimeout(() => this.connect(), delay)
+      this.options.onStatus(
+        code === 4003 ? 'unauthorized' : code === 4029 ? 'hostLimit' : 'offline'
+      )
+      // 这几种马上重连也没用，慢慢试：续了套餐、别的电脑下线了、顶掉这边的那个实例退了，就能自己连回来。
+      // 被顶掉（4010）还快速重连的话，两个实例会互相顶个没完，手机跟着反复掉线
+      const slow = code === 4003 || code === 4029 || code === 4010
+      const delay = slow
+        ? this.timing.maxBackoffMs
+        : Math.min(1000 * 2 ** this.retry++, this.timing.maxBackoffMs)
+      this.timer = setTimeout(() => void this.connect(), delay)
     })
+  }
+
+  private startHeartbeat(socket: WebSocket): void {
+    this.stopHeartbeat()
+    this.awaitingPong = false
+    this.readyTimer = setTimeout(() => socket.terminate(), this.timing.readyMs)
+    this.heartbeat = setInterval(() => {
+      if (this.awaitingPong) {
+        socket.terminate()
+        return
+      }
+      this.awaitingPong = true
+      socket.ping()
+    }, this.timing.pingMs)
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeat) clearInterval(this.heartbeat)
+    if (this.readyTimer) clearTimeout(this.readyTimer)
+    this.heartbeat = null
+    this.readyTimer = null
   }
 
   private reportPlan(message: { used?: number; limit?: number }): void {
@@ -161,6 +270,8 @@ export class RelayHost {
     }
     switch (message.t) {
       case 'ready':
+        if (this.readyTimer) clearTimeout(this.readyTimer)
+        this.readyTimer = null
         this.retry = 0
         this.tier = message.tier === 'plan' ? 'plan' : message.tier === 'free' ? 'free' : 'plan'
         this.reportPlan(message)
@@ -205,7 +316,15 @@ export class RelayHost {
     channel.inSeq = message.seq
 
     const port = this.options.localPort()
-    if (!port) return
+    if (!port) {
+      // 本机服务没起来：明说，别让手机干等到超时
+      if (message.kind === 'req') {
+        this.toPhone(ch, { kind: 'res', id: message.id, status: 503, body: UNREACHABLE })
+      } else if (message.kind === 'ws-open') {
+        this.toPhone(ch, { kind: 'ws-close', code: 1011 })
+      }
+      return
+    }
 
     if (message.kind === 'req') {
       this.toPhone(ch, { kind: 'res', id: message.id, ...(await this.forward(port, message)) })
@@ -258,7 +377,7 @@ export class RelayHost {
       }
       return { status: res.status, body: await res.text() }
     } catch {
-      return { status: 502, body: '{"error":"unreachable"}' }
+      return { status: 502, body: UNREACHABLE }
     }
   }
 }

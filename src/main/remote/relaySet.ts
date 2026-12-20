@@ -11,11 +11,11 @@ export interface RelayEntry {
   plan: RelayPlan | null
 }
 
-/** 有一台在线就算在线；都不在线时先报要用户处理的（Key 不认、ID 冲突、流量用完） */
+/** 有一台在线就算在线；都不在线时先报要用户处理的（Key 不认、ID 冲突、电脑数超了、流量用完） */
 export function combinedStatus(entries: RelayEntry[]): RelayStatus {
   if (entries.some((entry) => entry.status === 'online')) return 'online'
   const problem = entries.find((entry) =>
-    ['unauthorized', 'conflict', 'quota'].includes(entry.status)
+    ['unauthorized', 'conflict', 'hostLimit', 'quota'].includes(entry.status)
   )
   if (problem) return problem.status
   return entries.some((entry) => entry.status === 'connecting') ? 'connecting' : 'offline'

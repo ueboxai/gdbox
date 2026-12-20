@@ -41,16 +41,23 @@ export function normalizePairingCode(raw: unknown): string {
 export class RemoteAuth {
   private devices: StoredDevice[] = []
   private pairings: RemotePairing[] = []
-  private loaded = false
+  private loading: Promise<void> | null = null
 
   constructor(
     private readonly filePath: string,
     private readonly now: () => number = Date.now
   ) {}
 
-  async load(): Promise<void> {
-    if (this.loaded) return
-    this.loaded = true
+  /**
+   * 读盘只做一次，同时来的几个调用等同一次读完。
+   * 不能先标「读过了」再去读：应用刚启动时手机的请求和推送一起到，后到的那个会拿空名单去验令牌，
+   * 把配对好的手机判成未授权
+   */
+  load(): Promise<void> {
+    return (this.loading ??= this.read())
+  }
+
+  private async read(): Promise<void> {
     try {
       const raw = JSON.parse(await fs.readFile(this.filePath, 'utf8')) as { devices?: unknown }
       this.devices = Array.isArray(raw.devices)

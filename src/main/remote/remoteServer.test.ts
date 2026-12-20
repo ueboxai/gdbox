@@ -180,7 +180,10 @@ beforeEach(async () => {
             ]
           } as never)
         : null,
-    upgradeUrl: 'https://plan.example/'
+    upgradeUrl: 'https://plan.example/',
+    instance: 'inst-1',
+    lanEndpoints: () => ['192.168.1.5:17880'],
+    pingMs: 80
   })
   await server.start(0, '127.0.0.1')
   base = `http://127.0.0.1:${server.port}`
@@ -259,6 +262,8 @@ describe('RemoteServer', () => {
       host: hostname()
     })
     expect(info.features).toContain('approvals')
+    // 手机靠这两项认电脑、跟上电脑换过的局域网地址
+    expect(info).toMatchObject({ instance: 'inst-1', lan: ['192.168.1.5:17880'] })
 
     const paired = await pairRaw('read')
     expect(paired).toMatchObject({
@@ -380,6 +385,71 @@ describe('RemoteServer', () => {
     expect(server.port).toBeNull()
     expect(server.relayPort).toBeNull()
     await expect(fetch(`http://127.0.0.1:${relayPort}/rc/info`)).rejects.toThrow()
+  })
+
+  it('断线那会儿冒出来的审批：手机重新连上就补发', async () => {
+    const token = await pair('read')
+    emit({
+      type: 'approval',
+      sessionId: 'agent-1',
+      toolCallId: 't9',
+      toolName: 'write_file',
+      risk: 'write',
+      allowAlways: false
+    })
+    await vi.waitFor(async () => {
+      const chat = (await (await get('/rc/chats/chat1', token)).json()) as { pending: unknown[] }
+      expect(chat.pending).toHaveLength(1)
+    })
+
+    const ws = new WebSocket(`ws://127.0.0.1:${server.port}/rc/events`)
+    const received: Array<Record<string, unknown>> = []
+    ws.on('message', (raw) => received.push(JSON.parse(String(raw))))
+    await new Promise<void>((resolve) => ws.on('open', () => resolve()))
+    ws.send(JSON.stringify({ type: 'auth', token }))
+    await vi.waitFor(() => expect(received).toHaveLength(2))
+    expect(received[0]).toMatchObject({ type: 'ready' })
+    expect(received[1]).toMatchObject({ type: 'approval', chatId: 'chat1', toolCallId: 't9' })
+    ws.close()
+  })
+
+  it('推送连接没回音就掐掉；有回音的留着', async () => {
+    const token = await pair('read')
+    const connect = async (autoPong: boolean): Promise<WebSocket> => {
+      const ws = new WebSocket(`ws://127.0.0.1:${server.port}/rc/events`, { autoPong })
+      await new Promise<void>((resolve) => ws.on('open', () => resolve()))
+      const ready = new Promise<void>((resolve) => ws.once('message', () => resolve()))
+      ws.send(JSON.stringify({ type: 'auth', token }))
+      await ready
+      return ws
+    }
+    const alive = await connect(true)
+    const silent = await connect(false)
+    const code = await new Promise<number>((resolve) => silent.on('close', resolve))
+    expect(code).toBe(1006)
+    // 再过两拍，有回音的那条还在
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(alive.readyState).toBe(WebSocket.OPEN)
+    alive.close()
+  })
+
+  it('推送连接发来超长的帧：只断开这一条，服务照常', async () => {
+    const send = async (authed: boolean): Promise<number> => {
+      const ws = new WebSocket(`ws://127.0.0.1:${server.port}/rc/events`)
+      await new Promise<void>((resolve) => ws.on('open', () => resolve()))
+      if (authed) {
+        const ready = new Promise<void>((resolve) => ws.once('message', () => resolve()))
+        ws.send(JSON.stringify({ type: 'auth', token: await pair('read') }))
+        await ready
+      }
+      const closed = new Promise<number>((resolve) => ws.on('close', (code) => resolve(code)))
+      ws.send('x'.repeat(100 * 1024))
+      return closed
+    }
+    // 没认证的谁都能发，认证过的也一样
+    expect(await send(false)).toBe(1009)
+    expect(await send(true)).toBe(1009)
+    expect((await fetch(`http://127.0.0.1:${server.port}/rc/info`)).status).toBe(200)
   })
 
   it('推送认证失败就断开', async () => {

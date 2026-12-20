@@ -114,7 +114,16 @@ export interface RemoteServerDeps {
   teamState?(agentSessionId: string): Promise<TeamStateView | null>
   /** 免费档升级的页面 */
   upgradeUrl?: string
+  /** 这台电脑上这个应用的标识，重启不变。手机试局域网地址时靠它认出连到的是不是这一台 */
+  instance?: string
+  /** 手机现在能直连的局域网地址（`地址:端口`）；没开局域网回空数组 */
+  lanEndpoints?(): string[]
+  /** 多久查一次推送连接还活着没有，测试里调短 */
+  pingMs?: number
 }
+
+/** 手机没了信号、换了网，这边的连接不会自己断：隔一阵 ping 一次，没回音的掐掉 */
+const WS_PING_MS = 30_000
 
 /** 图的两档尺寸：列表里的缩略图、点开看的大图（经中转也要塞得进 1MB 一帧） */
 const IMAGE_EDGE = { thumb: 360, full: 1280 } as const
@@ -231,6 +240,9 @@ export class RemoteServer {
   private wss: WebSocketServer | null = null
   private unobserve: (() => void) | null = null
   private readonly clients = new Set<WebSocket>()
+  /** 上一拍 ping 过、还没回 pong 的连接 */
+  private readonly unanswered = new WeakSet<WebSocket>()
+  private pingTimer: NodeJS.Timeout | null = null
   private readonly throttle = new AuthThrottle()
   /** 还在等人的审批和反问，晚连上的手机也要看得到 */
   private readonly pending = new Map<string, RemoteEvent>()
@@ -280,6 +292,8 @@ export class RemoteServer {
       // 开不成就让中转照旧走上面那个端口，功能不受影响
       console.warn('[Remote] 中转专用端口没开成:', (error as Error).message)
     }
+    this.pingTimer = setInterval(() => this.pingClients(), this.deps.pingMs ?? WS_PING_MS)
+    this.pingTimer.unref()
     this.unobserve = this.deps.observe((signal) => {
       this.signalQueue = this.signalQueue.then(() => this.onSignal(signal)).catch(() => undefined)
     })
@@ -288,6 +302,8 @@ export class RemoteServer {
   async stop(): Promise<void> {
     this.unobserve?.()
     this.unobserve = null
+    if (this.pingTimer) clearInterval(this.pingTimer)
+    this.pingTimer = null
     for (const client of this.clients) client.terminate()
     this.clients.clear()
     this.wss?.close()
@@ -299,6 +315,17 @@ export class RemoteServer {
     await Promise.all(
       servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve())))
     )
+  }
+
+  private pingClients(): void {
+    for (const client of this.clients) {
+      if (this.unanswered.has(client)) {
+        client.terminate()
+        continue
+      }
+      this.unanswered.add(client)
+      client.ping()
+    }
   }
 
   /** 吊销设备后把它已经连着的推送断掉 */
@@ -680,6 +707,8 @@ export class RemoteServer {
     product: RemoteProduct
     host: string
     features: string[]
+    instance?: string
+    lan: string[]
     tier?: 'free' | 'plan'
     upgradeUrl?: string
   } {
@@ -690,6 +719,8 @@ export class RemoteServer {
       product: this.deps.product,
       host: hostname(),
       features: limited ? FEATURES.filter((feature) => !PAID_FEATURES.has(feature)) : FEATURES,
+      ...(this.deps.instance ? { instance: this.deps.instance } : {}),
+      lan: this.deps.lanEndpoints?.() ?? [],
       ...(viaRelay ? { tier: limited ? ('free' as const) : ('plan' as const) } : {}),
       ...(limited && this.deps.upgradeUrl ? { upgradeUrl: this.deps.upgradeUrl } : {})
     }
@@ -705,6 +736,9 @@ export class RemoteServer {
   }
 
   private acceptClient(ws: WebSocket, ip: string): void {
+    // 对方发来坏帧（超长、格式不对）时 ws 会抛 error，没人接就是未捕获异常，整个应用跟着退出。
+    // 接住就行，ws 自己会把这条连接关掉
+    ws.on('error', () => undefined)
     const timer = setTimeout(() => ws.close(4001, 'auth timeout'), WS_AUTH_TIMEOUT_MS)
     ws.once('message', async (raw) => {
       clearTimeout(timer)
@@ -725,7 +759,10 @@ export class RemoteServer {
       this.clients.add(ws)
       ws.on('close', () => this.clients.delete(ws))
       ws.on('message', () => undefined)
+      ws.on('pong', () => this.unanswered.delete(ws))
       ws.send(JSON.stringify({ type: 'ready', scope: device.scope }))
+      // 断线那会儿冒出来的审批和反问，手机没收到推送：连上就补发，后台的手机才来得及提醒
+      for (const event of this.pending.values()) ws.send(JSON.stringify(event))
     })
   }
 
