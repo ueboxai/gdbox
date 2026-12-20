@@ -2301,52 +2301,60 @@
       "verification": "not-run"
     },
     "e98091a3aef9477d0fe04f80e6c1db71ff6c0e74": {
-      "status": "todo",
+      "status": "ported",
+      "local": "5bb9414039bb75a41661f59a3124916a25ce6c11",
       "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
-      "note": "jsdom 31 升级：依赖升级单独一批做（要 pnpm install，避开别的会话同时跑测试）",
-      "verification": "not-run"
+      "note": "依赖升级",
+      "verification": "typecheck、overrides 同步、audit:prod（无高危）、生产构建通过；全量单测 11106 过，relayPlanSync 两条在满载下超时、单跑 4/4 通过"
     },
     "73387128487f9db15907647c0b6358fee7a9a01c": {
-      "status": "todo",
+      "status": "ported",
+      "local": "5bb9414039bb75a41661f59a3124916a25ce6c11",
       "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
-      "note": "jsdom 31 合并提交，随 e98091a3",
-      "verification": "not-run"
+      "note": "合并提交，随同批依赖升级迁入",
+      "verification": "typecheck、overrides 同步、audit:prod（无高危）、生产构建通过；全量单测 11106 过，relayPlanSync 两条在满载下超时、单跑 4/4 通过"
     },
     "8b8250ea87818045f77c843a53222f1ffad43ebd": {
-      "status": "todo",
+      "status": "ported",
+      "local": "5bb9414039bb75a41661f59a3124916a25ce6c11",
       "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
-      "note": "less-loader 13 升级：依赖升级单独一批做",
-      "verification": "not-run"
+      "note": "依赖升级",
+      "verification": "typecheck、overrides 同步、audit:prod（无高危）、生产构建通过；全量单测 11106 过，relayPlanSync 两条在满载下超时、单跑 4/4 通过"
     },
     "1390953a4f49772b14586fe72b399c3251f33a12": {
-      "status": "todo",
+      "status": "ported",
+      "local": "5bb9414039bb75a41661f59a3124916a25ce6c11",
       "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
-      "note": "less-loader 13 合并提交，随 8b8250ea",
-      "verification": "not-run"
+      "note": "合并提交，随同批依赖升级迁入",
+      "verification": "typecheck、overrides 同步、audit:prod（无高危）、生产构建通过；全量单测 11106 过，relayPlanSync 两条在满载下超时、单跑 4/4 通过"
     },
     "856077d4930b99228d2d1db2949708e65d0e8191": {
-      "status": "todo",
+      "status": "ported",
+      "local": "5bb9414039bb75a41661f59a3124916a25ce6c11",
       "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
-      "note": "开发依赖 7 项（vitest 5.1.2、vue 3.5.46 等）：依赖升级单独一批做",
-      "verification": "not-run"
+      "note": "依赖升级",
+      "verification": "typecheck、overrides 同步、audit:prod（无高危）、生产构建通过；全量单测 11106 过，relayPlanSync 两条在满载下超时、单跑 4/4 通过"
     },
     "49e443c8945be66816d38e1333962c79b7cb2845": {
-      "status": "todo",
+      "status": "ported",
+      "local": "5bb9414039bb75a41661f59a3124916a25ce6c11",
       "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
-      "note": "开发依赖合并提交，随 856077d4",
-      "verification": "not-run"
+      "note": "合并提交，随同批依赖升级迁入",
+      "verification": "typecheck、overrides 同步、audit:prod（无高危）、生产构建通过；全量单测 11106 过，relayPlanSync 两条在满载下超时、单跑 4/4 通过"
     },
     "cbf9d24ce14eeaad55bc283b9a1fcf2d3c908fe5": {
-      "status": "todo",
+      "status": "ported",
+      "local": "5bb9414039bb75a41661f59a3124916a25ce6c11",
       "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
-      "note": "生产依赖 10 项小版本：依赖升级单独一批做",
-      "verification": "not-run"
+      "note": "生产依赖小版本；vis-network 不是 GDBox 的依赖，不迁",
+      "verification": "typecheck、overrides 同步、audit:prod（无高危）、生产构建通过；全量单测 11106 过，relayPlanSync 两条在满载下超时、单跑 4/4 通过"
     },
     "1a937dec6b1b78aab7c695a25d8e1eb37241d1e5": {
-      "status": "todo",
+      "status": "ported",
+      "local": "5bb9414039bb75a41661f59a3124916a25ce6c11",
       "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
-      "note": "webdav 的 minimatch 钉 11.0.13：随生产依赖一批做",
-      "verification": "not-run"
+      "note": "webdav 的 minimatch 钉 11.0.13",
+      "verification": "typecheck、overrides 同步、audit:prod（无高危）、生产构建通过；全量单测 11106 过，relayPlanSync 两条在满载下超时、单跑 4/4 通过"
     },
     "679b779f433608815e593e567915dbc6c2fa66d6": {
       "status": "ported",
