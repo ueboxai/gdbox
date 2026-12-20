@@ -10,8 +10,16 @@ describe('hookActivityNotice', () => {
 
   it('拦下、出错是 warning，写清是哪个 hook 对哪个工具', () => {
     expect(
-      hookActivityNotice({ ...base, kind: 'deny', toolName: 'write_local_file', detail: 'P4 连接超时' })
-    ).toEqual({ message: 'Hook p4_checkout 拦下了 write_local_file：P4 连接超时', level: 'warning' })
+      hookActivityNotice({
+        ...base,
+        kind: 'deny',
+        toolName: 'write_local_file',
+        detail: 'P4 连接超时'
+      })
+    ).toEqual({
+      message: 'Hook p4_checkout 拦下了 write_local_file：P4 连接超时',
+      level: 'warning'
+    })
     expect(hookActivityNotice({ ...base, kind: 'error', detail: '退出码 1' }).level).toBe('warning')
   })
 
@@ -20,7 +28,9 @@ describe('hookActivityNotice', () => {
       message: 'Hook p4_checkout 批准了 write_local_file',
       level: 'info'
     })
-    expect(hookActivityNotice({ ...base, kind: 'updated', toolName: 'write_local_file' }).level).toBe('info')
+    expect(
+      hookActivityNotice({ ...base, kind: 'updated', toolName: 'write_local_file' }).level
+    ).toBe('info')
   })
 
   it('界面是英文就用英文', () => {

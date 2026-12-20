@@ -51,7 +51,9 @@ describe('parseHooksConfig', () => {
 
   it('matcher 锚定整段：editor_play 不顺带认 editor_play_scene', () => {
     const { hooks } = parse({
-      hooks: { PreToolUse: [{ matcher: 'editor_play', hooks: [{ type: 'command', command: 'x' }] }] }
+      hooks: {
+        PreToolUse: [{ matcher: 'editor_play', hooks: [{ type: 'command', command: 'x' }] }]
+      }
     })
     expect(hooks[0].matcher?.test('editor_play')).toBe(true)
     expect(hooks[0].matcher?.test('editor_play_scene')).toBe(false)

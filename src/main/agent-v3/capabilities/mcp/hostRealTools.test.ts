@@ -157,7 +157,10 @@ describe('外部客户端看到的是真实工具', () => {
     expect(instructions).toContain('box_status({sections:["skills"]})')
     expect(instructions).toContain('load_skill')
     expect(names).toEqual(expect.arrayContaining(['box_status', 'load_skill']))
-    const result = await client.callTool({ name: 'box_status', arguments: { sections: ['skills'] } })
+    const result = await client.callTool({
+      name: 'box_status',
+      arguments: { sections: ['skills'] }
+    })
     expect(result.isError).not.toBe(true)
     expect(result.content).toEqual(
       expect.arrayContaining([expect.objectContaining({ text: expect.stringContaining('｜开｜') })])

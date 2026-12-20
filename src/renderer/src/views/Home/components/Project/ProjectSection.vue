@@ -799,8 +799,10 @@ const compareByName = (a: ProjectRecord, b: ProjectRecord): number =>
 
 const compareProjects = (a: ProjectRecord, b: ProjectRecord): number => {
   if (sortMode.value === 'recent') {
-    const timeA = lastOpenedAt.value.get(normalizeProjectDir(a.originPath || a.projectPath)) ?? -Infinity
-    const timeB = lastOpenedAt.value.get(normalizeProjectDir(b.originPath || b.projectPath)) ?? -Infinity
+    const timeA =
+      lastOpenedAt.value.get(normalizeProjectDir(a.originPath || a.projectPath)) ?? -Infinity
+    const timeB =
+      lastOpenedAt.value.get(normalizeProjectDir(b.originPath || b.projectPath)) ?? -Infinity
     if (timeA !== timeB) return timeB > timeA ? 1 : -1
   }
   return compareByName(a, b)

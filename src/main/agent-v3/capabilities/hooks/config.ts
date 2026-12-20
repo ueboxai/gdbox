@@ -161,7 +161,9 @@ export function personalHooksPath(userDataDir: string): string {
  */
 export function projectRootOf(projectPath: string | undefined): string | undefined {
   if (!projectPath) return undefined
-  const root = projectPath.toLowerCase().endsWith('project.godot') ? dirname(projectPath) : projectPath
+  const root = projectPath.toLowerCase().endsWith('project.godot')
+    ? dirname(projectPath)
+    : projectPath
   if (!root || basename(root) === '') return undefined
   return root
 }
