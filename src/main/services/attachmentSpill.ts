@@ -77,14 +77,23 @@ export async function sweepExpiredFiles(dir: string, keepMs: number = KEEP_MS): 
   }
 }
 
-/** 按内容哈希落盘：同一份内容反复发只存一份，路径也稳定 */
+/**
+ * 按内容哈希落盘：同一份内容反复发只存一份，路径也稳定。
+ *
+ * 已经有了就把修改时间刷成现在：清理按修改时间算七天，不刷的话一份八天前存过的文件
+ * 再发一次，刚把路径交给模型，转头就被清掉了。
+ */
 async function writeOnce(dir: string, bytes: Buffer, suffix: string): Promise<string> {
   await fs.mkdir(dir, { recursive: true })
   const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 16)
   const target = path.join(dir, `${hash}${suffix}`)
-  await fs.writeFile(target, bytes, { flag: 'wx' }).catch((error: NodeJS.ErrnoException) => {
-    if (error?.code !== 'EEXIST') throw error
-  })
+  try {
+    await fs.writeFile(target, bytes, { flag: 'wx' })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code !== 'EEXIST') throw error
+    const now = new Date()
+    await fs.utimes(target, now, now)
+  }
   return target
 }
 
@@ -193,7 +202,11 @@ export async function fitDocumentForPrompt(args: {
     `这份文档约 ${tokens} token、${lines} 行，超过单个附件放进对话的上限（${maxTokens} token），正文没有放进对话。`,
     `原文件：${filePath}`,
     ...(textPath === filePath ? [] : [`解析出的文本：${textPath}`]),
-    `需要内容时，先用搜索工具在 ${textPath} 里定位，再用读文件工具按行分段读。没有读到的部分不要当成已读。`
+    `需要内容时，先用搜索工具在 ${textPath} 里定位，再用读文件工具按行分段读。没有读到的部分不要当成已读。`,
+    // 落在临时目录里的（解析出的文本、网页拖来的文件）七天后清掉；用户自己的原文件不归这里管
+    ...(path.resolve(path.dirname(textPath)) === path.resolve(args.dir ?? attachmentTempDir())
+      ? ['这份文本只保留七天，读不到时请用户重新添加这个附件。']
+      : [])
   ].join('\n')
 
   return { success: true, text, referenced: true }

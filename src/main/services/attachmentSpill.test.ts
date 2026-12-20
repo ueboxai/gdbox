@@ -185,6 +185,19 @@ describe('没有路径的文件落盘', () => {
     expect(path.dirname(saved)).toBe(dir)
     expect(path.basename(saved).endsWith('-x.md')).toBe(true)
   })
+
+  it('同一份内容再存一次：刷新修改时间，清理不会把刚交出去的路径删掉', async () => {
+    const dir = path.join(root, 'reuse')
+    const first = await saveAttachmentBuffer('旧报告.md', new Uint8Array([7, 8]), dir)
+    const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000)
+    await fs.utimes(first, eightDaysAgo, eightDaysAgo)
+
+    const again = await saveAttachmentBuffer('旧报告.md', new Uint8Array([7, 8]), dir)
+    await sweepExpiredFiles(dir)
+
+    expect(again).toBe(first)
+    expect([...(await fs.readFile(again))]).toEqual([7, 8])
+  })
 })
 
 describe('过期清理', () => {

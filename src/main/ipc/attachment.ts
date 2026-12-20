@@ -75,9 +75,6 @@ export function registerAttachmentIPC(): void {
   ipcMain.handle(
     'attachment:ingest',
     async (event, args: AttachmentIngestArgs): Promise<AttachmentIngestIpcResult> => {
-      // 解析出的文本和网页拖来的文件都落在临时目录里，顺手清一次过期的。不等它
-      void sweepExpiredFiles(attachmentTempDir())
-
       const source = await resolveSource(args)
       if ('error' in source) {
         return {
@@ -98,6 +95,10 @@ export function registerAttachmentIPC(): void {
           }
         }
       })
+
+      // 解析出的文本和网页拖来的文件都落在临时目录里，顺手清一次过期的。不等它。
+      // 放在这次落盘之后：同时跑的话，刚刷过修改时间的旧文件可能已经被它判成过期
+      void sweepExpiredFiles(attachmentTempDir())
 
       const { imagePaths, ...rest } = result
       if (!imagePaths || imagePaths.length === 0) return rest

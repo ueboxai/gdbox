@@ -490,6 +490,22 @@ function withPin(stored: AiProviderSettings, request: ModelRequest): AiProviderS
     : stored
 }
 
+/**
+ * 这一轮用哪个模型，只定下来、不搭发送链。和 `resolveAgentModel` 同一套挑法。
+ *
+ * 发送前核消息装不装得下要用（见 `promptSize.ts`）：那一步得赶在改执行记录、团队、目标之前，
+ * 被拒的消息不该动会话的状态。
+ */
+export async function resolveAgentSelection(
+  request: ModelRequest = {}
+): Promise<NonNullable<ReturnType<typeof selectModel>>> {
+  const settings = withPin(await readSettings(), request)
+  const role = resolveRoleForRequest(settings, request)
+  const selection = selectModel(settings, getModels(settings), role)
+  if (!selection) throw new ModelNotConfiguredError(describeMissingRole(role), role)
+  return selection
+}
+
 export interface AgentModelHooks {
   /**
    * 用户选的思考档位发不出去，实际用了更低的一档。一次运行只说一次：

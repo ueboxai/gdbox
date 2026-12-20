@@ -1253,6 +1253,9 @@ const api = {
       bounds: { x: number; y: number; width: number; height: number } | null,
       sessionId?: string
     ): void => ipcRenderer.send('agent-browser:set-bounds', bounds, sessionId),
+    /** 嵌入面板当前画面（JPEG data URL），浮层压住面板时垫在下面 */
+    captureEmbedded: (sessionId?: string): Promise<string | null> =>
+      ipcRenderer.invoke('agent-browser:capture-embedded', sessionId),
     /** 关掉当前页面 */
     close: (sessionId?: string): Promise<{ success: boolean }> =>
       ipcRenderer.invoke('agent-browser:close', sessionId),

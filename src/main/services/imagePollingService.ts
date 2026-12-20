@@ -31,8 +31,6 @@ import {
 } from './imageFileType'
 import { generateWithLocalImageModel } from './localImageGeneration'
 import {
-  GPT_IMAGE_PROVIDER,
-  GPT_IMAGE_MODEL,
   declaredImageCapability,
   normalizeImageQuality,
   normalizeImageResolutionForModel,

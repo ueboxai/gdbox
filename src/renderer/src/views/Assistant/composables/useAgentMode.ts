@@ -23,6 +23,7 @@ import { isDuplicateNotify, NOTIFY_DEDUP_WINDOW_MS } from './notifyDedup'
 import {
   describeStartupError,
   describeSteerRejection,
+  draftAfterTooLarge,
   startupErrorActionButtons
 } from './agentControlHandlers'
 import { createAgentModeHandlers } from './useAgentModeHandlers'
@@ -917,6 +918,14 @@ export function useAgentMode(params: UseAgentModeParams) {
               actionButtons: startupErrorActionButtons(error, t)
             })
             message.error(readable)
+            // 太长没发出去：话放回输入框，用户删改后重发，不用从气泡里往外抄
+            if (error?.code === 'PROMPT_TOO_LARGE') {
+              const draft = draftAfterTooLarge(
+                chatMsgStore.getMessages(chatSid),
+                chatStore.getDraft(chatSid)
+              )
+              if (draft !== undefined) chatStore.setDraft(chatSid, draft)
+            }
             if (currentSessionId.value === agentSessionId) {
               currentAgentController.value = null
               currentAgentProcess.value = []

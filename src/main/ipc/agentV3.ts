@@ -129,6 +129,7 @@ import {
   invalidateProviderCache,
   listThinkingLevels,
   resolveAgentModel,
+  resolveAgentSelection,
   type ThinkingLevelChoice
 } from '../agent-v3/core/streamFn'
 import {
@@ -1109,6 +1110,25 @@ export function registerAgentV3IPC(): void {
       )
       if (sessionModel.pin) ctx.modelRequest = { ...ctx.modelRequest, pin: sessionModel.pin }
       /*
+       * 这条消息当前模型一次装不下，就在这里拒掉：发出去必然被厂商拒，而它一旦落进
+       * transcript 就每轮重发，「继续尝试」也救不回来（见 promptSize.ts）。
+       * 要赶在下面改执行记录、换团队 / 目标之前 —— 没发出去的消息不该动会话的状态。
+       */
+      const tooLarge = oversizedPrompt(
+        promptText,
+        (await resolveAgentSelection(ctx.modelRequest)).model
+      )
+      if (tooLarge) {
+        const reason = describeOversizedPrompt(tooLarge)
+        console.warn(`[AgentV3] 会话 ${sessionId} ${reason}`)
+        notifyAgentRun({ type: 'error', sessionId, message: reason })
+        return {
+          success: false,
+          code: 'PROMPT_TOO_LARGE' satisfies AgentStartRejectionCode,
+          error: reason
+        }
+      }
+      /*
        * 工作室是**跨轮**的：`/team` 开过之后，用户后面随口插的每一句都还在团队里。
        * 交付闸的提醒次数按真人消息清零 —— 用户说了新话，就该重新给制作人两次机会。
        */
@@ -1230,22 +1250,6 @@ export function registerAgentV3IPC(): void {
       run.agent = agent
       run.selection = selection
       run.controller.signal.throwIfAborted()
-      /*
-       * 这条消息当前模型一次装不下，就在进内核之前拒掉：发出去必然被厂商拒，而它一旦
-       * 落进 transcript 就每轮重发，「继续尝试」也救不回来（见 promptSize.ts）。
-       * 放在这里是因为要等模型定下来才知道窗口多大。
-       */
-      const tooLarge = oversizedPrompt(promptText, selection.model)
-      if (tooLarge) {
-        const reason = describeOversizedPrompt(tooLarge)
-        console.warn(`[AgentV3] 会话 ${sessionId} ${reason}`)
-        notifyAgentRun({ type: 'error', sessionId, message: reason })
-        return {
-          success: false,
-          code: 'PROMPT_TOO_LARGE' satisfies AgentStartRejectionCode,
-          error: reason
-        }
-      }
       console.log(
         `[AgentV3] 会话 ${sessionId} 启动：model=${selection.providerId}/${selection.modelId} ` +
           `role=${selection.role} tools=${tools.length} ueConnected=${ctx.ueConnected} ` +

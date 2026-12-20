@@ -62,6 +62,32 @@ const STARTUP_ERROR_COPY: Record<string, string> = {
   PROMPT_TOO_LARGE: 'assistant.agentMode.promptTooLarge'
 } satisfies Record<AgentStartRejectionCode, string>
 
+/**
+ * 因为太长没发出去的那条消息，回输入框时的草稿。
+ *
+ * 取的是最后一条用户气泡里的文字（也就是用户自己写的那段，不含渲染层拼上的上下文），
+ * 输入框里已经有字的接在后面。气泡里没有文字（只发了图）回 undefined。
+ */
+export function draftAfterTooLarge(
+  messages: ReadonlyArray<{ role?: string; content?: unknown }>,
+  currentDraft: string
+): string | undefined {
+  const last = [...messages].reverse().find((item) => item.role === 'user')
+  const content = last?.content
+  const text = (
+    typeof content === 'string'
+      ? content
+      : Array.isArray(content)
+        ? content
+            .filter((part) => part?.type === 'text' && typeof part.text === 'string')
+            .map((part) => part.text as string)
+            .join('\n')
+        : ''
+  ).trim()
+  if (!text) return undefined
+  return currentDraft.trim() ? `${text}\n\n${currentDraft}` : text
+}
+
 /** 启动失败挂在气泡上的按钮：没配模型时给「打开模型设置」，和 401、余额不足一致 */
 export function startupErrorActionButtons(
   error: { code?: string } | null | undefined,

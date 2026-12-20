@@ -92,6 +92,13 @@ vi.mock('../agent-v3/core/streamFn', () => ({
     models: {},
     summaryModel: {},
     selection: { model: { contextWindow: 10000 } }
+  }),
+  // 和 beforeEach 里 createUnrealAgent 回的那个是同一个模型：窗口 1000
+  resolveAgentSelection: async () => ({
+    providerId: 'faux',
+    modelId: 'test',
+    role: 'agent',
+    model: { contextWindow: 1000 }
   })
 }))
 vi.mock('../agent-v3/core/compaction', () => ({
@@ -689,6 +696,9 @@ describe('消息太长', () => {
     expect(String(result.error)).toContain('4500')
     expect(agent.prompt).not.toHaveBeenCalled()
     expect(mock.append).not.toHaveBeenCalled()
+    // 执行记录也不动：没发出去的消息不该换掉会话的团队、目标和归属
+    expect(mock.saveOptions).not.toHaveBeenCalled()
+    expect(mock.create).not.toHaveBeenCalled()
   })
 
   it('execute：被拒之后这条对话没有被占住，换一条短的照常发', async () => {

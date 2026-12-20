@@ -746,8 +746,7 @@ First work out why the install failed from the output above. If you can run comm
       summaryDesc:
         "For summaries, titles, and intent classification. Uses the current chat's model or the main model if unconfigured.",
       subtask: 'Subtasks',
-      subtaskDesc:
-        'Subtasks the assistant hands off run on this model. Same as the main chat if unset.',
+      subtaskDesc: 'Subtasks the assistant hands off run on this model.',
       embedding: 'Embedding',
       embeddingDesc: 'Index knowledge base content for the assistant to search.',
       embeddingMore:

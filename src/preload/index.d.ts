@@ -2788,6 +2788,8 @@ declare global {
         bounds: { x: number; y: number; width: number; height: number } | null,
         sessionId?: string
       ) => void
+      /** 嵌入面板当前画面（JPEG data URL），浮层压住面板时垫在下面 */
+      captureEmbedded: (sessionId?: string) => Promise<string | null>
       /** 关掉当前页面 */
       close: (sessionId?: string) => Promise<{ success: boolean }>
       /** 查询状态；进入对话时传 restore 恢复已保存页面 */

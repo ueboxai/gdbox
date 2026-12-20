@@ -96,7 +96,8 @@ vi.mock('../agent-v3/core/streamFn', () => ({
     models: {},
     summaryModel: {},
     selection: { model: { contextWindow: 10000 } }
-  })
+  }),
+  resolveAgentSelection: async () => ({ model: { contextWindow: 10000 } })
 }))
 vi.mock('../agent-v3/core/compaction', () => ({
   compactMessages: mock.compact,

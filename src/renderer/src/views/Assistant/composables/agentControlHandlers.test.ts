@@ -8,6 +8,7 @@ import {
   createAgentControlHandlers,
   describeStartupError,
   describeSteerRejection,
+  draftAfterTooLarge,
   isAgentNetworkError,
   startupErrorActionButtons
 } from './agentControlHandlers'
@@ -123,6 +124,25 @@ describe('describeStartupError', () => {
  * 输入框那条内容放回了输入框（`restored`），排队那条留在队列里照发
  * （`queued`）。一律「插话失败」会把留在队列里那条说成丢了。
  */
+describe('draftAfterTooLarge', () => {
+  it('取最后一条用户气泡的文字，接在输入框已有的字前面', () => {
+    const messages = [
+      { role: 'user', content: '旧的一句' },
+      { role: 'assistant', content: '回复' },
+      { role: 'user', content: [{ type: 'text', text: '很长的日志' }, { type: 'image_url' }] },
+      { role: 'assistant', content: '错误：太长' }
+    ]
+    expect(draftAfterTooLarge(messages, '')).toBe('很长的日志')
+    expect(draftAfterTooLarge(messages, '刚打的字')).toBe('很长的日志\n\n刚打的字')
+  })
+
+  it('只发了图、没有文字时不动输入框', () => {
+    expect(draftAfterTooLarge([{ role: 'user', content: [{ type: 'image_url' }] }], 'x')).toBe(
+      undefined
+    )
+  })
+})
+
 describe('describeSteerRejection', () => {
   /*
    * 同 describeStartupError：文案是从表里查的，`usedKeyCoverage` 扫不到
