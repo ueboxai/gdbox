@@ -1291,11 +1291,26 @@ describe('图片地址的取回', () => {
     expect(calls).toHaveLength(1)
   })
 
-  it('超大的图片被挡下，而不是把主进程内存吃干', async () => {
-    stubWithDownload(
-      { data: [{ url: 'https://cdn.example.com/huge.png' }] },
-      Buffer.alloc(33 * 1024 * 1024)
-    )
+  /** Nano Banana 3 的 8K 实测 40–112MB 一张，钱在出图时已经扣了，取不回来就白花 */
+  it('几十 MB 的 8K 图照常取回', async () => {
+    const bytes = Buffer.alloc(48 * 1024 * 1024)
+    stubWithDownload({ data: [{ url: 'https://cdn.example.com/8k.png' }] }, bytes)
+
+    const [image] = await generateImages({ prompt: 'x' })
+    expect(Buffer.from(image.base64, 'base64').byteLength).toBe(bytes.byteLength)
+  })
+
+  it('声明的大小超过上限就不下载，而不是把主进程内存吃干', async () => {
+    vi.stubGlobal('fetch', async (input: unknown) => {
+      if (String(input).startsWith('https://cdn.example.com/')) {
+        return new Response(Buffer.from([1, 2, 3]), {
+          headers: { 'content-length': String(300 * 1024 * 1024) }
+        })
+      }
+      return new Response(JSON.stringify({ data: [{ url: 'https://cdn.example.com/huge.png' }] }), {
+        headers: { 'content-type': 'application/json' }
+      })
+    })
 
     await expect(generateImages({ prompt: 'x' })).rejects.toThrow(/上限/)
   })

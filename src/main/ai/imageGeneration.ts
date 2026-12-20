@@ -387,10 +387,12 @@ export async function resolveImageBinding(
 /**
  * 从厂商 URL 取回的单张图片的大小上限。
  *
- * 这个数据来自**厂商响应里的地址**，不是我们自己给的，所以要有个头。
- * 32MB 远大于任何一张 4K 出图，同时挡住「一个坏掉的地址把主进程内存吃干」。
+ * 这个数据来自**厂商响应里的地址**，不是我们自己给的，所以要有个头，挡住
+ * 「一个坏掉的地址把主进程内存吃干」。但它得装得下真实出图：Nano Banana 3 的 8K
+ * 实测 40–112MB 一张（4K 也到了 31MB），原来的 32MB 把这些钱已经花了的图全挡在门外。
+ * 8192×8192 的 RGBA 不压缩也就 268MB，256MB 够装下任何一张能用的图。
  */
-const MAX_REMOTE_IMAGE_BYTES = 32 * 1024 * 1024
+const MAX_REMOTE_IMAGE_BYTES = 256 * 1024 * 1024
 
 async function downloadAsBase64(url: string, signal?: AbortSignal): Promise<string> {
   const response = await fetch(url, signal ? { signal } : {})
