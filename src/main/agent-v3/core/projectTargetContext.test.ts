@@ -443,6 +443,19 @@ describe('retargetToProject —— 工具自己打开工程之后把这一轮切
     })
   })
 
+  it('没切成的工程后来连上，原目标断线重连时认回原工程', () => {
+    projects.push({ connectionId: 'conn-a', projectPath: 'I:/Dev/A', isConnected: true })
+    runWithTargetConnectionId({ connectionId: 'conn-a', projectPath: 'I:/Dev/A' }, () => {
+      expect(retargetToProject('I:/Dev/B')).toMatchObject({ reason: 'not-connected' })
+
+      projects.push({ connectionId: 'conn-b', projectPath: 'I:/Dev/B', isConnected: true })
+      projects.splice(0, 1)
+      projects.push({ connectionId: 'conn-a2', projectPath: 'I:/Dev/A', isConnected: true })
+
+      expect(getTargetConnectionId()).toBe('conn-a2')
+    })
+  })
+
   it('记下待切目标之后会话被改挂到别的工程，就不再切过去', () => {
     withBinding(null, {}, () => {
       retargetToProject('I:/Dev/B')

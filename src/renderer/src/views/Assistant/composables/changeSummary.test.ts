@@ -126,6 +126,76 @@ describe('summarizeChanges', () => {
     ])
   })
 
+  it('子任务里写的文件跟着 task 的结果进台账', () => {
+    const items: AgentProcessItem[] = [
+      call('task', { prompt: '写一个玩家脚本' }),
+      {
+        type: 'tool-result',
+        data: {
+          toolName: 'task',
+          isError: false,
+          result: {
+            text: 'done',
+            changes: [
+              {
+                toolName: 'write_local_file',
+                args: { path: 'D:/Proj/player.gd', content: '...' },
+                risk: 'mutating',
+                isError: false
+              },
+              {
+                toolName: 'edit_local_file',
+                args: { path: 'D:/Proj/enemy.gd' },
+                risk: 'mutating',
+                isError: true
+              }
+            ]
+          }
+        },
+        timestamp: 2
+      }
+    ]
+
+    const changes = summarizeChanges(items, { ...RISKS, task: 'safe' })
+
+    expect(changes.map((change) => [change.toolName, change.target, change.failed])).toEqual([
+      ['write_local_file', 'D:/Proj/player.gd', false],
+      ['edit_local_file', 'D:/Proj/enemy.gd', true]
+    ])
+    expect(groupChanges(changes).every((group) => group.local)).toBe(true)
+  })
+
+  it('task 失败了也读子任务交回的改动', () => {
+    const items: AgentProcessItem[] = [
+      call('task', { prompt: '整理脚本' }),
+      {
+        type: 'tool-result',
+        data: {
+          toolName: 'task',
+          isError: true,
+          // 失败时 result 是错误文本，清单在旁边（见 agentEventDispatcher 的 failedChanges）
+          result: '模型出错',
+          changes: [
+            {
+              toolName: 'write_local_file',
+              args: { path: 'D:/Proj/player.gd', content: '...' },
+              risk: 'mutating',
+              isError: false,
+              result: { ok: true }
+            }
+          ]
+        },
+        timestamp: 2
+      }
+    ]
+
+    const changes = summarizeChanges(items, { ...RISKS, task: 'safe' })
+
+    expect(changes.map((change) => [change.toolName, change.target, change.failed])).toEqual([
+      ['write_local_file', 'D:/Proj/player.gd', false]
+    ])
+  })
+
   it('失败的调用标出来，别读成已经改了', () => {
     const items = [call('delete_note', { name: '设计' }), result('delete_note', true)]
 

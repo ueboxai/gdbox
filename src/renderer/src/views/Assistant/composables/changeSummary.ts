@@ -567,6 +567,18 @@ export function summarizeChanges(
   const entries: ChangeEntry[] = []
 
   for (const item of items) {
+    // 子任务里的写操作不在这份过程日志里，跟着 `task` 的结果交回来。
+    // 子任务被停下、出错时也交回已经做了的那些，所以 `task` 失败了也要读
+    if (item.type === 'tool-result') {
+      for (const change of readSubtaskChanges(item)) {
+        if (!RISKS.has(change.risk) || change.risk === 'safe') continue
+        pushCallEntries(entries, change.toolName, change.args, change.risk, {
+          isError: change.isError === true,
+          result: change.result
+        })
+      }
+      continue
+    }
     if (item.type !== 'tool-call') continue
 
     const call = readToolCall(item)
@@ -585,36 +597,7 @@ export function summarizeChanges(
     const risk = call.risk ?? declared
     if (risk === 'safe') continue
 
-    const paired = resultsByTool.get(call.name)?.[index]
-    const failed = paired?.isError === true
-    const detail = extractChangeDetail(call.name, call.args)
-
-    const entry: ChangeEntry = {
-      toolName: call.name,
-      risk,
-      // 编辑器操作的 path 是「打开哪个场景」，不是改了哪个文件，见 EDITOR_ACTION_TOOLS
-      target: isEditorAction(call.name) ? '' : extractChangeTarget(call.args),
-      reversible: isReversibleCall(call.name, call.args),
-      failed
-    }
-    // detail 挂在后面而不是放进字面量：历史消息里存的是没有 detail 的旧条目，
-    // 两边结构要保持「可选字段缺席」一致
-    if (detail) entry.detail = detail
-
-    // 返回值是事实，参数只是意图。失败的调用没有返回值可读，退回参数那一行
-    const outcomes = failed ? null : extractChangeOutcomes(call.name, paired?.result)
-    if (outcomes === null) {
-      entries.push(entry)
-      continue
-    }
-
-    for (const outcome of outcomes) {
-      entries.push({
-        ...entry,
-        target: outcome.target,
-        ...(outcome.created ? { created: true } : {})
-      })
-    }
+    pushCallEntries(entries, call.name, call.args, risk, resultsByTool.get(call.name)?.[index])
   }
 
   return entries
@@ -633,6 +616,81 @@ function basenameOf(target: string): string {
 function stemOf(name: string): string {
   const dot = name.lastIndexOf('.')
   return dot > 0 ? name.slice(0, dot) : name
+}
+
+/** `task` 结果里的结果可能是对象，也可能是序列化过的 JSON 字符串 */
+function parseMaybeJson(value: unknown): unknown {
+  if (typeof value !== 'string') return value
+  try {
+    return JSON.parse(value)
+  } catch {
+    return undefined
+  }
+}
+
+/** `task` 结果里的 `changes`（见主进程 `SubAgentResult.changes`） */
+function readSubtaskChanges(
+  item: AgentProcessItem
+): Array<{ toolName: string; args: unknown; risk: ToolRisk; isError?: boolean; result?: unknown }> {
+  const data = item.data as { toolName?: unknown; result?: unknown; changes?: unknown } | undefined
+  if (data?.toolName !== 'task') return []
+  const result = parseMaybeJson(data.result)
+  // 失败时 result 是错误文本，清单在旁边的 changes 上
+  const changes = data.changes ?? (isPlainObject(result) ? result.changes : undefined)
+  if (!Array.isArray(changes)) return []
+  return changes.filter(
+    (
+      change
+    ): change is {
+      toolName: string
+      args: unknown
+      risk: ToolRisk
+      isError?: boolean
+      result?: unknown
+    } =>
+      isPlainObject(change) &&
+      typeof change.toolName === 'string' &&
+      typeof change.risk === 'string'
+  )
+}
+
+/** 一次写工具调用记进台账：一行，或按返回值展开成动到的几样东西 */
+function pushCallEntries(
+  entries: ChangeEntry[],
+  toolName: string,
+  args: unknown,
+  risk: ToolRisk,
+  paired: { isError: boolean; result: unknown } | undefined
+): void {
+  const failed = paired?.isError === true
+  const detail = extractChangeDetail(toolName, args)
+
+  const entry: ChangeEntry = {
+    toolName,
+    risk,
+    // 编辑器操作的 path 是「打开哪个场景」，不是改了哪个文件，见 EDITOR_ACTION_TOOLS
+    target: isEditorAction(toolName) ? '' : extractChangeTarget(args),
+    reversible: isReversibleCall(toolName, args),
+    failed
+  }
+  // detail 挂在后面而不是放进字面量：历史消息里存的是没有 detail 的旧条目，
+  // 两边结构要保持「可选字段缺席」一致
+  if (detail) entry.detail = detail
+
+  // 返回值是事实，参数只是意图。失败的调用没有返回值可读，退回参数那一行
+  const outcomes = failed ? null : extractChangeOutcomes(toolName, paired?.result)
+  if (outcomes === null) {
+    entries.push(entry)
+    return
+  }
+
+  for (const outcome of outcomes) {
+    entries.push({
+      ...entry,
+      target: outcome.target,
+      ...(outcome.created ? { created: true } : {})
+    })
+  }
 }
 
 /**

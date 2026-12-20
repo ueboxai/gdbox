@@ -183,7 +183,8 @@ export function createAgentStreamHandlers(
           ...(data.toolCallId ? { toolCallId: data.toolCallId } : {}),
           // 「本轮改动」要靠它区分「改了」和「想改但失败了」
           isError: data.isError === true,
-          result: data.result
+          result: data.result,
+          ...(data.changes ? { changes: data.changes } : {})
         },
         timestamp: Date.now()
       },

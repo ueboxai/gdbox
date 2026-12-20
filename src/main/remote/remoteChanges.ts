@@ -9,7 +9,7 @@
 import {
   fileDiff,
   mergeFileChanges,
-  readFileChange,
+  fileChangesInResult,
   type FileChange
 } from '../../shared/fileChange'
 
@@ -48,8 +48,9 @@ export function fileChangesOf(process: unknown): FileChange[] {
   if (!Array.isArray(process)) return []
   const changes: FileChange[] = []
   for (const item of process) {
-    if (item?.type !== 'tool-result' || item.data?.isError) continue
-    let result: unknown = item.data?.result
+    if (item?.type !== 'tool-result') continue
+    // 失败的 task：result 是错误文本，子任务写下的清单在 changes 上
+    let result: unknown = item.data?.changes ? { changes: item.data.changes } : item.data?.result
     if (typeof result === 'string') {
       try {
         result = JSON.parse(result)
@@ -57,8 +58,7 @@ export function fileChangesOf(process: unknown): FileChange[] {
         continue
       }
     }
-    const change = readFileChange((result as { fileChange?: unknown } | null)?.fileChange)
-    if (change) changes.push(change)
+    changes.push(...fileChangesInResult(result, item.data?.toolName, item.data?.isError === true))
   }
   return mergeFileChanges(changes)
 }

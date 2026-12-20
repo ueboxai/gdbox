@@ -22,6 +22,8 @@ export interface ToolResultEvent {
   result: any
   /** 工具是否执行失败；「本轮改动」靠它区分「改了」和「想改但失败了」 */
   isError?: boolean
+  /** 失败的 `task` 交回的子任务改动清单 */
+  changes?: unknown[]
   sessionId?: string
 }
 

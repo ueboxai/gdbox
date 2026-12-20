@@ -625,7 +625,7 @@ import AppButton from '@renderer/components/AppButton.vue'
 import { useReadAloud } from '../composables/useReadAloud'
 import { useFileReview } from '../composables/useFileReview'
 import {
-  readFileChange,
+  fileChangesInResult,
   mergeFileChanges,
   fileDiff,
   type FileChange
@@ -1424,8 +1424,9 @@ const fileGroups = computed(() => changeGroups.value.filter((group) => group.loc
 const fileDiffs = computed(() => {
   const changes: FileChange[] = []
   for (const item of props.agentProcess ?? []) {
-    if (item.type !== 'tool-result' || item.data?.isError) continue
-    let result = item.data?.result
+    if (item.type !== 'tool-result') continue
+    // 失败的 task：result 是错误文本，子任务写下的清单在 changes 上
+    let result = item.data?.changes ? { changes: item.data.changes } : item.data?.result
     if (typeof result === 'string') {
       try {
         result = JSON.parse(result)
@@ -1433,8 +1434,7 @@ const fileDiffs = computed(() => {
         continue
       }
     }
-    const change = readFileChange((result as { fileChange?: unknown } | undefined)?.fileChange)
-    if (change) changes.push(change)
+    changes.push(...fileChangesInResult(result, item.data?.toolName, item.data?.isError === true))
   }
   return mergeFileChanges(changes)
 })

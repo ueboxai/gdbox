@@ -37,6 +37,7 @@ import { defineTool, effectiveRisk, type UnrealAgentTool } from '../../tools/def
 import { JOB_SEP, releaseAll, runWithLockOwner } from '../assetLock'
 import { ACCEPTANCE_JUDGES } from '../goalLoop'
 import {
+  getCallTargetProjectPath,
   getTargetProjectPath,
   runWithTargetConnectionId,
   type TargetProjectRef
@@ -428,7 +429,7 @@ export function createExternalTeamSession(deps: ExternalTeamDeps): ExternalTeamS
     const projectPath = b.projectPath
     // 调用方自己用 `_meta.unrealBox` 点了工程（CLI）就听它的
     const inProject =
-      projectPath && !getTargetProjectPath()
+      projectPath && !getCallTargetProjectPath()
         ? () => runWithTargetConnectionId(deps.resolveTarget(projectPath), fn)
         : fn
     if (b.role === 'member' && b.owner) {

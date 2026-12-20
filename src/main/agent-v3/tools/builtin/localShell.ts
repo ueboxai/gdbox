@@ -286,6 +286,10 @@ export function createShellTool(): UnrealAgentTool<never> {
       '它们更快，没有 shell 的机器上也能用。\n' +
       '【检查和试玩不用这个】查脚本和场景报错用 godot_check，试玩用 godot_run，截图用 godot_screenshot —— ' +
       '它们自己找 Godot、先导入素材、把日志整理成带文件名和行号的报错。\n' +
+      // 真机记录里模型常用 `cat > x.py << EOF` 写脚本和代码。命令行没有改前改后的快照，
+      // 这样写的文件进不了「本轮改动」，用户看不到改了哪些文件
+      '【写文件不用这个】新建或覆盖文件用 write_local_file，改文件用 edit_local_file，' +
+      '不要用 cat >、heredoc、echo 重定向、Set-Content 写文件 —— 那样写的文件不会出现在用户的改动清单里。\n' +
       // 杀进程会丢未保存的内容，所以默认不做；但编辑器卡死时用户同意了，就没有理由让他自己去开任务管理器
       '【编辑器卡死】用户同意丢未保存内容时才结束 Godot 进程。\n' +
       // 2026-09-26 真机反馈：`powershell -Command "… $_.IsReadOnly …"` 连试三次，$_ 每次都被

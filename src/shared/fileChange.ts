@@ -44,6 +44,31 @@ export function readFileChange(value: unknown): FileChange | undefined {
   return change as FileChange
 }
 
+/**
+ * 一次工具结果里的文件快照：工具自己的 `fileChange`，加上 `task` 子任务交回的
+ * `changes[].fileChange`（子任务里写的文件，见主进程 `runSubAgent`）。
+ *
+ * `changes` 只认 `task` 的：别的工具也可能有个叫 `changes` 的字段，意思不一样。
+ * 失败的 `task` 也读 —— 子任务被停下前写下的文件照样在盘上
+ */
+export function fileChangesInResult(
+  result: unknown,
+  toolName: unknown,
+  isError: boolean
+): FileChange[] {
+  if (!result || typeof result !== 'object') return []
+  const record = result as { fileChange?: unknown; changes?: unknown }
+  const own = isError ? undefined : readFileChange(record.fileChange)
+  const nested =
+    toolName === 'task' && Array.isArray(record.changes)
+      ? record.changes.flatMap((item) => {
+          const change = readFileChange((item as { fileChange?: unknown } | null)?.fileChange)
+          return change ? [change] : []
+        })
+      : []
+  return own ? [own, ...nested] : nested
+}
+
 /** Bounded LCS: large rewrites use a replacement block instead of quadratic work. */
 export function fileDiff(before: string, after: string): DiffLine[] {
   const split = (text: string): string[] => text.match(/[^\n]*\n|[^\n]+$/g) ?? []

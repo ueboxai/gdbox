@@ -100,6 +100,8 @@ interface ToolResultData {
   toolCallId?: string
   result: unknown
   isError?: boolean
+  /** 失败的 `task` 交回的子任务改动清单（`result` 那时是错误文本） */
+  changes?: unknown[]
   sessionId?: string
 }
 
@@ -430,7 +432,8 @@ export function initAgentEventDispatcher(): void {
         toolName: data.toolName,
         isError: data.isError,
         // 界面优先展示结构化结果；工具没给 details 时退回文本，至少有东西可显示
-        result: data.isError ? data.text || data.details : (data.details ?? data.text)
+        result: data.isError ? data.text || data.details : (data.details ?? data.text),
+        ...(data.isError ? failedChanges(data.details) : {})
       })
     }
   )
@@ -946,4 +949,10 @@ export function findActiveSessionByChatSid(chatSid: string): string | null {
     }
   }
   return null
+}
+
+/** 失败的结果只显示错误文本，子任务失败前写下的改动另外带上，不然「本轮改动」看不到 */
+function failedChanges(details: unknown): { changes?: unknown[] } {
+  const changes = (details as { changes?: unknown } | null | undefined)?.changes
+  return Array.isArray(changes) && changes.length > 0 ? { changes } : {}
 }

@@ -44,7 +44,13 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import type { AgentToolResult } from '@earendil-works/pi-agent-core'
 
-import { runWithTargetConnectionId } from '../../core/projectTargetContext'
+import {
+  createTargetStore,
+  disconnectedPinnedProject,
+  runWithTargetConnectionId,
+  runWithTargetStore,
+  type TargetStore
+} from '../../core/projectTargetContext'
 import { readTeamSeat, runWithTeamSeat } from '../../core/team/teamSeatContext'
 import type { UnrealAgentTool } from '../../tools/defineTool'
 import { needsEditor } from '../../tools/toolNames'
@@ -99,6 +105,14 @@ interface Session {
   inFlight: number
   /** 会话结束时要收的尾（见 `McpSessionSetup.dispose`）。只调一次，调完清掉 */
   dispose?: () => void | Promise<void>
+  /**
+   * 这条会话选定的工程：`open_project` 切过去之后记在这里，之后不带 `_meta` 目标的调用都发往它。
+   *
+   * 不记的话，第三方客户端（Codex / Claude Code）每次调用都没有目标，两个编辑器同时在线时
+   * 一条引擎命令都发不出去，`open_project` 也切不过去（issue #96）。
+   * 每次调用都跑在这同一个对象上，切目标当场对整条会话生效。`perCallTarget` 的会话没有它
+   */
+  target?: TargetStore
 }
 
 export interface McpServerHostOptions {
@@ -137,6 +151,11 @@ export interface McpSessionSetup {
    * 外部团队的队员连接靠它把没交回的活收成「停下」、放掉文件锁
    */
   dispose?: () => void | Promise<void>
+  /**
+   * 不在会话上记目标，每次调用各管各的。混合团队的制作人用：队员的活从制作人的调用里派出去，
+   * 共用一份会话目标的话，制作人开过的工程会顶掉团队的工程，队员切工程也会改到制作人头上
+   */
+  perCallTarget?: boolean
 }
 
 export interface McpSessionRequest {
@@ -365,6 +384,7 @@ export class McpServerHost {
     const setup = await this.setupSession(session, sessionId, clientCapabilities, profile)
     session.tools = setup.tools
     if (setup.dispose) session.dispose = setup.dispose
+    if (!setup.perCallTarget) session.target = createTargetStore()
 
     session.transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => sessionId,
@@ -548,9 +568,6 @@ export class McpServerHost {
     const callId = `mcp-${randomUUID()}`
 
     try {
-      // 没指定目标就**不进上下文**，保持与改动之前完全一致的行为：
-      // 旧的第三方客户端（Claude Code / Cursor）不发这个字段，
-      // 它们的调用照旧落到「恰好一个连接才回退」那条路上。
       // 客户端取消（notifications/cancelled）会触发这个 signal —— 和用户在盒子里按停止
       // 走同一条路，等待类的工具（体检里的等待、浏览器）能立刻停下
       // 工具的局部结果只取文字转成进度；图片不往进度里塞
@@ -567,7 +584,15 @@ export class McpServerHost {
       const seat = readTeamSeat(request.params._meta?.unrealBox)
       const execute = (): ReturnType<typeof tool.execute> =>
         runWithTeamSeat(seat, () => tool.execute(callId, args, signal, onUpdate))
-      const result = target ? await runWithTargetConnectionId(target, execute) : await execute()
+      // `_meta` 点名了工程（CLI）就只管这一次。没点名的（Codex / Claude Code 这类第三方客户端）
+      // 跑在这条会话自己的目标上：一开始是空的，和没有上下文一样落到「恰好一个连接才回退」；
+      // `open_project` 切过去之后整条会话都发往它
+      const store = target ? undefined : session.target
+      const result = target
+        ? await runWithTargetConnectionId(target, execute)
+        : store
+          ? await runWithTargetStore(store, execute)
+          : await execute()
 
       const structured = toStructuredContent(tool.name, result.details)
       return {
@@ -591,7 +616,14 @@ export class McpServerHost {
 
       // 我们的工具用抛异常表示失败；MCP 协议用 isError 字段，这里做翻译。
       // 错误信息原样透出 —— 不按中文字符串猜错误类别，那是另一种编造。
-      return failure((error as Error).message, 'TOOL_FAILED')
+      // 会话钉着的工程断了：不改发给别的工程，但要说清楚是哪个、怎么换
+      const pinned =
+        !target && session.target ? disconnectedPinnedProject(session.target) : undefined
+      const message = pinned
+        ? `${(error as Error).message}\n这条会话的引擎命令发往 ${pinned}，它的编辑器现在没连着。` +
+          '要换工程，对要用的工程调 project_manage 的 open_project。'
+        : (error as Error).message
+      return failure(message, 'TOOL_FAILED')
     }
   }
 

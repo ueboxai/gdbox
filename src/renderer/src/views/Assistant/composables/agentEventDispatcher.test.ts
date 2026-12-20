@@ -290,6 +290,20 @@ describe('agentEventDispatcher', () => {
       expect(onToolResult).toHaveBeenLastCalledWith(
         expect.objectContaining({ result: '失败了', isError: true })
       )
+      expect(onToolResult.mock.lastCall?.[0]).not.toHaveProperty('changes')
+
+      // 失败的 task：显示错误文本，子任务写下的清单另外带上
+      const changes = [{ toolName: 'write_local_file', args: {}, risk: 'mutating', isError: false }]
+      bus.emit('agent-v3:tool-result', {
+        sessionId: SID,
+        toolName: 'task',
+        isError: true,
+        text: '模型出错',
+        details: { changes }
+      })
+      expect(onToolResult).toHaveBeenLastCalledWith(
+        expect.objectContaining({ result: '模型出错', isError: true, changes })
+      )
       unregisterAgentHandler(SID)
     })
   })

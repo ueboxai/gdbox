@@ -85,6 +85,7 @@ export const targetContextMock = async (
   ...(await importOriginal<Record<string, unknown>>()),
   getTargetConnectionId: (): undefined => undefined,
   getTargetProjectPath: (): undefined => undefined,
+  getCallTargetProjectPath: (): undefined => undefined,
   runWithTargetConnectionId: <T>(_id: string | undefined, fn: () => T): T => fn(),
   setTargetConnectionId: (): boolean => false,
   retargetToProject: (): { ok: false; reason: 'no-context' } => ({

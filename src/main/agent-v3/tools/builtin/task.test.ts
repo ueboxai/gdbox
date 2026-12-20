@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 
-import { createTaskTool, stripPendingToolCalls, type TaskToolDeps } from './task'
+import {
+  createTaskTool,
+  stripPendingToolCalls,
+  takeFailedSubtaskChanges,
+  type SubtaskChange,
+  type TaskToolDeps
+} from './task'
 
 const msg = (role: string, text: string): AgentMessage =>
   ({
@@ -313,5 +319,45 @@ describe('task 被停下时交出写操作台账', () => {
 
     const result = await tool.execute('t', { prompt: '换材质' })
     expect(JSON.stringify(result.content)).toContain('material_apply ×1（BossA）')
+  })
+})
+
+describe('task 失败时交出子任务写下的东西', () => {
+  const change: SubtaskChange = {
+    toolName: 'write_local_file',
+    args: { path: 'D:/p/a.h' },
+    risk: 'mutating',
+    isError: false
+  }
+
+  it('子任务出错：已经记下的改动按调用 id 留给 afterToolCall 取，取一次就没了', async () => {
+    const stash = new Map<string, SubtaskChange[]>()
+    const { tool } = makeTool({
+      failedChanges: stash,
+      runSubAgent: vi.fn(async (input: { changes?: SubtaskChange[] }) => {
+        input.changes?.push(change)
+        throw new Error('模型出错')
+      }) as unknown as TaskToolDeps['runSubAgent']
+    })
+
+    await expect(tool.execute('c-fail', { prompt: 'x' })).rejects.toThrow('模型出错')
+
+    expect(takeFailedSubtaskChanges(stash, 'c-fail')).toEqual([change])
+    expect(takeFailedSubtaskChanges(stash, 'c-fail')).toBeUndefined()
+  })
+
+  it('成功时随结果交回，不留在暂存里', async () => {
+    const stash = new Map<string, SubtaskChange[]>()
+    const { tool } = makeTool({
+      failedChanges: stash,
+      runSubAgent: vi.fn(async (input: { changes?: SubtaskChange[] }) => {
+        input.changes?.push(change)
+        return { text: '完成', messageCount: 1, changes: input.changes }
+      }) as unknown as TaskToolDeps['runSubAgent']
+    })
+
+    await tool.execute('c-ok', { prompt: 'x' })
+
+    expect(stash.size).toBe(0)
   })
 })
