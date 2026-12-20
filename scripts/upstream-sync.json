@@ -596,21 +596,21 @@
       "verification": "pnpm verify 11/11 全绿（882 文件 9966 项测试）；未在真实 Godot 编辑器与打包产物上验证"
     },
     "b740ab1383af0ced80750ff3ded641c36e08f775": {
-      "status": "todo",
-      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
-      "note": "挂起（2026-12-02 用户决定）：共享技能走 uebox.ai 技能站，需先确认服务端能按产品区分 Godot/UE 技能",
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "共享技能已在上游 aad465cf 下线，不再迁入",
       "verification": "not-run"
     },
     "3bd54f2b5a42bc4cd67bf0d6e869dba4680d204b": {
-      "status": "todo",
-      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
-      "note": "挂起（2026-12-02 用户决定）：共享技能走 uebox.ai 技能站，需先确认服务端能按产品区分 Godot/UE 技能",
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "共享技能已在上游 aad465cf 下线，不再迁入",
       "verification": "not-run"
     },
     "c85fca22a0d29a8d5f7683fb9d37ead0101152b8": {
-      "status": "todo",
-      "snapshot": "e64f173b3a8105f285a103d1771e56fb2ed966bb",
-      "note": "挂起（2026-12-02 用户决定）：共享技能走 uebox.ai 技能站，需先确认服务端能按产品区分 Godot/UE 技能",
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "共享技能已在上游 aad465cf 下线，不再迁入",
       "verification": "not-run"
     },
     "ab46ca7a4d5fb20e8dc2acf8a75fbef71163656a": {
@@ -2023,6 +2023,701 @@
       "snapshot": "27e7ac2727b873585cb35aa0332b630f5c9c44d5",
       "note": "在线访问检查与一键开启；文案改为 GDBox",
       "verification": "相关 141 个测试通过，verify:changed 全绿；未在应用内对真实 Blender 实测"
+    },
+    "dc8e4164e0333344559b9db233b0dc4017ac4878": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "上游发版提交（版本号与 CHANGELOG），GDBox 自己发版",
+      "verification": "not-run"
+    },
+    "085d5b29bc5096aab116416506a89b4a538e0763": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "上游发版提交（版本号与 CHANGELOG），GDBox 自己发版",
+      "verification": "not-run"
+    },
+    "1351bcaec0094a1d4a1db690729e0eac07c1c75a": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "上游发版提交（版本号与 CHANGELOG），GDBox 自己发版",
+      "verification": "not-run"
+    },
+    "f4cd92f514ffaf038c33c4822d414ae292874c7e": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "上游发版提交（版本号与 CHANGELOG），GDBox 自己发版",
+      "verification": "not-run"
+    },
+    "d68aa6ae4e3960fcc3901ab5bfb1e6c7e6459d2a": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "上游发版提交（版本号与 CHANGELOG），GDBox 自己发版",
+      "verification": "not-run"
+    },
+    "9793f32ede3a1341939c3ef6d762dcd633c4bd00": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "上游发版提交（版本号与 CHANGELOG），GDBox 自己发版",
+      "verification": "not-run"
+    },
+    "4438a78cd546d058994b553954bc0c7bbb4a0aeb": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "上游发版提交（版本号与 CHANGELOG），GDBox 自己发版",
+      "verification": "not-run"
+    },
+    "81001105a5c17860185d0329e9888fcb5aff24be": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "上游发版提交（版本号与 CHANGELOG），GDBox 自己发版",
+      "verification": "not-run"
+    },
+    "360a5f29d2450e65db6972eda7d0ed657b138d4c": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "上游发版提交（版本号与 CHANGELOG），GDBox 自己发版",
+      "verification": "not-run"
+    },
+    "6e11ce19b49872c59f16fa3a82c138d54b5caef5": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "上游发版提交（版本号与 CHANGELOG），GDBox 自己发版",
+      "verification": "not-run"
+    },
+    "a075fe9c9ac876fdd32f3a3b8af09986787107d9": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "UE 插件导入改名修复，GDBox 没有 UE 插件",
+      "verification": "not-run"
+    },
+    "b97db344ddd2a1cc85a32eba5c9cb9756bd07e80": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "UE 插件头文件修复，GDBox 没有 UE 插件",
+      "verification": "not-run"
+    },
+    "bc382723c2c52676c695aa3d5e53c8f92126fc7e": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "UE 插件旧版本编译修复，GDBox 没有 UE 插件",
+      "verification": "not-run"
+    },
+    "9949efe149b43904ade6aa031236154319437e1b": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "UE 插件编译修复，GDBox 没有 UE 插件",
+      "verification": "not-run"
+    },
+    "33b8f487bf7a24e31bada3dc437ea40533dfbdcc": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "UE 5.9 官方 MCP 插件检测，UE 专属",
+      "verification": "not-run"
+    },
+    "12319896e8bcce82c82fa5268a759aeabc14ce8d": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "UE 5.9 编辑器 Agent 面板（ACP），UE 专属",
+      "verification": "not-run"
+    },
+    "01b8f568e5577081d61927c2ab3685c4552497aa": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Unreal Canvas 代理与扩展，UE 专属",
+      "verification": "not-run"
+    },
+    "10f318a1ed51bd00993cea010c1d3a48652255a5": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Unreal Canvas 排版，UE 专属",
+      "verification": "not-run"
+    },
+    "98addca60708b4284c1c4b44fe65f3c512b13616": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "状态监控的 DDC 说明，UE 专属",
+      "verification": "not-run"
+    },
+    "f2d5cfee7c3feb1de7d07a128b51391d939db0de": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "UE 门基准工程与 CLI 路线图，UE 专属",
+      "verification": "not-run"
+    },
+    "8eaf5426359c3ea6ccb0f0afd03c25557f6db898": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Fab 素材商店，UE 专属",
+      "verification": "not-run"
+    },
+    "dd1644117d3b32ec4e7764d2c00c35b7c607d2ca": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "UE 5.8+ Fab 工具集，UE 专属",
+      "verification": "not-run"
+    },
+    "8130940d7d40c1064b817c41ff17aaf0e5099e8b": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Fab 工具提示，UE 专属",
+      "verification": "not-run"
+    },
+    "ad4d89264e5d51ade7576ed3102619ae753b1e50": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "UE 官方 MCP 重连，UE 专属",
+      "verification": "not-run"
+    },
+    "e2521c06bf1f109886af5d31f045356df0135584": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Codex 原生插件按工作目录绑定虚幻项目，UE 专属",
+      "verification": "not-run"
+    },
+    "987e3fddb88a38c2e61f2a7d6e015be4a2c21808": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "UE 右键交给 Codex，UE 专属",
+      "verification": "not-run"
+    },
+    "3edf9e6590786512cb8855414b135b017c9ec20c": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Codex 审查蓝图语义差异，UE 专属",
+      "verification": "not-run"
+    },
+    "e21eb120721d9086a2a39aef59f7dcea02722ed1": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Codex 唤醒盒子并连接 UE 工程，UE 专属",
+      "verification": "not-run"
+    },
+    "9ca34e040bf050c211bbd0565866a6084d037d26": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Codex 任务安全快照（UE 资产），UE 专属",
+      "verification": "not-run"
+    },
+    "1066fbba3227d1abf8e2cbae3fb4dd0f4f865f4b": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Codex 无探针试玩 UE 工程，UE 专属",
+      "verification": "not-run"
+    },
+    "38f674ef60d16cecd618bbe12b99f37ed196b20a": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Codex 工程记忆与 UE 双向定位，UE 专属",
+      "verification": "not-run"
+    },
+    "b5c607a9fbda7f82fa9531bc2e5d090704e02299": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Codex 复用资产与 UE 回归，UE 专属",
+      "verification": "not-run"
+    },
+    "97045a63a6d8f17aecf6e384d53eefc34a1a8236": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Codex 探索关卡与打包 UE 试玩版，UE 专属",
+      "verification": "not-run"
+    },
+    "624e2c1a0329f33ae4d06430b2a726eddb9997da": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Codex 创建第三人称 UE 工程，UE 专属",
+      "verification": "not-run"
+    },
+    "c7c2ee44b863b38415e9f8facbc7ead932becd17": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Codex 离屏启动 UE 与蓝图构建，UE 专属",
+      "verification": "not-run"
+    },
+    "ecea78313b580f4acde1ae2cbfd7c6743aaa1e2f": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Codex 与虚幻盒子实测文档，UE 专属",
+      "verification": "not-run"
+    },
+    "986ec01997cd5e3cd0d6f3b59cf77183adbab82f": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "hostRealTools 测试换行；本仓该测试已按 GDBox 改写并自己格式化",
+      "verification": "not-run"
+    },
+    "73f03438492a542ef0b444998f25ff9c200b4f65": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "打包检查放行随包 Codex Skill，依赖 UE 专属的 Codex 插件",
+      "verification": "not-run"
+    },
+    "1d1673660f398cb7be21017a7725f2abac4b0cac": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Codex 插件安装修复，依赖 UE 专属的 Codex 插件",
+      "verification": "not-run"
+    },
+    "ae2d8ce751f4707364e8c6e678ba3dbc7a915787": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "上游 lint 与颜色基线，本仓基线自己维护",
+      "verification": "not-run"
+    },
+    "ec15ae429d5aae27081838f0d3e95aa0b385bb10": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "GDBox 没有 services/project/localLibrary.ts 这条本地资产路径校验",
+      "verification": "not-run"
+    },
+    "64b2a70e6334f5e313de6423a945e19ce0144ce5": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "CI 的 setup-node 升级，交给 GDBox 自己的 Dependabot（远端已有对应分支）",
+      "verification": "not-run"
+    },
+    "aad465cfca4ffbfc3083951062e911ff9fbe0d73": {
+      "status": "skip",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "共享技能下线；GDBox 从未迁入共享技能，无需下线",
+      "verification": "not-run"
+    },
+    "b13186fa9fe98a4d1d50fd6093bad4c52a4c8b96": {
+      "status": "todo",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "MCP 设置页重排、从磁盘检测外部客户端已配置：上游实现依赖 Codex 原生插件、UE 编辑器面板和 Unreal Canvas；GDBox 要做需先定 Codex 接入方式",
+      "verification": "not-run"
+    },
+    "48650dbea4de9b690ad41ee433ed464e73d79a4e": {
+      "status": "todo",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "删走不到的导入链路和旧资产服务残留：GDBox 的 AssetImportManager 已改成 Godot 版，补丁打不上，需另行核对哪些确实走不到再删",
+      "verification": "not-run"
+    },
+    "ed39df479bc22313f7c1c40fb862a0359b03b647": {
+      "status": "todo",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "CLI 通用部分（工程就绪等待、执行前预检、顺序批处理、结构化回执）待按 GDBox CLI 适配；蓝图影响分析与 UE 插件部分不迁",
+      "verification": "not-run"
+    },
+    "e98091a3aef9477d0fe04f80e6c1db71ff6c0e74": {
+      "status": "todo",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "jsdom 31 升级：依赖升级单独一批做（要 pnpm install，避开别的会话同时跑测试）",
+      "verification": "not-run"
+    },
+    "73387128487f9db15907647c0b6358fee7a9a01c": {
+      "status": "todo",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "jsdom 31 合并提交，随 e98091a3",
+      "verification": "not-run"
+    },
+    "8b8250ea87818045f77c843a53222f1ffad43ebd": {
+      "status": "todo",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "less-loader 13 升级：依赖升级单独一批做",
+      "verification": "not-run"
+    },
+    "1390953a4f49772b14586fe72b399c3251f33a12": {
+      "status": "todo",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "less-loader 13 合并提交，随 8b8250ea",
+      "verification": "not-run"
+    },
+    "856077d4930b99228d2d1db2949708e65d0e8191": {
+      "status": "todo",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "开发依赖 7 项（vitest 5.1.2、vue 3.5.46 等）：依赖升级单独一批做",
+      "verification": "not-run"
+    },
+    "49e443c8945be66816d38e1333962c79b7cb2845": {
+      "status": "todo",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "开发依赖合并提交，随 856077d4",
+      "verification": "not-run"
+    },
+    "cbf9d24ce14eeaad55bc283b9a1fcf2d3c908fe5": {
+      "status": "todo",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "生产依赖 10 项小版本：依赖升级单独一批做",
+      "verification": "not-run"
+    },
+    "1a937dec6b1b78aab7c695a25d8e1eb37241d1e5": {
+      "status": "todo",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "webdav 的 minimatch 钉 11.0.13：随生产依赖一批做",
+      "verification": "not-run"
+    },
+    "679b779f433608815e593e567915dbc6c2fa66d6": {
+      "status": "ported",
+      "local": "00c04c02dad394b034f2f8db48156ed5e9da0066",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "配对码回归测试改静态导入",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "aa56d625cc0823aab240f73f13a2696851b8418f": {
+      "status": "ported",
+      "local": "a1daf5b8e8f06b080126ee8ba3d562113f62b893",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "没连 Box Plan 时也显示外网与连接入口",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "e1a59f87076e8b6d6cc702681ae2f080234366fa": {
+      "status": "ported",
+      "local": "a1daf5b8e8f06b080126ee8ba3d562113f62b893",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "免费账号连上 Box Plan 后外网中转自动连上",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "e181b2d7e551d56543eb1bbd216c64cbaaf3ecde": {
+      "status": "ported",
+      "local": "2c904f87c3977b4080f66136a07e711f53a48cde",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "设置侧栏搜索",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "109104df8ac6fe4f5aa08b991b7bb8b2600b1619": {
+      "status": "ported",
+      "local": "c55805afb5188552676e0cf7ac02a31e973fe0ac",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "中转转发走专用本机端口",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "178bb40aafc1bed879c12e74cbc73b10fa3fb63d": {
+      "status": "ported",
+      "local": "64f400e53878c8d59ae865c91bf2b9efb50c7f24",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "添加服务商弹窗加 Box Plan 入口",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "6b747be5e080e9e2c5e535f0e09da69aa53aa5ab": {
+      "status": "ported",
+      "local": "4045af130593b78f47b2f1b015d5baf2c7784dbe",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "免费账号外网真能连上",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "d14216a420419c7ec1e284703999eb2b7d2ec470": {
+      "status": "ported",
+      "local": "bea1d98d1b2b549005a407365ef2227a12c20c8e",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "系统提示词不再当用户消息重复发送",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "611ad03567e45cebba0d15cfe0249d130344f83e": {
+      "status": "ported",
+      "local": "bea1d98d1b2b549005a407365ef2227a12c20c8e",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "启动时修掉错标题",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "ca230c6124d3cb1405405a8d7926667218ee2645": {
+      "status": "ported",
+      "local": "264b2998041356a55468f9df5e340c730a729fc1",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "审批卡片按程序问；Shift+Esc 急停",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "b4c2c36777ae48979a9d61379b47f58af66ea4f6": {
+      "status": "ported",
+      "local": "40d682834a2da37c92eefd8c13cad93f55a33401",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "思考档位被拒先原样重发",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "9d864183621ac3d2ce4d1d809e07bb3ca3fd74f8": {
+      "status": "ported",
+      "local": "a04ae7481e41fd37a2167cc7bb026c86928784fe",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "生产依赖 high 漏洞修复",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "2dab5679b4164a549122de13fe5679a7211efa85": {
+      "status": "ported",
+      "local": "5bace2b972785a0a45e31ebe86af519592e1ab99",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "vue-router 4.6.5",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "b56b7ed73ef37f455886403216994019830241a4": {
+      "status": "ported",
+      "local": "a7e4a68be0297be49d4d75e67628e292e3f79aed",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "vue-router 4.6.5 合并",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "5a3582f1027e1b4bf9bbca38d3571b959adbae18": {
+      "status": "ported",
+      "local": "b6fa8733b0d4da730fcc90c4718267273e7d808f",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "补上被 Dependabot 关掉的生产依赖更新",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "611be4107d3d4eccd7f9f03e18526e535bcfd036": {
+      "status": "ported",
+      "local": "7147523a63aa4a2cb3508c89a3cb2c6a9ced801f",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Seedream 5.0 lite 换型",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "66a2d27768170513343e3f6fe5abf16d9fdcdf11": {
+      "status": "ported",
+      "local": "504851cf636877d40a8d93e4327791f2ad704f6a",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Seedream 并发出图换种子",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "ebf63c017a7f93be71d1ddc9fb99965afce30424": {
+      "status": "ported",
+      "local": "6572a7b7ec0192de7190e65bf3ba95fa439d2384",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Seedream 迁移按主机名认方舟",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "2d201a2b4fad007c1038f7408a77cc0eb556765b": {
+      "status": "ported",
+      "local": "e71916b0bd2826bdce2114bdb384c43d6ec1b8c4",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "模型设置加「子任务」角色",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "4685020791264356355892f7813537e0fa0b4c23": {
+      "status": "ported",
+      "local": "641500b91cd1f45ec55115bc9b30d18756c314a8",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "手机看提问倒计时、工具目标、计划清单",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "73fbd7b7c54fe391a82e260dbe7d459723fe5901": {
+      "status": "ported",
+      "local": "528b1358a09b78c70c45d3fc6931188963945352",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "团队工作室美术和角色动作",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "948722acc9b1f99d8bd8af2f1d73d4b65db62137": {
+      "status": "ported",
+      "local": "835ed8524bb691f630a824942ffe9cfd31145b81",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Anthropic 协议地址带 /v1 修复",
+      "verification": "此前已在本仓迁入（提交说明没记上游 SHA），本次补记台账；本次未复验"
+    },
+    "2f6685559a30a9ca5957cd38ea63f60ba3b4d86a": {
+      "status": "ported",
+      "local": "cb95f1180464e6fa275ef19911e8b35ec63bac36",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "远程：端口绑不上换随机端口、睡醒重连、补发待审批",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "5127ee61fbd8e6f4bf8c813957183a1941902cc7": {
+      "status": "ported",
+      "local": "990c5b1370cb9fcf78e4516d87176b4ed7683fae",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "我的项目排序按 Godot 项目管理器名单的上次打开时间；其余部分此前在 74ecbc2d、ccd71ee0、f28a89dd、b0810513 迁入",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "a8a3f0ba8f7ac611dfe0ca5e29533bf4d019484c": {
+      "status": "ported",
+      "local": "200cbbefbe2c210c7af0447fcd43ac0601b212d3",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "![]() 本机图片显示、正文图发给手机",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "49fc7c4030f043feab7d37cbed6bd39ba6898c33": {
+      "status": "ported",
+      "local": "74603ac8ec96dfabf32425436dd6354871d2c94f",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "允许操作电脑开关",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "cd4daddb07cda65bb935b51d2b453a3f81c66e1c": {
+      "status": "ported",
+      "local": "f541f70a87b2918debb8658851f396860dd8e4ad",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "起标题、压缩、经验整理跟对话模型",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "0ccab4c095de3504d4261465ad814667f3ce5532": {
+      "status": "ported",
+      "local": "7c4aff475d25b3313fec83b4953fb819af467ab3",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "hook 第一期；工程目录 .gdbox、环境变量 GDBOX_*",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "10a9f20f8ca1129b503ec97f3694cc26df2ae6ca": {
+      "status": "ported",
+      "local": "7c4aff475d25b3313fec83b4953fb819af467ab3",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "hook 第二期；随包技能改名 hooks，按 GDBox 改写",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "5bde9ced9268b9e78570cbd3b954f83deca4a5b9": {
+      "status": "ported",
+      "local": "7c4aff475d25b3313fec83b4953fb819af467ab3",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "hook 第三期；affected_paths 只认 write/edit_local_file，不迁 ue_save 问插件脏包",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "c522398273f51e39def6a2f714f0f0a541b638a7": {
+      "status": "ported",
+      "local": "7c4aff475d25b3313fec83b4953fb819af467ab3",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "随 hook 一起迁入",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "6abb0590cf9ce26f5a9945158686bb073348fa1e": {
+      "status": "ported",
+      "local": "7c4aff475d25b3313fec83b4953fb819af467ab3",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "hook 拦到上限由熔断接手",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "35224fc91e46a637accd115e5c94eb84529e8a1a": {
+      "status": "ported",
+      "local": "7c4aff475d25b3313fec83b4953fb819af467ab3",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "hook 补话写明是用户配置的",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "3413db1383339f1456b5c7858e2263ae85627ffc": {
+      "status": "ported",
+      "local": "7c4aff475d25b3313fec83b4953fb819af467ab3",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "hook 补话按来源说话",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "723d888b3ad6b5c1ca2e1cf8b75cfd2f170579dd": {
+      "status": "ported",
+      "local": "7c4aff475d25b3313fec83b4953fb819af467ab3",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "hook 来源随拦截记下",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "f190242d89e1be31739554a9ea68c75f58466d5f": {
+      "status": "ported",
+      "local": "7c4aff475d25b3313fec83b4953fb819af467ab3",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "hook 部分在 7c4aff47；Seedream 部分此前在 277e8d46",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "d50c4f9fdb3497bca2ee43159547948a935e2c55": {
+      "status": "ported",
+      "local": "1e544c02c3968c6e656252266ebdccf25cee4bfa",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "干活途中在正文里说进展",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "e9fb3bedbbe7ecd53095affea2f623fd32c986d7": {
+      "status": "ported",
+      "local": "9202701ea75f07f7ea76608d30c2085912efd80d",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "子任务和命令行写的文件进本轮改动；命令行说明只加写文件一条，不带 UE 建工程/编译那几条",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "dc023c9f018435e693ee4c63d68dbb7c297aeefd": {
+      "status": "ported",
+      "local": "9202701ea75f07f7ea76608d30c2085912efd80d",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "外部 MCP 会话记住选定的目标",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "86159b8b272b045bf3a6d156b3ffde00b9a6129c": {
+      "status": "ported",
+      "local": "9202701ea75f07f7ea76608d30c2085912efd80d",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "#96 评审修复",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "99dcbf3489e329bc414f1c9dc1ec2bd293202206": {
+      "status": "ported",
+      "local": "9202701ea75f07f7ea76608d30c2085912efd80d",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "#96 后续修复",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "17debc68248c8d21584181e81c0e64062ddeab47": {
+      "status": "ported",
+      "local": "ea4be99d741a6dcd295f1fb14d57ae1a98ecf534",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "超长附件只给路径、装不下的消息本地拒绝",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "2c71f12e328237fa07ed8c12e62dabe714c4715e": {
+      "status": "ported",
+      "local": "782bac777fed554eef535082ad5a60dc6a2f4578",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "新开对话按钮放活动面板上下文块（同上游 31c6ab8d 之后的位置），顶栏不加「⋯」",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "b7f339f985807e08565854f0e3535694505fd2aa": {
+      "status": "ported",
+      "local": "4e317572b9db597ecff082c357f4bd33aa78d348",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Box Plan 生图按清单档位和比例",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "eabb5fbf21c2c6927b8e1da0372fe2160ae5846e": {
+      "status": "ported",
+      "local": "d50bc489e296187d8f5f7a994b5e66d9b71bd145",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "不含 PBR 材质贴图和规范化导入超时两处（GDBox 没有这两条链路）",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "02f4f9a0eea67efc45dd47733140d5faea0f6a32": {
+      "status": "ported",
+      "local": "9afd0e60042cfec7cf245be6811766300c399bfc",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "生成图下载上限 256MB",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "36b7793ab1bde199bdd1a8e0d98afada358236a9": {
+      "status": "ported",
+      "local": "3a5ff37680cbc83aa98ee40cb8a27a6bb066adb2",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "Codex 模型清单从后端拉取",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "c1c6872fbd0e91611b438e8a2edcbc2628d521e6": {
+      "status": "ported",
+      "local": "64b9adf60c6a3d1677b6ba2ee9d9aa993f6a3172",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "消息区在输入框上方结束",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "14ded94955f54c025b9fdd2a9943b70100a927c9": {
+      "status": "ported",
+      "local": "64b9adf60c6a3d1677b6ba2ee9d9aa993f6a3172",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "精简活动面板；顶栏保留运行游戏按钮，不加编辑器状态监控",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "24b2282429f42ff8b6fd893ec08e1eee0c0ee70d": {
+      "status": "ported",
+      "local": "9ea10ced14b638d267a8d035accb5ddf34eefa7c",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "不含共享技能和团队工程两处",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "27e7ac2727b873585cb35aa0332b630f5c9c44d5": {
+      "status": "ported",
+      "local": "9ea10ced14b638d267a8d035accb5ddf34eefa7c",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "只迁快照集成测试的超时放宽；版本号不迁",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "79d95c757407bcc30fb30702f15cd48474991272": {
+      "status": "ported",
+      "local": "96550adc955ae657f62841e8c082985d1e474bd3",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "握手说明按 GDBox 重写（.godot、uid、godot_check / godot_run、GDBox Link 连接状态）",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "092454383ae32eaedfb5a4378e8304ab33e481da": {
+      "status": "ported",
+      "local": "9c78228ea758a55a4fc4aa674c850f6ec6b61e0e",
+      "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
+      "note": "切回对话停在上次位置",
+      "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
     }
   }
 }
