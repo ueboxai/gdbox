@@ -3526,6 +3526,16 @@ First work out why the install failed from the output above. If you can run comm
         'These operations no longer ask for confirmation in any chat. Read-only chats are not affected.',
       alwaysAllowedRemove: 'Remove',
       alwaysAllowedRemoveLabel: 'Stop always allowing "{name}"',
+      hooks: {
+        title: 'Hooks',
+        openPersonal: 'Open personal config',
+        openFailed: 'Could not open: {error}',
+        projects: 'Projects',
+        trusted: 'Trusted',
+        denied: 'Not trusted',
+        forget: 'Reset',
+        forgetLabel: 'Reset the choice for "{name}"'
+      },
       goalMaxRounds: 'Goal mode round limit',
       goalMaxRoundsDesc:
         'With /goal, a failed review sends the work back for another round. After this many rounds it stops and hands back to you. Each round adds a review that may run scenes. Applies from your next message. 1–50.',
@@ -7833,6 +7843,7 @@ First work out why the install failed from the output above. If you can run comm
     'knowledge-base-and-projects': 'Knowledge Base & Projects',
     'local-files': 'Local Files',
     'skill-creator': 'Create Skills',
+    hooks: 'Hooks',
     'sound-effects': 'Sound Effects',
     'task-to-video': 'Task Video',
     'video-sprite-animation': 'Video to Sprite Animation'
@@ -7855,6 +7866,7 @@ First work out why the install failed from the output above. If you can run comm
       'Manage knowledge base sources and the project library; import assets into projects',
     'local-files': 'Read and write local files, search contents, run programs',
     'skill-creator': 'Turn proven work into skills, or fix skills that turned out wrong',
+    hooks: 'Write hooks that run before or after tool calls',
     'sound-effects': 'Generate Godot-ready WAV game sound effects',
     'task-to-video':
       'Turn the current task and its results into an editable tutorial or promo video',

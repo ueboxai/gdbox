@@ -43,6 +43,7 @@ import type {
   SteerRejectionErrorParams
 } from '../../shared/agentRunRejection'
 import {
+  createSessionHooks,
   createUnrealAgent,
   NoConclusionError,
   runSubAgent,
@@ -114,6 +115,14 @@ import {
   measureCompaction
 } from '../agent-v3/core/compaction'
 import { createApprovalRequester, resendPendingApprovals } from '../agent-v3/host/approvalChannel'
+import { createHookTrustConfirmer, hookActivityNotice } from '../agent-v3/host/hookUi'
+import {
+  formatHookContexts,
+  type HookContext,
+  type HookEngine
+} from '../agent-v3/capabilities/hooks/engine'
+import { projectRootOf } from '../agent-v3/capabilities/hooks/config'
+import { createStopHookListener } from '../agent-v3/core/stopHook'
 import { createQuestionRequester, resendPendingQuestions } from '../agent-v3/host/questionChannel'
 import {
   invalidateProviderCache,
@@ -305,6 +314,52 @@ function alwaysAllowedFor(sessionId: string): Set<string> {
   return created
 }
 
+/**
+ * hook 的两处露面，execute / continue 共用：时间线上的一行（走 `agent-v3:notice`，
+ * 随对话记录落盘），工程 hook 第一次要跑时的信任确认
+ */
+function hookUiContext(
+  sender: WebContents,
+  sessionId: string,
+  emit: (channel: string, payload: unknown) => void
+): Pick<SessionContext, 'onHookActivity' | 'confirmHookTrust'> {
+  return {
+    onHookActivity: (activity) =>
+      emit('agent-v3:notice', {
+        sessionId,
+        ...hookActivityNotice(activity, currentMainLanguage())
+      }),
+    confirmHookTrust: createHookTrustConfirmer(sender, currentMainLanguage())
+  }
+}
+
+/**
+ * 每条会话的 `stop_hook_active`：上一次续跑是不是 Stop hook 排的。
+ * 用户发新消息就清零；「继续任务」重建 agent 时接着用
+ */
+const stopHookStateBySession = new Map<string, { active: boolean }>()
+
+/**
+ * 挂 Stop hook。必须在目标复核、团队交付闸**之后**订阅：pi 按订阅顺序逐个 await，
+ * 轮到它时那两位排没排续跑已经定了（见 `core/stopHook.ts`）
+ */
+function attachStopHook(agent: Agent, sessionId: string, hooks: HookEngine | undefined): void {
+  if (!hooks) return
+  let state = stopHookStateBySession.get(sessionId)
+  if (!state) {
+    state = { active: false }
+    stopHookStateBySession.set(sessionId, state)
+  }
+  agent.subscribe(
+    createStopHookListener({
+      hooks,
+      hasQueued: () => agent.hasQueuedMessages(),
+      followUp: (message) => agent.followUp(message),
+      state
+    })
+  )
+}
+
 /** execute / continue 共用装配，复核状态与任务一起恢复。 */
 function attachGoalLoop(
   agent: Agent,
@@ -312,7 +367,8 @@ function attachGoalLoop(
   tools: Array<{ name: string; unrealBox: ToolMeta }>,
   options: SessionExecutionOptions,
   emit: (channel: string, payload: unknown) => void,
-  maxRounds: number
+  maxRounds: number,
+  wasBlocked: (toolCallId: string) => boolean
 ): ReturnType<typeof createGoalLoop> | undefined {
   const goal = options.goal
   if (!goal || goal.settled) return undefined
@@ -342,6 +398,7 @@ function attachGoalLoop(
     // dry_run 预演不算这一轮改过东西
     isReadOnlyCall: (toolName, args) =>
       effectiveRisk(tools.find((tool) => tool.name === toolName)?.unrealBox, args) === 'safe',
+    wasBlocked,
     runAudit: async (input) => {
       try {
         const result = await runSubAgent(ctx, {
@@ -998,6 +1055,7 @@ export function registerAgentV3IPC(): void {
         ...(args.notebook ? { notebook: args.notebook } : {}),
         requestApproval: createApprovalRequester(sender),
         requestQuestion: createQuestionRequester(sender),
+        ...hookUiContext(sender, sessionId, emit),
         // 语音派的活才给 voice_report：用户在界面上打字跑的没人在听，给了模型只会白调。
         // 任务表在 execute 之前就登记了（见 ipc/realtimeVoice.ts 的派发顺序），所以这里查得到
         ...(isVoiceTaskSession(sessionId)
@@ -1010,6 +1068,26 @@ export function registerAgentV3IPC(): void {
         onCompacting: (info) => emit('agent-v3:compacting', { sessionId, ...info }),
         onComposition: (composition) =>
           emit('agent-v3:context-composition', { sessionId, composition })
+      }
+
+      /*
+       * 用户的 `UserPromptSubmit` hook 排在最前面：被拦下的消息不该先落盘模式、
+       * 组队、上传附件。拦下的原因已经由 hook 那一行画在时间线上
+       */
+      const sessionHooks = createSessionHooks(ctx)
+      run.hooks = sessionHooks
+      stopHookStateBySession.set(sessionId, { active: false })
+      const promptHooks = sessionHooks
+        ? await sessionHooks.userPromptSubmit({
+            prompt: promptText,
+            signal: run.controller.signal
+          })
+        : { contexts: [] as HookContext[] }
+      run.controller.signal.throwIfAborted()
+      if (promptHooks.blocked !== undefined) {
+        emit('agent-v3:stopped', { sessionId })
+        notifyAgentRun({ type: 'stopped', sessionId })
+        return { success: true, stopped: true, blockedByHook: promptHooks.blocked }
       }
 
       /*
@@ -1146,7 +1224,8 @@ export function registerAgentV3IPC(): void {
       }
       await prepareTeam(ctx, options, emit)
       run.controller.signal.throwIfAborted()
-      const { agent, selection, tools, allTools, runtime } = await createUnrealAgent(ctx)
+      const { agent, selection, tools, allTools, runtime, wasBlocked } =
+        await createUnrealAgent(ctx)
       run.agent = agent
       run.selection = selection
       run.controller.signal.throwIfAborted()
@@ -1175,6 +1254,30 @@ export function registerAgentV3IPC(): void {
             `${previous.length > loaded.length ? `，补了 ${previous.length - loaded.length} 条未回答的提问结果` : ''}`
         )
       }
+
+      /*
+       * 新会话的第一条消息：跑 `SessionStart`。补的话放进这条用户消息里，随会话记录落盘 ——
+       * 恢复会话、重启盒子都还在，所以只在真正的第一条跑一次
+       */
+      const sessionContexts =
+        sessionHooks && previous.length === 0
+          ? await sessionHooks.sessionStart({
+              ...(scope.connectedProject?.projectPath
+                ? {
+                    project: {
+                      path:
+                        projectRootOf(scope.connectedProject.projectPath) ??
+                        scope.connectedProject.projectPath,
+                      ...(scope.connectedProject.engineVersion
+                        ? { engineVersion: scope.connectedProject.engineVersion }
+                        : {})
+                    }
+                  }
+                : {}),
+              signal: run.controller.signal
+            })
+          : []
+      run.controller.signal.throwIfAborted()
 
       // 插话回执顺手给影子队列销号：读进上下文的那条就撤不回来了
       const bridge = createEventBridge(sender, sessionId, {
@@ -1214,9 +1317,10 @@ export function registerAgentV3IPC(): void {
        * 都没有。模型中途把工程打开、拿到引擎工具、开始改场景和脚本之后，
        * 按 `tools` 记的话那些改动一条都不入账 —— 审计员会对着一张空台账签字。
        */
-      attachGoalLoop(agent, ctx, allTools, options, emit, await goalMaxRounds())
+      attachGoalLoop(agent, ctx, allTools, options, emit, await goalMaxRounds(), wasBlocked)
       attachTeamGate(agent, ctx, options, allTools, emit)
       attachEditorWatch(agent, ctx, run, emit)
+      attachStopHook(agent, sessionId, sessionHooks)
 
       // 信封拼在用户这句话前面一起发出去，于是它跟着这条消息一起落进 JSONL，
       // 之后再也不会被改写 —— 这正是「只追加、不回头改前缀」的落点。
@@ -1250,7 +1354,10 @@ export function registerAgentV3IPC(): void {
         emit('agent-v3:notice', { sessionId, message: note, level: 'info' })
       )
       run.controller.signal.throwIfAborted()
+      // hook 补的话紧跟信封、单独成块：它是宿主规则，不是用户的原话
+      const hookBlock = formatHookContexts([...sessionContexts, ...promptHooks.contexts])
       const userText = [
+        hookBlock,
         teamBlock,
         snapshotBlock,
         attachmentBlock,
@@ -1565,6 +1672,7 @@ export function registerAgentV3IPC(): void {
       },
       requestApproval: createApprovalRequester(sender),
       requestQuestion: createQuestionRequester(sender),
+      ...hookUiContext(sender, sessionId, emit),
       ...(isVoiceTaskSession(sessionId)
         ? { onVoiceReport: (report) => notifyAgentRun({ type: 'report', sessionId, ...report }) }
         : {}),
@@ -1579,7 +1687,7 @@ export function registerAgentV3IPC(): void {
       run.controller.signal.throwIfAborted()
       // 续跑照样是工作室：团队、任务板、队员的记忆都在盘上，接着用
       await prepareTeam(ctx, options, emit)
-      const { agent, selection, allTools, runtime } = await createUnrealAgent(ctx)
+      const { agent, selection, allTools, runtime, wasBlocked } = await createUnrealAgent(ctx)
       run.agent = agent
       run.selection = selection
       run.controller.signal.throwIfAborted()
@@ -1634,9 +1742,21 @@ export function registerAgentV3IPC(): void {
       })
       // 同 execute：改动台账要看**全量**工具名，不能只看这一轮开局那份 ——
       // 续跑里模型照样可能中途把工程打开、拿到引擎工具再开始改东西
-      const goalLoop = attachGoalLoop(agent, ctx, allTools, options, emit, await goalMaxRounds())
+      const goalLoop = attachGoalLoop(
+        agent,
+        ctx,
+        allTools,
+        options,
+        emit,
+        await goalMaxRounds(),
+        wasBlocked
+      )
       attachTeamGate(agent, ctx, options, allTools, emit)
       attachEditorWatch(agent, ctx, run, emit)
+      // 续跑也要过 Stop hook，`stop_hook_active` 接着上一段用
+      const sessionHooks = createSessionHooks(ctx)
+      run.hooks = sessionHooks
+      attachStopHook(agent, sessionId, sessionHooks)
       if (goalLoop) {
         emit('agent-v3:goal', {
           sessionId,
@@ -2113,6 +2233,22 @@ export function registerAgentV3IPC(): void {
 
       const block = scope ? editorSnapshotBlock(args.editorSnapshot, scope, args.sessionId) : ''
 
+      /*
+       * 插话也是用户发的消息，同样过 `UserPromptSubmit`。拦下时不进内核，
+       * 原因交回去：界面按「插话失败」把原话放回输入框或留在队列里
+       */
+      let steerHookBlock = ''
+      if (entry.hooks) {
+        const checked = await entry.hooks.userPromptSubmit({
+          prompt: args.message,
+          signal: entry.controller.signal
+        })
+        if (checked.blocked !== undefined) {
+          return { success: false, error: checked.blocked }
+        }
+        steerHookBlock = formatHookContexts(checked.contexts)
+      }
+
       // 排号：下面的准备（落盘、上传）各自并行，进内核那一步按到达顺序来
       const previous = entry.steerChain ?? Promise.resolve()
       let releaseTurn: () => void = () => {}
@@ -2164,7 +2300,7 @@ export function registerAgentV3IPC(): void {
           media.note,
           args.contextText ?? ''
         ])
-        const text = [block, attachmentBlock, contextBlock, args.message]
+        const text = [steerHookBlock, block, attachmentBlock, contextBlock, args.message]
           .filter(Boolean)
           .join('\n\n')
 

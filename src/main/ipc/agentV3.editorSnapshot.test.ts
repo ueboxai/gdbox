@@ -76,6 +76,7 @@ vi.mock('../agent-v3/core/openAsset', () => ({}))
 vi.mock('../agent-v3/core/reviewChanges', () => ({}))
 vi.mock('../agent-v3/capabilities/plugins/registry', () => ({}))
 vi.mock('../agent-v3/core/createAgent', () => ({
+  createSessionHooks: () => undefined,
   createUnrealAgent: mock.create,
   runSubAgent: vi.fn()
 }))

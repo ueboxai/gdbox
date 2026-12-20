@@ -2718,6 +2718,20 @@ const api = {
       ipcRenderer.invoke('personalization:setInstructions', text)
   },
 
+  /** 设置页「Hook」分区：列个人 hook 和工程信任、打开个人配置、撤销信任 */
+  hooks: {
+    overview: (): Promise<{
+      personalPath: string
+      hooks: Array<{ event: string; matcher?: string; command: string }>
+      errors: string[]
+      projects: Array<{ projectRoot: string; trust: 'trusted' | 'denied' }>
+    }> => ipcRenderer.invoke('hooks:overview'),
+    openPersonal: (): Promise<{ success: boolean; error?: string }> =>
+      ipcRenderer.invoke('hooks:open-personal'),
+    forgetTrust: (projectRoot: string): Promise<{ success: boolean; error?: string }> =>
+      ipcRenderer.invoke('hooks:forget-trust', projectRoot)
+  },
+
   /** agent 系统通知：用户点了之后界面要跳到那条对话，见 shared/agentNotificationActivation.ts */
   agentNotifications: {
     /** 取走主进程存着的那条激活（取走即清）。推送落空时靠它补回来 */

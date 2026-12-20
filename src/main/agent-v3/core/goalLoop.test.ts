@@ -675,6 +675,26 @@ describe('createGoalLoop', () => {
     expect(h.audits[0]?.closing).toBe('门做好了')
   })
 
+  it('执行前被拦下的调用（hook 拒绝、审批被拒）没改动，不入账', async () => {
+    const end = (id: string): AgentEvent =>
+      ({
+        type: 'tool_execution_end',
+        toolCallId: id,
+        toolName: 'gen_sprite',
+        result: {},
+        isError: true
+      }) as unknown as AgentEvent
+    const h = harness([reply([1, 'PASS'])], { wasBlocked: (id) => id === 'blocked' })
+    await h.loop(end('blocked'))
+    await h.loop(finishTurn('被拦了'))
+    expect(h.audits[0]?.mutations).toEqual([])
+
+    const ran = harness([reply([1, 'PASS'])], { wasBlocked: (id) => id === 'blocked' })
+    await ran.loop(end('ran'))
+    await ran.loop(finishTurn('跑了但报错'))
+    expect(ran.audits[0]?.mutations).toEqual(['gen_sprite'])
+  })
+
   it('按参数只读的那次调用（dry_run 预演）不算动过东西，真正那次照算', async () => {
     const deps = {
       mutatingTools: new Set(['project_organize']),

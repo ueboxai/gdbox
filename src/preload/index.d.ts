@@ -2414,6 +2414,17 @@ declare global {
       getInstructions: () => Promise<{ text: string; limit: number; path: string }>
       setInstructions: (text: string) => Promise<{ success: boolean; error?: string }>
     }
+    /** 设置页「Hook」分区：列个人 hook 和工程信任、打开个人配置、撤销信任 */
+    hooks: {
+      overview: () => Promise<{
+        personalPath: string
+        hooks: Array<{ event: string; matcher?: string; command: string }>
+        errors: string[]
+        projects: Array<{ projectRoot: string; trust: 'trusted' | 'denied' }>
+      }>
+      openPersonal: () => Promise<{ success: boolean; error?: string }>
+      forgetTrust: (projectRoot: string) => Promise<{ success: boolean; error?: string }>
+    }
     /** agent 系统通知：用户点了之后界面要跳到那条对话 */
     agentNotifications: {
       /** 取走主进程存着的那条激活（取走即清）。推送落空时靠它补回来 */

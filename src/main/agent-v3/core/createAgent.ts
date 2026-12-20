@@ -16,8 +16,9 @@ import type {
   AgentMessage,
   AgentTool
 } from '@earendil-works/pi-agent-core'
-import type { Message } from '@earendil-works/pi-ai'
-import type { WebContents } from 'electron'
+import { validateToolArguments, type Message } from '@earendil-works/pi-ai'
+import { randomUUID } from 'crypto'
+import { app, type WebContents } from 'electron'
 
 import type { ModelRequest } from '../../ai/types'
 import { isPlanProvider } from '../../ai/creatorPlan/apply'
@@ -73,6 +74,21 @@ import { needsEditor } from '../tools/toolNames'
 import { createApprovalGate, type ApprovalDeps, type ApprovalMode } from './approval'
 import { VIEWPORT_CAPTURE_TOOLS } from './editorScreenshotScope'
 import { createLoopBreaker } from './loopBreaker'
+import { createHookConfigReader, projectRootOf } from '../capabilities/hooks/config'
+import {
+  createHookEngine,
+  type HookActivity,
+  type HookEngine,
+  type HookPermissionMode
+} from '../capabilities/hooks/engine'
+import { runHookCommand } from '../capabilities/hooks/runner'
+import { affectedPathsFor } from '../capabilities/hooks/affectedPaths'
+import { hookTrustPath, resolveHookTrust } from '../capabilities/hooks/trust'
+import {
+  applyUpdatedInput,
+  createToolHookCalls,
+  resultTextOf
+} from '../capabilities/hooks/toolHooks'
 import { createAutoCompact, UNREAL_BOX_COMPACTION } from './compaction'
 import { memberContextWindow } from './team/memberMemory'
 import { overflowRecoveringStreamFn } from './contextOverflow'
@@ -322,6 +338,16 @@ export interface SessionContext {
   onCompacting?: (info: { tokensBefore: number }) => void
   /** 每次请求前量的上下文构成，转成 IPC 事件给活动面板。只有主会话给，同 `onUsage` */
   onComposition?: (composition: ContextComposition) => void
+  /** hook 批准、拦下、改参数、补话、出错时各报一次，宿主画成时间线上的一行 */
+  onHookActivity?: (activity: HookActivity) => void
+  /**
+   * 工程带了 hook、用户还没表过态时问一次信任。回 undefined 表示没能问到（窗口关了）。
+   * 没有界面的场景（外部 MCP、无头跑）不给，工程 hook 就不跑
+   */
+  confirmHookTrust?: (
+    projectRoot: string,
+    commands: readonly string[]
+  ) => Promise<boolean | undefined>
   /** 子 agent 内部只跑一层，不再向下派生 —— 防止无限递归 */
   isSubAgent?: boolean
   /**
@@ -788,6 +814,67 @@ export interface CreatedAgent {
   skills: SkillMetadata[]
   /** 不看阈值压掉已装进来的历史，见 `createAutoCompact` 的 `compactHistory` */
   compactHistory: (signal?: AbortSignal) => Promise<boolean>
+  /** 这次调用在执行前被拦下了（hook、熔断、预检、审批）。`/goal` 的改动台账据此不入账 */
+  wasBlocked: (toolCallId: string) => boolean
+}
+
+/** 所有会话共用一份：按修改时间缓存，用户改了 hooks.json 下一步就生效 */
+const readHookConfig = createHookConfigReader()
+
+/** 盒子的审批档位 → Claude Code 的 `permission_mode` 名 */
+function hookPermissionMode(ctx: SessionContext): HookPermissionMode {
+  if (ctx.mode === 'ask' || ctx.isReadOnly?.()) return 'plan'
+  const configured = typeof ctx.approvalMode === 'function' ? ctx.approvalMode() : ctx.approvalMode
+  const mode = ctx.requestApproval ? (configured ?? 'ask') : 'yolo'
+  return mode === 'yolo' ? 'bypassPermissions' : mode === 'auto-edit' ? 'acceptEdits' : 'default'
+}
+
+/**
+ * 这个会话的 hook 引擎（见 `capabilities/hooks`、UEBox 仓库的 `docs/Hook设计-2026-12-03.md`）。
+ *
+ * 两种不跑：外部 MCP 客户端（它有自己的 hook），目标模式和工作室的审计员
+ * （只读、没有审批通道，复核也不是用户发起的动作，不该触发签出、编译）。
+ */
+export function createSessionHooks(ctx: SessionContext): HookEngine | undefined {
+  if (ctx.externalClient || ctx.auditorJudges?.length) return undefined
+  let userDataDir: string | undefined
+  try {
+    userDataDir = app?.getPath('userData')
+  } catch {
+    return undefined
+  }
+  if (!userDataDir) return undefined
+  const home = userDataDir
+  return createHookEngine({
+    sessionId: ctx.sessionId,
+    userDataDir: home,
+    projectRoot: () => projectRootOf((ctx.sessionProject ?? ctx.project)?.path),
+    trust: (root, hooks) =>
+      resolveHookTrust(
+        hookTrustPath(home),
+        root,
+        hooks.map((hook) => hook.command),
+        ctx.confirmHookTrust
+      ),
+    permissionMode: () => hookPermissionMode(ctx),
+    ...(ctx.isSubAgent
+      ? {
+          agent: ctx.teamMember
+            ? { id: ctx.teamMember.name, type: 'teammate' as const }
+            : { id: ctx.sessionId, type: 'task' as const }
+        }
+      : {}),
+    readConfig: readHookConfig,
+    run: runHookCommand,
+    onActivity: (activity) => {
+      console.log(
+        `[Hooks] ${ctx.sessionId} ${activity.event} ${activity.label} ${activity.kind}` +
+          (activity.toolName ? ` ${activity.toolName}` : '') +
+          (activity.detail ? `：${activity.detail}` : '')
+      )
+      ctx.onHookActivity?.(activity)
+    }
+  })
 }
 
 /** 子 agent 序号，用于生成唯一 sessionId */
@@ -1031,8 +1118,26 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
         }
       : {}),
     lookup: (name) => byName.get(name),
-    request: ctx.requestApproval ?? (async () => 'approve')
+    request: ctx.requestApproval ?? (async () => 'approve'),
+    canAsk: Boolean(ctx.requestApproval)
   })
+
+  const hooks = createSessionHooks(ctx)
+  const hookCall = createToolHookCalls(randomUUID())
+  /** 执行前被拦下的调用 id。pi 给它们也发结束事件，台账要靠这个分辨 */
+  const blockedCalls = new Set<string>()
+  /** 直接调用时按真实工具的 schema 校验 hook 改过的参数，和 pi 自己校验的是同一套 */
+  const validateForTool = (toolName: string, input: unknown): unknown => {
+    const tool = byName.get(toolName)
+    if (!tool) throw new Error(`找不到工具 ${toolName}`)
+    const prepared = tool.prepareArguments ? tool.prepareArguments(input) : input
+    return validateToolArguments(tool, {
+      type: 'toolCall',
+      id: 'hook',
+      name: toolName,
+      arguments: prepared as never
+    })
+  }
 
   /*
    * 压缩检查点存在哪。
@@ -1203,20 +1308,61 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
     // 熔断不依赖 requestApproval —— 没有审批 UI 的场景（子 agent、无头跑）
     // 恰恰最需要它，因为那里没人能手动打断撞墙的循环。
     beforeToolCall: async (rawCtx, signal) => {
-      // `call_tool` 还原成真实工具：熔断、执行前提醒、审批都按它本来的名字和参数判断
+      const blocked = (reason: string): { block: true; reason: string } => {
+        blockedCalls.add(rawCtx.toolCall.id)
+        return { block: true, reason }
+      }
+      // `call_tool` 还原成真实工具：hook、熔断、执行前提醒、审批都按它本来的名字和参数判断
       const unwrapped = search ? search.unwrap(rawCtx) : { ok: true as const, ctx: rawCtx }
-      if (!unwrapped.ok) return { block: true, reason: unwrapped.error }
-      const hookCtx = unwrapped.ctx
+      if (!unwrapped.ok) return blocked(unwrapped.error)
+      let hookCtx = unwrapped.ctx
+      /*
+       * 用户的 hook 排在所有关卡前面：它改过的参数，熔断、预检、审批卡片、执行
+       * 看到的都是同一份（见 `capabilities/hooks/toolHooks.ts`）；它拦下的调用，
+       * 不该先让用户点一次允许
+       */
+      let opinion: { decision: 'allow' | 'ask'; reason?: string } | undefined
+      if (hooks) {
+        const affectedPaths = affectedPathsFor(hookCtx.toolCall.name, hookCtx.args)
+        const pre = await hooks.preToolUse({
+          ...hookCall(hookCtx, signal),
+          ...(affectedPaths ? { affectedPaths } : {})
+        })
+        if (pre.decision === 'deny') {
+          // 同一组参数被 hook 拦到上限：回熔断那句「别再重试」，不然模型只看到 hook 的理由，
+          // 会一直撞同一条规则。hook 照样每次都跑：用户改好规则后，同一个调用就能过
+          const exhausted = loopBreaker.deniedOut(hookCtx)
+          loopBreaker.blocked(hookCtx)
+          return blocked(exhausted?.reason ?? pre.reason ?? 'hook 拦下了这一步')
+        }
+        if (pre.updatedInput) {
+          const applied = applyUpdatedInput(rawCtx, hookCtx, pre.updatedInput, {
+            wrapped: hookCtx !== rawCtx,
+            validate: validateForTool,
+            unwrap: (target) =>
+              search ? search.unwrap(target) : { ok: true as const, ctx: target }
+          })
+          if (!applied.ok) {
+            return blocked(`hook 改过的参数不合法，这次调用没有执行：${applied.error}`)
+          }
+          hookCtx = applied.ctx
+        }
+        if (pre.decision) {
+          opinion = { decision: pre.decision, ...(pre.reason ? { reason: pre.reason } : {}) }
+        }
+      }
       const broken = loopBreaker.before(hookCtx)
-      if (broken) return broken
+      if (broken) return blocked(broken.reason ?? '')
       // 执行前提醒先于审批：脚本里用了本工程 / 本引擎已确认会失败的写法，
       // 不该先让用户点一次允许、再等引擎报错（见 experience/precheck.ts）
       const precheck = await experienceRuntime()?.before({
         tool: hookCtx.toolCall.name,
         args: hookCtx.args
       })
-      if (precheck) return { block: true, reason: precheck }
-      return approvalGate(hookCtx, signal)
+      if (precheck) return blocked(precheck)
+      const verdict = await approvalGate(hookCtx, signal, opinion)
+      if (verdict?.block) blockedCalls.add(rawCtx.toolCall.id)
+      return verdict
     },
     afterToolCall: async (rawCtx) => {
       // 同 beforeToolCall：存档规则、经验记录、清单提醒都认真实工具。参数不对的那次
@@ -1238,10 +1384,20 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
           .map((part) => (part.type === 'text' ? part.text : ''))
           .join('\n')
       })
+      // 用户的 hook 要补的话：接在这次工具结果后面，不另起一条 user 消息 ——
+      // 一轮中途多一条 user 消息，用户刚发的音视频就被当成旧的（见 promptMedia.ts）
+      const hookNotes = hooks
+        ? await hooks.postToolUse({
+            ...hookCall(hookCtx),
+            responseText: resultTextOf(hookCtx.result),
+            isError: hookCtx.isError
+          })
+        : []
       // 本工程见过这个错：把上次怎么过的挂在错误结果后面，和写文件后贴体检报告同一个手法
       // 清单没走完也挂一句，不然长活里模型会忘了推进（见 `planReminder`）
       const extra = [
         note,
+        ...hookNotes,
         planReminder(onlineTools, hookCtx.assistantMessage, hookCtx.toolCall.id)
       ].filter((text): text is string => !!text)
       if (!extra.length && !archived) return undefined
@@ -1289,7 +1445,8 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
     runtime,
     skills,
     toolSearchEnabled: ctx.toolSearchEnabled,
-    compactHistory: (signal) => autoCompact.compactHistory(agent.state.messages, signal)
+    compactHistory: (signal) => autoCompact.compactHistory(agent.state.messages, signal),
+    wasBlocked: (toolCallId) => blockedCalls.has(toolCallId)
   }
 }
 

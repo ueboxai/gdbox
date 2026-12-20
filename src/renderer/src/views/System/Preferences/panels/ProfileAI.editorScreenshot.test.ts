@@ -20,6 +20,7 @@ import ProfileAI from './ProfileAI.vue'
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('./ArchivedChatsModal.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('./ProfileHooks.vue', () => ({ default: { template: '<div />' } }))
 
 function mountPanel(): ReturnType<typeof mount> {
   return mount(ProfileAI, { global: { mocks: { $t: (key: string) => key } } })

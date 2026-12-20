@@ -26,6 +26,7 @@ import { registerVideoCompressIPC } from './videoCompress'
 import { registerAiImageIPC } from './aiImage'
 import { registerAppSettingsIPC, type SetAppIconTheme } from './appSettings'
 import { registerPersonalizationIPC } from './personalization'
+import { registerHooksIPC } from './hooks'
 import { registerChatHistoryIPC } from './chatHistory'
 import { registerSecureStoreIPC } from './secureStore'
 import { registerBackupIpc } from './backup'
@@ -140,6 +141,9 @@ export function registerAllIPC(setAppIconTheme: SetAppIconTheme): void {
 
   // 注册个性化 IPC（用户写给 agent 的常驻说明 + 它自己攒下来的技能）
   registerPersonalizationIPC()
+
+  // 设置页「Hook」分区：列个人 hook 和工程信任、打开个人配置、撤销信任
+  registerHooksIPC()
 
   // 注册 AI 对话历史落盘 IPC（原来存在 localStorage，配额不够）
   registerChatHistoryIPC()

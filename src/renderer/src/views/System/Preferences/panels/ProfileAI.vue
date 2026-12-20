@@ -10,6 +10,7 @@ import { useI18n } from 'vue-i18n'
 import { useAIConfigStore, type AgentFollowUpBehavior } from '@renderer/store/modules/aiConfig'
 import type { SendShortcut } from '@renderer/views/Assistant/composables/sendShortcut'
 import ArchivedChatsModal from './ArchivedChatsModal.vue'
+import ProfileHooks from './ProfileHooks.vue'
 import AppButton from '@renderer/components/AppButton.vue'
 import AppSwitch from '@renderer/components/AppSwitch.vue'
 import { appSettingsAPI } from '@renderer/api/appSettings'
@@ -498,6 +499,8 @@ watch(computerUseEnabled, async (enabled) => {
         </div>
       </div>
     </section>
+
+    <ProfileHooks />
 
     <!-- 归档对话 -->
     <ArchivedChatsModal v-model:visible="showArchivedChats" />

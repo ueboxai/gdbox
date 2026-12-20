@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 
 import {
   createApprovalGate,
@@ -669,5 +669,64 @@ describe('按对象审批（approvalScope）', () => {
     expect(request).not.toHaveBeenCalled()
     await run(callCtx('click', {}))
     expect(request).not.toHaveBeenCalled()
+  })
+})
+
+describe('hook 的审批意见', () => {
+  const gateWith = (
+    overrides: Partial<ApprovalDeps> = {}
+  ): {
+    gate: ReturnType<typeof createApprovalGate>
+    request: Mock<() => Promise<ApprovalVerdict>>
+  } => {
+    const request = vi.fn(async (): Promise<ApprovalVerdict> => 'approve')
+    const gate = createApprovalGate({
+      sessionId: 's',
+      mode: 'ask',
+      lookup: () => tool('destructive'),
+      request,
+      ...overrides
+    })
+    return { gate, request }
+  }
+
+  it('allow：每次问的档位下也不弹确认', async () => {
+    const { gate, request } = gateWith()
+    expect(await gate(callCtx(), undefined, { decision: 'allow' })).toBeUndefined()
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('allow 不让只读会话能写', async () => {
+    const { gate, request } = gateWith({ isReadOnly: () => true })
+    expect((await gate(callCtx(), undefined, { decision: 'allow' }))?.block).toBe(true)
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('ask：全部放行档也弹，且不给「本对话内都允许」', async () => {
+    const { gate, request } = gateWith({ mode: 'yolo' })
+    expect(await gate(callCtx(), undefined, { decision: 'ask' })).toBeUndefined()
+    expect(request).toHaveBeenCalledTimes(1)
+    const req = (request.mock.calls[0] as unknown as [ApprovalRequest])[0]
+    expect(req.allowAlways).toBe(false)
+    expect(req.allowForever).toBe(false)
+  })
+
+  it('ask：记过「本对话内都允许」的工具也照问', async () => {
+    const { gate, request } = gateWith({ alwaysAllowed: new Set(['t']) })
+    await gate(callCtx(), undefined, { decision: 'ask' })
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('ask：没有人能确认时拦下，原因带上 hook 的理由', async () => {
+    const { gate, request } = gateWith({ canAsk: false })
+    const result = await gate(callCtx(), undefined, { decision: 'ask', reason: '动 Config 要问' })
+    expect(result?.block).toBe(true)
+    expect(result?.reason).toContain('动 Config 要问')
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('ask 被用户拒绝就拦下', async () => {
+    const { gate } = gateWith({ request: vi.fn(async (): Promise<ApprovalVerdict> => 'reject') })
+    expect((await gate(callCtx(), undefined, { decision: 'ask' }))?.block).toBe(true)
   })
 })

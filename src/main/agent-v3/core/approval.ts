@@ -110,6 +110,22 @@ export interface ApprovalDeps {
   lookup: (toolName: string) => UnrealAgentTool<never> | undefined
   /** 向用户发起审批。实现在 host 层（IPC 往返） */
   request: (req: ApprovalRequest, signal?: AbortSignal) => Promise<ApprovalVerdict>
+  /**
+   * 有没有人能回答审批。子任务、无头跑没有：`request` 是个自动批准的替身。
+   * hook 要求「这次必须问」时，没人能问就按拒绝处理。省略视为有人
+   */
+  canAsk?: boolean
+}
+
+/**
+ * hook 对这次调用的审批意见（见 `capabilities/hooks`）。
+ *
+ * - `allow`：不弹确认，不管哪一档。只读会话照样拦 —— 只读是用户为这次对话选的模式
+ * - `ask`：一定弹确认，「全部放行」档也弹，名单里记过的也弹
+ */
+export interface HookApprovalOpinion {
+  decision: 'allow' | 'ask'
+  reason?: string
 }
 
 /** 判断这次调用是否需要问用户 */
@@ -210,9 +226,56 @@ export function createApprovalGate(deps: ApprovalDeps) {
     }
   }
 
+  /** hook 要求必须问：跳过档位和名单，问一次只管这一次 */
+  async function askBecauseHook(
+    ctx: BeforeToolCallContext,
+    tool: UnrealAgentTool<never> | undefined,
+    risk: ToolRisk,
+    opinion: HookApprovalOpinion,
+    readOnlyBlock: () => BeforeToolCallResult | undefined,
+    signal?: AbortSignal
+  ): Promise<BeforeToolCallResult | undefined> {
+    if (deps.canAsk === false) {
+      return {
+        block: true,
+        reason:
+          `hook 要求这次 ${ctx.toolCall.name} 先经用户确认，但这里没有人能确认，已拦下。` +
+          (opinion.reason ? `原因：${opinion.reason}` : '')
+      }
+    }
+    const scope = tool?.unrealBox.approvalScope
+      ? await tool.unrealBox.approvalScope(ctx.args)
+      : undefined
+    const verdict = await deps.request(
+      {
+        sessionId: deps.sessionId,
+        toolCallId: ctx.toolCall.id,
+        toolName: ctx.toolCall.name,
+        namespace: tool?.unrealBox.namespace ?? 'unknown',
+        risk,
+        args: ctx.args,
+        allowAlways: false,
+        allowForever: false,
+        ...(scope ? { scope } : {})
+      },
+      signal
+    )
+    const blockedAfterApproval = readOnlyBlock()
+    if (blockedAfterApproval) return blockedAfterApproval
+    if (signal?.aborted) return { block: true, reason: 'Tool execution was cancelled.' }
+    if (verdict !== 'reject') return undefined
+    return {
+      block: true,
+      reason:
+        `用户拒绝执行 ${ctx.toolCall.name}。这一轮不要自行重试这个操作。` +
+        '请询问用户希望怎么做，或者换一种不需要该操作的方案。'
+    }
+  }
+
   return async (
     ctx: BeforeToolCallContext,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    hook?: HookApprovalOpinion
   ): Promise<BeforeToolCallResult | undefined> => {
     try {
       const toolName = ctx.toolCall.name
@@ -230,6 +293,11 @@ export function createApprovalGate(deps: ApprovalDeps) {
           : undefined
       const blocked = readOnlyBlock()
       if (blocked) return blocked
+
+      if (hook?.decision === 'allow') return undefined
+      if (hook?.decision === 'ask') {
+        return await askBecauseHook(ctx, tool, risk, hook, readOnlyBlock, signal)
+      }
 
       const scope = tool?.unrealBox.approvalScope
         ? await tool.unrealBox.approvalScope(ctx.args)

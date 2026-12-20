@@ -3406,6 +3406,16 @@ export default {
       alwaysAllowedToolsDesc: '以下操作在所有对话中均不再请求确认。只读对话不受影响。',
       alwaysAllowedRemove: '移除',
       alwaysAllowedRemoveLabel: '移除「{name}」的始终允许',
+      hooks: {
+        title: 'Hook',
+        openPersonal: '打开个人配置',
+        openFailed: '打开失败：{error}',
+        projects: '项目',
+        trusted: '已信任',
+        denied: '不信任',
+        forget: '撤销',
+        forgetLabel: '撤销对「{name}」的设置'
+      },
       goalMaxRounds: '目标模式最大轮数',
       goalMaxRoundsDesc:
         '使用 /goal 时，复核未通过则继续修改，达到此轮数仍未完成则停止并交由用户处理。每轮额外进行一次复核，可能运行场景。下一条消息起生效，范围 1–50。',
@@ -7633,6 +7643,7 @@ export default {
     'knowledge-base-and-projects': '知识库与项目库',
     'local-files': '本机文件',
     'skill-creator': '创建技能',
+    hooks: 'Hook',
     'sound-effects': '音效生成',
     'task-to-video': '任务做成视频',
     'video-sprite-animation': '视频转精灵动画'
@@ -7652,6 +7663,7 @@ export default {
     'knowledge-base-and-projects': '管理知识库来源和项目库，向项目导入资产',
     'local-files': '读写本机文件、搜索内容、运行程序',
     'skill-creator': '把验证过的做法沉淀为技能，或修正有误的技能',
+    hooks: '编写在工具调用前后自动运行的 hook',
     'sound-effects': '生成可直接用于 Godot 的 WAV 游戏音效',
     'task-to-video': '把当前任务与结果做成可编辑的教程或宣传视频',
     'video-sprite-animation': '用 AI 视频为 Godot 4 项目制作流畅的 2D 精灵动画'

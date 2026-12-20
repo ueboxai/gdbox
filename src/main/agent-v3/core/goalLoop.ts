@@ -260,6 +260,11 @@ export interface GoalLoopDeps {
    * 和 `mutatingTools` 同理由由调用方传进来（见 `effectiveRisk`）。
    */
   isReadOnlyCall?: (toolName: string, args: unknown) => boolean
+  /**
+   * 这次调用在执行前就被拦下了（hook 拒绝、审批被拒、熔断）。没执行就没改动，不入账。
+   * pi 给拦下的调用也发 `tool_execution_end`，只看事件分不出来，所以由 agent 那边告诉这里
+   */
+  wasBlocked?: (toolCallId: string) => boolean
   /** 用户在设置里定的上限，不给就是默认，见 `shared/goalRounds.ts` */
   maxRounds?: number
   initialState?: GoalLoopState
@@ -610,6 +615,7 @@ export function createGoalLoop(
       if (
         deps.mutatingTools.has(event.toolName) &&
         !deps.isReadOnlyCall?.(event.toolName, args) &&
+        !deps.wasBlocked?.(event.toolCallId) &&
         !mutations.includes(event.toolName)
       ) {
         mutations.push(event.toolName)

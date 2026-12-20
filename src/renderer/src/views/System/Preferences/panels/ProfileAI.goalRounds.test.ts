@@ -14,6 +14,7 @@ const appSettingsSet = vi.fn()
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('./ArchivedChatsModal.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('./ProfileHooks.vue', () => ({ default: { template: '<div />' } }))
 
 async function mountInput(): Promise<{
   wrapper: ReturnType<typeof mount>
