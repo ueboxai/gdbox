@@ -33,6 +33,8 @@ const {
   submitVideo,
   pollVideo,
   generateVideo,
+  resumeVideo,
+  decodeVideoDraft,
   getVideoStatus,
   VideoApiUnknownError,
   VideoEmptyPromptError,
@@ -400,6 +402,110 @@ describe('可灵 4.5 Preview', () => {
       ).rejects.toThrow(VideoParamUnsupportedError)
     }
     expect(sent).toHaveLength(0)
+  })
+})
+
+describe('可灵样片转正片', () => {
+  beforeEach(() => {
+    settings.providers[0].videoApi = 'kling-video'
+    settings.providers[0].baseUrl = 'https://api-beijing.klingai.com'
+    settings.providers[0].models = [{ id: 'kling-4.5-preview' }]
+    settings.roles = { video: { providerId: 'ark-seedance', modelId: 'kling-4.5-preview' } }
+    responders['POST /'] = () => jsonResponse({ code: 0, data: { id: '900000000000000001' } })
+    responders['GET /tasks'] = () =>
+      jsonResponse({
+        code: 0,
+        data: [
+          {
+            status: 'succeeded',
+            outputs: [
+              {
+                type: 'video',
+                id: '959936926239691806',
+                url: 'https://cdn/draft.mp4',
+                expires_at: 1796781696000
+              }
+            ]
+          }
+        ]
+      })
+  })
+
+  it('样片的结果里带上转正片令牌（厂商:型号:样片ID）和截止时间', async () => {
+    vi.useFakeTimers()
+    const promise = generateVideo({ prompt: '猫', resolution: '480p' })
+    await vi.advanceTimersByTimeAsync(11_000)
+    const result = await promise
+
+    expect(result.draft).toEqual({
+      token: 'ark-seedance:kling-4.5-preview:959936926239691806',
+      expiresAt: 1796781696000
+    })
+    expect(decodeVideoDraft(result.draft!.token)).toEqual({
+      providerId: 'ark-seedance',
+      modelId: 'kling-4.5-preview',
+      id: '959936926239691806'
+    })
+  })
+
+  it('续跑出来的样片也带令牌，型号取自绑定', async () => {
+    const result = await resumeVideo({ jobId: 'ark-seedance:900000000000000001' })
+    expect(result.draft?.token).toBe('ark-seedance:kling-4.5-preview:959936926239691806')
+  })
+
+  it('正片没有 expires_at，不带令牌', async () => {
+    responders['GET /tasks'] = () =>
+      jsonResponse({
+        code: 0,
+        data: [
+          { status: 'succeeded', outputs: [{ type: 'video', id: 'v', url: 'https://cdn/f.mp4' }] }
+        ]
+      })
+    const result = await resumeVideo({ jobId: 'ark-seedance:900000000000000001' })
+    expect(result.draft).toBeUndefined()
+  })
+
+  it('转正片打 /draft-to-video/{型号}，只发样片 ID 和 1080p，不要提示词', async () => {
+    await submitVideo(provider(), 'kling-4.5-preview', {
+      prompt: '',
+      draftId: '959936926239691806'
+    })
+
+    const request = requestAt('/draft-to-video/')
+    expect(request.url).toBe('https://api-beijing.klingai.com/draft-to-video/kling-4.5-preview')
+    expect(request.json).toEqual({
+      draft_id: '959936926239691806',
+      settings: { resolution: '1080p' }
+    })
+  })
+
+  it('转正片时带了提示词、时长等就报错 —— 那些都沿用样片，改了也不生效', async () => {
+    for (const extra of [{ prompt: '狗' }, { duration: 10 }, { resolution: '480p' as const }]) {
+      await expect(
+        submitVideo(provider(), 'kling-4.5-preview', {
+          prompt: '',
+          draftId: '959936926239691806',
+          ...extra
+        }),
+        JSON.stringify(extra)
+      ).rejects.toThrow(VideoParamUnsupportedError)
+    }
+    expect(sent).toHaveLength(0)
+  })
+
+  it('别家没有样片模式，给了 draftId 就报错', async () => {
+    useMinimax()
+    settings.providers[0].videoApi = 'minimax-video'
+    await expect(
+      submitVideo(provider(), 'MiniMax-H3', { prompt: '', draftId: '1' })
+    ).rejects.toThrow(VideoParamUnsupportedError)
+    expect(sent).toHaveLength(0)
+  })
+
+  it('令牌格式不对时 decode 返回 null', () => {
+    expect(decodeVideoDraft('959936926239691806')).toBeNull()
+    expect(decodeVideoDraft('kling:959936926239691806')).toBeNull()
+    expect(decodeVideoDraft('kling:m:')).toBeNull()
   })
 })
 

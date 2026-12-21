@@ -29,6 +29,7 @@ import { z } from 'zod'
 import { assertPathAllowed } from '../builtin/pathBoundary'
 import { defineTool, type UnrealAgentTool } from '../defineTool'
 import {
+  decodeVideoDraft,
   encodeVideoJob,
   generateVideo,
   resumeVideo,
@@ -111,7 +112,8 @@ const GenerateVideoInput = z.object({
     .optional()
     .describe(
       '分辨率。同样按秒 × 档位计费，档位越高越贵。' +
-        'Seedance 最高 1080p，2K 只有 MiniMax-H3 有，可灵只有 480p / 1080p —— ' +
+        'Seedance 最高 1080p，2K 只有 MiniMax-H3 有，可灵只有 480p / 1080p ' +
+        '（可灵的 480p 是样片，可以再转 1080p 正片）—— ' +
         '选了对方没有的档会明确报错，不会静默降级'
     ),
   ratio: z
@@ -135,6 +137,14 @@ const GenerateVideoInput = z.object({
       '**接着取一个已经提交过的任务**，而不是重新生成。上一次失败的报错里带着这个号就用它 ——' +
         '视频按秒计费，提交那一刻钱就扣了，重新提交是再付一次全款。' +
         '给了这个参数时，其余生成参数全部忽略。'
+    ),
+  draft_id: z
+    .string()
+    .optional()
+    .describe(
+      '把一条 480p 样片转成 1080p 正片（只有可灵 4.5 Preview）。填生成样片时返回的 draft_id。' +
+        '**按 1080p 单价另付一次钱**，用户确认样片之后才转。' +
+        '给了它就只能再带 name：画面、时长、比例都沿用样片，带别的参数会报错。'
     )
 })
 
@@ -347,6 +357,8 @@ export interface GeneratedVideoDetails extends Record<string, unknown> {
   asset_key?: string
   /** 厂商那边的任务号。失败或超时时靠它去厂商控制台对账 */
   job_id: string
+  /** 这条是样片时才有：凭它转 1080p 正片 */
+  draft_id?: string
   save_error?: string
 }
 
@@ -412,6 +424,11 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
 【用哪个模型】不填 \`model\` 就用用户绑定的那个。目录里预置了火山方舟 Seedance
 （2.5 / 2.0）、MiniMax 海螺（H3 / H3-Max）和可灵 4.5 Preview。
 
+【样片模式（只有可灵 4.5 Preview）】\`resolution: '480p'\` 出的是样片，比 1080p 便宜，
+返回值里带 \`draft_id\`。用户看过样片、说要正片时，再调一次只填 \`draft_id\`，
+按 1080p 另付一次钱，画面和时长沿用样片。样片 14 天内能转，过期只能重新生成。
+**要不要转正片由用户决定**，不要样片一出来就自己去转。
+
 【出完先看一眼】你自己不会自动看到这段视频。想知道它长什么样，
 把返回值里的 \`video_path\` 交给 \`analyze_video\` —— 它会让用户配的视频模型看完讲给你听。
 用户问「效果怎么样」「有没有问题」时就该走这一步，别拿参数当画面转述。
@@ -441,6 +458,53 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
           throw new Error(describeVideoFailure(error, '续跑'))
         })
         return await saveAndReport(resumed, '续跑（本次未重新扣费）', args)
+      }
+
+      // 样片转正片：不读参考素材，令牌里带着厂商和型号
+      const draftToken = String(args.draft_id ?? '').trim()
+      if (draftToken) {
+        const draft = decodeVideoDraft(draftToken)
+        if (!draft) {
+          return {
+            isError: true,
+            text: `draft_id「${draftToken}」格式不对，应该是生成样片时返回的那一串原样。`
+          }
+        }
+        const extras = [
+          args.reference_images?.length && 'reference_images',
+          args.reference_videos?.length && 'reference_videos',
+          args.reference_audios?.length && 'reference_audios',
+          args.model && 'model',
+          args.resume_job_id && 'resume_job_id'
+        ].filter(Boolean)
+        if (extras.length > 0) {
+          return {
+            isError: true,
+            text: `转正片只收 draft_id 和 name，不收 ${extras.join('、')}（没有提交，也没有扣费）。`
+          }
+        }
+        const settings = await readSettings()
+        const provider = settings.providers.find((item) => item.id === draft.providerId)
+        const label = `${provider?.displayName ?? draft.providerId}:${draft.modelId}`
+        ctx.report({ text: `正在用 ${label} 把样片转成 1080p 正片，通常要几分钟…` })
+        const generated = await generateVideo({
+          prompt: String(args.prompt ?? ''),
+          draftId: draft.id,
+          providerId: draft.providerId,
+          modelId: draft.modelId,
+          ...(args.duration !== undefined ? { duration: args.duration } : {}),
+          ...(args.resolution ? { resolution: args.resolution } : {}),
+          ...(args.ratio ? { ratio: args.ratio } : {}),
+          ...(args.audio !== undefined ? { audio: args.audio } : {}),
+          ...(typeof args.seed === 'number' ? { seed: args.seed } : {}),
+          ...(ctx.signal ? { signal: ctx.signal } : {}),
+          onProgress: (note) => ctx.report({ text: `正片生成中：${note}` })
+        }).catch((error: unknown) => {
+          throw new Error(describeVideoFailure(error, label))
+        })
+        return await saveAndReport(generated, label, {
+          name: args.name ?? `1080p-${draft.id}`
+        })
       }
 
       /*
@@ -577,6 +641,15 @@ async function saveAndReport(
   if (generated.usage !== null) lines.push(`本次用量：${generated.usage}`)
   // 任务号也说给用户听：万一后续存盘/网络又出问题，他手上得有这个号
   lines.push(`任务号 ${token} —— 万一后续出问题，用它可以直接取回结果，不用重新生成。`)
+  if (generated.draft) {
+    const until = generated.draft.expiresAt
+      ? `，${new Date(generated.draft.expiresAt).toLocaleString('zh-CN', { hour12: false })} 前有效`
+      : ''
+    lines.push(
+      `这是 480p 样片。用户确认效果后，可以用 draft_id=${generated.draft.token} 转 1080p 正片` +
+        `（按 1080p 单价另付一次${until}）。`
+    )
+  }
   if (saved.success && saved.localPath) {
     lines.push(
       `你还没看过这段视频。要说画面就先调 analyze_video（video_path=${saved.localPath}）；` +
@@ -591,6 +664,7 @@ async function saveAndReport(
       model: modelLabel,
       prompt,
       job_id: token,
+      ...(generated.draft ? { draft_id: generated.draft.token } : {}),
       ...(saved.localPath ? { video_path: saved.localPath } : {}),
       ...(saved.assetKey ? { asset_key: saved.assetKey } : {}),
       ...(saved.error ? { save_error: saved.error } : {})

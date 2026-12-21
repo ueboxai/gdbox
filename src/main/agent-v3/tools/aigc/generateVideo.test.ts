@@ -21,7 +21,12 @@ vi.mock('../../../ai/video', () => ({
   // 任务号的打包格式是真实现，不该 mock —— 用户要照着它复制粘贴
   encodeVideoJob: (job: { id: string; providerId?: string }) =>
     job.providerId ? `${job.providerId}:${job.id}` : job.id,
-  supportsReferenceMedia: (api: string | undefined) => api !== 'minimax-video'
+  supportsReferenceMedia: (api: string | undefined) => api !== 'minimax-video',
+  // 样片令牌同理，用户要照着它复制粘贴
+  decodeVideoDraft: (token: string) => {
+    const [providerId, modelId, id] = token.split(':')
+    return providerId && modelId && id ? { providerId, modelId, id } : null
+  }
 }))
 const readSettingsSync = vi.fn((): unknown => ({ version: 3, providers: [], roles: {} }))
 vi.mock('../../../ai/store', () => ({
@@ -439,5 +444,52 @@ describe('套餐任务提交之后按停止', () => {
     await vi.waitFor(() => expect(generateVideo).toHaveBeenCalled())
     controller.abort()
     await expect(pending).rejects.toThrow(/resume_job_id=creator-plan-video:task_1/)
+  })
+})
+
+describe('可灵样片转正片', () => {
+  it('480p 样片的结果里带上 draft_id 和截止时间，并说明转正片要另付钱', async () => {
+    generateVideo.mockResolvedValueOnce({
+      url: 'https://cdn.example/draft.mp4',
+      job: { id: '893605946402811985', providerId: 'kling-video' },
+      usage: 5,
+      draft: {
+        token: 'kling-video:kling-4.5-preview:959936926239691806',
+        expiresAt: Date.UTC(2027, 0, 4)
+      }
+    })
+
+    const result = await run({ prompt: '猫', resolution: '480p' })
+
+    expect(detailsOf(result).draft_id).toBe('kling-video:kling-4.5-preview:959936926239691806')
+    expect(textOf(result)).toMatch(/draft_id=kling-video:kling-4\.5-preview:959936926239691806/)
+    expect(textOf(result)).toMatch(/另付一次/)
+  })
+
+  it('只给 draft_id 时按令牌里的厂商和型号转正片，不要提示词', async () => {
+    await run({ draft_id: 'kling-video:kling-4.5-preview:959936926239691806' })
+
+    expect(generateVideo).toHaveBeenCalledTimes(1)
+    expect(generateVideo.mock.calls[0][0]).toMatchObject({
+      prompt: '',
+      draftId: '959936926239691806',
+      providerId: 'kling-video',
+      modelId: 'kling-4.5-preview'
+    })
+  })
+
+  it('draft_id 格式不对时不提交', async () => {
+    await expect(run({ draft_id: '959936926239691806' })).rejects.toThrow(/格式不对/)
+    expect(generateVideo).not.toHaveBeenCalled()
+  })
+
+  it('draft_id 带了参考素材时不提交 —— 正片沿用样片的画面', async () => {
+    await expect(
+      run({
+        draft_id: 'kling-video:kling-4.5-preview:959936926239691806',
+        reference_images: ['https://cdn/a.png']
+      })
+    ).rejects.toThrow(/reference_images/)
+    expect(generateVideo).not.toHaveBeenCalled()
   })
 })

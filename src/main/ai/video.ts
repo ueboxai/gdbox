@@ -307,6 +307,11 @@ export interface GenerateVideoRequest {
   audio?: boolean
   /** 随机种子 */
   seed?: number
+  /**
+   * 把一条 480p 样片转成 1080p 正片（只有可灵 4.5 Preview 有）。给了它就不收提示词和
+   * 其余参数 —— 画面、时长、比例都沿用样片。
+   */
+  draftId?: string
   signal?: AbortSignal
 }
 
@@ -342,12 +347,49 @@ export function decodeVideoJob(token: string): { id: string; providerId?: string
   return { providerId: raw.slice(0, at), id: raw.slice(at + 1) }
 }
 
+/**
+ * 一条可以转正片的样片。
+ *
+ * 转正片的接口路径里要写型号，所以令牌里除了厂商还带上型号：
+ * `providerId:modelId:样片ID`。绑定在样片和转正片之间被改过也不会认错家。
+ */
+export interface VideoDraft {
+  token: string
+  /** 转正片的截止时间（Unix 毫秒）。厂商没给就是 null */
+  expiresAt: number | null
+}
+
+export function encodeVideoDraft(draft: {
+  providerId: string
+  modelId: string
+  id: string
+}): string {
+  return `${draft.providerId}:${draft.modelId}:${draft.id}`
+}
+
+/** 反过来。格式不对返回 null */
+export function decodeVideoDraft(
+  token: string
+): { providerId: string; modelId: string; id: string } | null {
+  const raw = String(token || '').trim()
+  const first = raw.indexOf(':')
+  const last = raw.lastIndexOf(':')
+  if (first <= 0 || last <= first + 1 || last === raw.length - 1) return null
+  return {
+    providerId: raw.slice(0, first),
+    modelId: raw.slice(first + 1, last),
+    id: raw.slice(last + 1)
+  }
+}
+
 export interface GeneratedVideo {
   /** 有时效的视频地址，拿到就该立刻落盘 */
   url: string
   job: VideoJob
   /** 厂商报的用量（方舟给 token 数）。拿不到就是 null */
   usage: number | null
+  /** 这条是样片时才有：凭它转 1080p 正片 */
+  draft?: VideoDraft
 }
 
 // ── 适配器 ─────────────────────────────────────────────────────────────────
@@ -363,6 +405,7 @@ interface AdapterInput {
   ratio?: VideoRatio
   audio?: boolean
   seed?: number
+  draftId?: string
 }
 
 interface HttpRequest {
@@ -379,6 +422,8 @@ interface JobProgress {
   /** 完成时的视频地址 */
   url?: string
   usage?: number | null
+  /** 产物是可以转正片的样片时，样片 ID 和截止时间 */
+  draft?: { id: string; expiresAt: number | null }
 }
 
 interface VideoAdapter {
@@ -430,6 +475,33 @@ const MINIMAX_RESOLUTION: Readonly<Record<VideoResolution, string>> = Object.fre
   '1080p': '768P',
   '2k': '2K'
 })
+
+/**
+ * 可灵：样片转正片。只收样片 ID，画面、时长、比例都沿用样片；成片只有 1080p 一档。
+ * 带了别的参数就报错 —— 用户以为改了时长，其实没改，钱照扣。
+ */
+function klingDraftToVideo(input: AdapterInput): HttpRequest {
+  const extras = [
+    input.prompt && '提示词',
+    (input.images.length > 0 || input.videos.length > 0 || input.audios.length > 0) && '参考素材',
+    input.duration !== undefined && '时长',
+    input.ratio && '画面比例',
+    input.audio !== undefined && '有声/无声开关',
+    input.seed !== undefined && '随机种子',
+    input.resolution && input.resolution !== '1080p' && `${input.resolution} 分辨率`
+  ].filter(Boolean)
+  if (extras.length > 0) {
+    throw new VideoParamUnsupportedError(
+      'kling-video',
+      `样片转正片时的${extras.join('、')}`,
+      '转正片只收样片 ID，画面和时长都沿用样片，成片固定 1080p。'
+    )
+  }
+  return {
+    path: `/draft-to-video/${encodeURIComponent(input.modelId)}`,
+    body: JSON.stringify({ draft_id: input.draftId, settings: { resolution: '1080p' } })
+  }
+}
 
 /** Box Plan（`uebox-tasks`）不走这张表，走共用的任务客户端，见文件末尾 */
 const ADAPTERS: Record<Exclude<VideoApi, 'uebox-tasks'>, VideoAdapter> = {
@@ -606,6 +678,7 @@ const ADAPTERS: Record<Exclude<VideoApi, 'uebox-tasks'>, VideoAdapter> = {
     doc: 'https://klingai.com/document-api/api/video/4-5-preview/text-to-video',
 
     submit(input) {
+      if (input.draftId) return klingDraftToVideo(input)
       if (input.videos.length > 0 || input.audios.length > 0) {
         throw new VideoParamUnsupportedError(
           'kling-video',
@@ -699,7 +772,7 @@ const ADAPTERS: Record<Exclude<VideoApi, 'uebox-tasks'>, VideoAdapter> = {
         data?: Array<{
           status?: unknown
           message?: unknown
-          outputs?: Array<{ type?: unknown; url?: unknown }>
+          outputs?: Array<{ type?: unknown; id?: unknown; url?: unknown; expires_at?: unknown }>
           usage?: { output_duration?: unknown }
         }>
       }
@@ -711,12 +784,18 @@ const ADAPTERS: Record<Exclude<VideoApi, 'uebox-tasks'>, VideoAdapter> = {
       const status = String(task.status ?? '')
       const video = (task.outputs ?? []).find((item) => item?.type === 'video') ?? task.outputs?.[0]
       const seconds = Number(task.usage?.output_duration)
+      // 只有 480p 样片会带 expires_at（转正片的截止时间），正片没有
+      const draft =
+        typeof video?.id === 'string' && video.id && typeof video.expires_at === 'number'
+          ? { id: video.id, expiresAt: video.expires_at }
+          : undefined
       return {
         done: status === 'succeeded',
         failed: status === 'failed',
         note: String(task.message || status),
         url: typeof video?.url === 'string' ? video.url : undefined,
-        usage: Number.isFinite(seconds) ? seconds : null
+        usage: Number.isFinite(seconds) ? seconds : null,
+        ...(draft ? { draft } : {})
       }
     }
   }
@@ -866,8 +945,16 @@ export async function submitVideo(
 ): Promise<VideoJob> {
   const adapter = adapterOf(provider)
 
+  const draftId = String(request.draftId ?? '').trim()
+  if (draftId && provider.videoApi !== 'kling-video') {
+    throw new VideoParamUnsupportedError(
+      provider.videoApi ?? provider.id,
+      '样片转正片',
+      '只有可灵 4.5 Preview 有样片模式。'
+    )
+  }
   const prompt = String(request.prompt ?? '').trim()
-  if (!prompt) throw new VideoEmptyPromptError()
+  if (!prompt && !draftId) throw new VideoEmptyPromptError()
 
   const images = (request.images ?? []).filter((item) => String(item?.url || '').trim())
   for (const image of images) {
@@ -924,7 +1011,8 @@ export async function submitVideo(
     resolution: request.resolution,
     ratio: request.ratio,
     audio: request.audio,
-    seed: request.seed
+    seed: request.seed,
+    ...(draftId ? { draftId } : {})
   })
 
   const payload = await send(provider, httpRequest, signal)
@@ -949,6 +1037,24 @@ export async function pollVideo(
   const adapter = adapterOf(provider)
   const payload = await send(provider, adapter.poll(job), withTimeout(signal, POLL_TIMEOUT_MS))
   return adapter.progress(payload)
+}
+
+/** 任务完成后的结果。产物是样片时把转正片的令牌一起带出去；不知道型号就不带 */
+function finishedVideo(
+  progress: JobProgress,
+  url: string,
+  job: VideoJob,
+  providerId: string,
+  modelId: string
+): GeneratedVideo {
+  const result: GeneratedVideo = { url, job, usage: progress.usage ?? null }
+  if (progress.draft && modelId) {
+    result.draft = {
+      token: encodeVideoDraft({ providerId, modelId, id: progress.draft.id }),
+      expiresAt: progress.draft.expiresAt
+    }
+  }
+  return result
 }
 
 /** 取本次指定的模型；未指定时沿用全局「视频生成」角色绑定 */
@@ -1006,6 +1112,7 @@ export async function generateVideo(
   const { provider, modelId } = await resolveVideoBinding(request)
   if (provider.videoApi === 'uebox-tasks') return runPlanVideo(provider, modelId, request)
   const job = await submitVideo(provider, modelId, request)
+  const draftModelId = modelId
 
   const deadline = Date.now() + JOB_TIMEOUT_MS
   // 提交之后钱已经扣了，任务也在跑。查询失败只是「这一次没查到」，熬着 ——
@@ -1031,7 +1138,7 @@ export async function generateVideo(
     if (progress.failed) throw new VideoJobFailedError(progress.note)
     if (progress.done) {
       if (!progress.url) throw new VideoNoOutputError(JSON.stringify(progress).slice(0, 500))
-      return { url: progress.url, job, usage: progress.usage ?? null }
+      return finishedVideo(progress, progress.url, job, provider.id, draftModelId)
     }
     if (progress.note) request.onProgress?.(progress.note)
     if (Date.now() > deadline) throw new VideoTimeoutError(job)
@@ -1073,6 +1180,15 @@ export async function resumeVideo(
     )
   }
   const job: VideoJob = { id: decoded.id, providerId: provider.id }
+  /*
+   * 任务号里没有型号。续跑出来的是样片时，转正片要用到它：
+   * 调用方指定了就用，否则看绑定是不是这家，再不行取这家的第一个模型。
+   */
+  const binding = (await readSettings()).roles.video
+  const draftModelId =
+    request.modelId?.trim() ||
+    (binding?.providerId === provider.id ? binding.modelId : provider.models[0]?.id) ||
+    ''
   if (provider.videoApi === 'uebox-tasks') {
     const task = await resumePlanTask(provider, 'video', job.id, {
       signal: request.signal,
@@ -1101,7 +1217,7 @@ export async function resumeVideo(
     if (progress.failed) throw new VideoJobFailedError(progress.note)
     if (progress.done) {
       if (!progress.url) throw new VideoNoOutputError(JSON.stringify(progress).slice(0, 500))
-      return { url: progress.url, job, usage: progress.usage ?? null }
+      return finishedVideo(progress, progress.url, job, provider.id, draftModelId)
     }
     if (progress.note) request.onProgress?.(progress.note)
     if (Date.now() > deadline) throw new VideoTimeoutError(job)
@@ -1145,6 +1261,13 @@ export function planVideoBody(
   modelId: string,
   request: Omit<GenerateVideoRequest, 'providerId' | 'modelId'>
 ): PlanTaskBody {
+  if (request.draftId) {
+    throw new VideoParamUnsupportedError(
+      'uebox-tasks',
+      '样片转正片',
+      '只有可灵 4.5 Preview 有样片模式。'
+    )
+  }
   const prompt = String(request.prompt ?? '').trim()
   if (!prompt) throw new VideoEmptyPromptError()
 
