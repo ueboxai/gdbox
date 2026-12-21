@@ -6345,11 +6345,8 @@ First work out why the install failed from the output above. If you can run comm
       title: 'Context',
       used: 'Used',
       compact: 'Compact',
-      compactHint:
-        'Only chat content is compacted. Tool definitions and other fixed content stay in context.',
       compacting: 'Compacting…',
       fresh: 'New chat',
-      freshHint: 'Reuse these settings. The original chat stays in the sidebar.',
       remaining: 'Until auto-compact',
       nearLimit: 'Auto-compact in',
       atLimit: 'Auto-compact threshold reached',

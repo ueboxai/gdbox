@@ -114,6 +114,9 @@ describe('hookLabel', () => {
 describe('projectRootOf', () => {
   it('project.godot 路径取所在目录，盘根不认', () => {
     expect(projectRootOf(join('D:', 'Game', 'project.godot'))).toBe(join('D:', 'Game'))
+    expect(projectRootOf(join('D:', 'work', 'myproject.godot'))).toBe(
+      join('D:', 'work', 'myproject.godot')
+    )
     expect(projectRootOf(undefined)).toBeUndefined()
   })
 })

@@ -28,11 +28,12 @@
  */
 
 import { recordUse, resetIdle } from './idleStore'
-import { basename, dirname, join, resolve, sep } from 'path'
+import { join, resolve, sep } from 'path'
 import { mkdir, readFile, rm, writeFile } from 'fs/promises'
 import { app } from 'electron'
 import { z } from 'zod'
 import { SKILL_CREATOR_NAME } from '../../../shared/skillLearning'
+import { projectRootOf } from './hooks/config'
 
 import {
   discoverSkills,
@@ -79,14 +80,11 @@ export function skillDirectories(pluginSkillDirs: string[] = [], projectRoot?: s
  *
  * 优先级最高：同一个工程里，团队写下的做法比通用做法更贴近现场。
  *
- * @param projectRoot 工程根目录，或 `.uproject` 文件路径
+ * @param projectRoot 工程根目录，或 `project.godot` 文件路径（规则同 hook 的 `projectRootOf`）
  */
 export function projectSkillsDir(projectRoot?: string): string | undefined {
-  if (!projectRoot) return undefined
-  const root = projectRoot.toLowerCase().endsWith('.uproject') ? dirname(projectRoot) : projectRoot
-  // 防一手：路径说不清就不认，免得在盘根下找 .gdbox
-  if (!root || basename(root) === '') return undefined
-  return join(root, '.gdbox', 'skills')
+  const root = projectRootOf(projectRoot)
+  return root ? join(root, '.gdbox', 'skills') : undefined
 }
 
 /**

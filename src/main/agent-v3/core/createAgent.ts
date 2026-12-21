@@ -836,7 +836,7 @@ function hookPermissionMode(ctx: SessionContext): HookPermissionMode {
 }
 
 /**
- * 这个会话的 hook 引擎（见 `capabilities/hooks`、UEBox 仓库的 `docs/Hook设计-2026-12-03.md`）。
+ * 这个会话的 hook 引擎（见 `capabilities/hooks` 和随包技能 `resources/skills/hooks/SKILL.md`）。
  *
  * 两种不跑：外部 MCP 客户端（它有自己的 hook），目标模式和工作室的审计员
  * （只读、没有审批通道，复核也不是用户发起的动作，不该触发签出、编译）。

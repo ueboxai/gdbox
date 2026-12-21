@@ -5,8 +5,9 @@
  * `~/Library/Application Support/Godot`，Linux 是 `~/.local/share/godot`）。
  * 格式是 ConfigFile：每个工程一段 `[<工程目录>]`，下面只有 `favorite=` 之类的标记。
  *
- * 名单里没有「最近打开时间」—— Godot 的项目管理器自己也是拿工程目录下
- * `.godot/` 的修改时间排序的，这里照做。
+ * 名单里没有「最近打开时间」，只能看工程目录下编辑器留下的文件，见 `projectLastOpenTime`。
+ * 名单只记从 Godot 项目管理器开过的工程；从 GDBox 新建、打开的工程多半不在里面，
+ * 「我的项目」按打开时间排序要逐个工程去问 `readProjectsLastOpened`。
  */
 import { promises as fs } from 'fs'
 import { homedir } from 'os'
@@ -55,6 +56,36 @@ async function mtimeIso(path: string): Promise<string> {
   }
 }
 
+/**
+ * 工程上次被编辑器打开的时间（ISO），读不到回空串。
+ *
+ * 编辑器开着时会改写 `.godot/editor/` 下的布局和元数据文件，取这几样里最新的；
+ * 都没有（从没被编辑器开过）就退回 `.godot/` 目录，再退回 `project.godot`。
+ */
+export async function projectLastOpenTime(projectDir: string): Promise<string> {
+  const editorFiles = await Promise.all(
+    ['editor_layout.cfg', 'project_metadata.cfg'].map((name) =>
+      mtimeIso(join(projectDir, '.godot', 'editor', name))
+    )
+  )
+  const latest = editorFiles.filter(Boolean).sort().pop()
+  if (latest) return latest
+  return (
+    (await mtimeIso(join(projectDir, '.godot'))) ||
+    (await mtimeIso(join(projectDir, 'project.godot')))
+  )
+}
+
+/** 一批工程目录各自的上次打开时间；读不到的不出现在结果里 */
+export async function readProjectsLastOpened(
+  projectDirs: readonly string[]
+): Promise<Record<string, string>> {
+  const entries = await Promise.all(
+    projectDirs.map(async (dir) => [dir, await projectLastOpenTime(dir)] as const)
+  )
+  return Object.fromEntries(entries.filter(([, time]) => time))
+}
+
 /** 名单上还在盘上的工程，按最近修改时间倒序 */
 export async function readGodotRecentProjects(
   dataDir = godotUserDataDir()
@@ -73,8 +104,7 @@ export async function readGodotRecentProjects(
         .then(() => true)
         .catch(() => false)
       if (!exists) return undefined
-      const lastOpenTime =
-        (await mtimeIso(join(entry.projectPath, '.godot'))) || (await mtimeIso(projectFile))
+      const lastOpenTime = await projectLastOpenTime(entry.projectPath)
       return { ...entry, lastOpenTime }
     })
   )

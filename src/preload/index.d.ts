@@ -1408,6 +1408,12 @@ declare global {
         projects: import('../shared/godotRecentProject').GodotRecentProjectItem[]
         error?: string
       }>
+      /** 工程目录 → 上次被编辑器打开的时间（ISO）；读不到的不在结果里 */
+      lastOpened: (dirs: string[]) => Promise<{
+        success: boolean
+        times: Record<string, string>
+        error?: string
+      }>
     }
     agent: AgentAPI
     cli: {

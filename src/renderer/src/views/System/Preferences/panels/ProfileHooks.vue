@@ -4,7 +4,6 @@
  *
  * 不在这里增删改 hook：它们是用户写在 hooks.json 里的东西，盘上那份是唯一真相源，
  * 界面只给「打开它」。工程 hook 跟着仓库走，这里只列信任记录，让用户能反悔。
- * 设计见 docs/Hook设计-2026-12-03.md 第 7 节。
  */
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'

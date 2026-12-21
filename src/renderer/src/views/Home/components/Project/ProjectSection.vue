@@ -559,7 +559,9 @@ const refreshProjectSectionData = (): Promise<void> => {
     try {
       do {
         refreshQueued = false
-        await Promise.all([loadAllProjects(), loadCollections(), loadLastOpenedAt()])
+        await Promise.all([loadAllProjects(), loadCollections()])
+        // 要等工程列表拿到才知道问哪些目录
+        await loadLastOpenedAt()
       } while (refreshQueued)
     } finally {
       refreshInFlight = null
@@ -768,20 +770,29 @@ const normalizeProjectDir = (p: string | null | undefined): string =>
     .replace(/\/$/, '')
     .toLowerCase()
 
+/** 记录里的工程目录（保留原样大小写，交给主进程读盘）。originPath 可能是 project.godot 文件 */
+const projectDirOf = (p: ProjectRecord): string =>
+  (p.originPath || p.projectPath || '').trim().replace(/[\\/]project\.godot$/i, '')
+
 /**
- * 上次打开时间读 Godot 项目管理器那份名单（见 main/godot/recentProjects.ts），
- * 跟托盘「最近项目」同源：从盒子开的、从 Godot 项目管理器开的都算。
- * 名单里没有的工程排在最后，再按名字排。
+ * 上次打开时间按工程目录里编辑器留下的文件时间算（见 main/godot/recentProjects.ts）。
+ * 不只看 Godot 项目管理器的名单：从 GDBox 新建、打开的工程多半不在那份名单里。
+ * 读不到时间的工程排在最后，再按名字排。
  */
 const lastOpenedAt = ref<Map<string, number>>(new Map())
 
 const loadLastOpenedAt = async (): Promise<void> => {
+  const dirs = [...new Set(projects.value.map(projectDirOf).filter(Boolean))]
+  if (dirs.length === 0) {
+    lastOpenedAt.value = new Map()
+    return
+  }
   try {
-    const result = await window.api.godotProjects.recent()
+    const result = await window.api.godotProjects.lastOpened(dirs)
     const map = new Map<string, number>()
-    for (const entry of result?.projects ?? []) {
-      const key = normalizeProjectDir(entry.projectPath)
-      const time = new Date(entry.lastOpenTime).getTime()
+    for (const [dir, iso] of Object.entries(result?.times ?? {})) {
+      const key = normalizeProjectDir(dir)
+      const time = new Date(iso).getTime()
       if (!key || Number.isNaN(time)) continue
       if (time > (map.get(key) ?? -Infinity)) map.set(key, time)
     }

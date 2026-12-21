@@ -15,7 +15,7 @@ import { appSettingsManager } from '../appSettingsManager'
 import { exesIn, listGodots, probeGodot, type GodotInfo } from '../godot/locate'
 import { godotProbeOrder } from '../godot/probeOrder'
 import { parseProjectFile } from '../godot/projectFile'
-import { readGodotRecentProjects } from '../godot/recentProjects'
+import { readGodotRecentProjects, readProjectsLastOpened } from '../godot/recentProjects'
 import { getPublicDatabase } from '../sqliteDataBase'
 import { getProjectByPath } from '../sqliteDataBase/models/project'
 import type { GodotRecentProjectItem } from '../../shared/godotRecentProject'
@@ -118,6 +118,21 @@ export function registerGodotEnginesIPC(): void {
       return { success: true, projects: await listRecentProjects() }
     } catch (error) {
       return { success: false, projects: [], error: (error as Error).message }
+    }
+  })
+
+  /** 「我的项目」按上次打开时间排序：只读每个工程目录里编辑器留下的文件时间 */
+  ipcMain.handle('godot:projectsLastOpened', async (_event, dirs: unknown) => {
+    void _event
+    const list = Array.isArray(dirs)
+      ? dirs
+          .filter((dir): dir is string => typeof dir === 'string' && dir.length > 0)
+          .slice(0, 5000)
+      : []
+    try {
+      return { success: true, times: await readProjectsLastOpened(list) }
+    } catch (error) {
+      return { success: false, times: {}, error: (error as Error).message }
     }
   })
 

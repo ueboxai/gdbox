@@ -635,8 +635,8 @@ describe('工程自带的 skill', () => {
     expect(found?.source).toBe('project')
   })
 
-  it('给 .uproject 文件路径也认', async () => {
-    const skills = await discoverEnabledSkills(join(projectRoot, 'MyProject.uproject'))
+  it('给 project.godot 文件路径也认', async () => {
+    const skills = await discoverEnabledSkills(join(projectRoot, 'project.godot'))
     expect(skills.some((s) => s.name === 'doubao-motion-import')).toBe(true)
   })
 

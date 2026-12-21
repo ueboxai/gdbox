@@ -3,7 +3,8 @@
  *
  * 协议兼容 Claude Code hooks 的一个子集（字段名、退出码、`hookSpecificOutput`），
  * 盒子自己加的输入字段是 `run_id`、`batch_id`、`assistant_text`、`agent_id` / `agent_type`
- * 和 `failClosed`。差异逐条写在 UEBox 仓库的 `docs/Hook设计-2026-12-03.md` 第 4 节。
+ * 和 `failClosed`（`affected_paths` 见 `affectedPaths.ts`）。输入输出的完整写法见随包技能
+ * `resources/skills/hooks/SKILL.md`。
  *
  * 这里不碰 Electron、不碰 agent：路径、信任、起进程都由宿主注入，
  * 单测可以只换 runner 把每条协议分支跑一遍。

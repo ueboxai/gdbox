@@ -55,23 +55,20 @@
     </div>
 
     <div class="actions">
-      <AppTooltip :title="t('activityPanel.context.compactHint')">
-        <AppButton variant="soft" size="small" :disabled="running || compacting" @click="compact">
-          {{
-            compacting ? t('activityPanel.context.compacting') : t('activityPanel.context.compact')
-          }}
-        </AppButton>
-      </AppTooltip>
-      <AppTooltip v-if="freshable" :title="t('activityPanel.context.freshHint')">
-        <AppButton
-          variant="soft"
-          size="small"
-          :disabled="running || empty"
-          @click="emit('fresh-context')"
-        >
-          {{ t('activityPanel.context.fresh') }}
-        </AppButton>
-      </AppTooltip>
+      <AppButton variant="soft" size="small" :disabled="running || compacting" @click="compact">
+        {{
+          compacting ? t('activityPanel.context.compacting') : t('activityPanel.context.compact')
+        }}
+      </AppButton>
+      <AppButton
+        v-if="freshable"
+        variant="soft"
+        size="small"
+        :disabled="running || empty"
+        @click="emit('fresh-context')"
+      >
+        {{ t('activityPanel.context.fresh') }}
+      </AppButton>
       <AppButton variant="soft" size="small" :disabled="empty" @click="emit('side-question')">
         {{ t('assistant.sideQuestion.open') }}
       </AppButton>
@@ -260,7 +257,6 @@ import { computed, ref, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { PhCaretRight, PhWarningCircle } from '@phosphor-icons/vue'
-import AppTooltip from '@renderer/components/AppTooltip.vue'
 import AppButton from '@renderer/components/AppButton.vue'
 import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
 import type { ContextPartKey } from '@core/shared/contextComposition'

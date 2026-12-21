@@ -3,7 +3,7 @@
  *
  * 两份配置同时生效：个人的 `<userData>/hooks.json`（跟人走）和工程的
  * `<工程根>/.gdbox/hooks.json`（跟仓库走）。结构兼容 Claude Code 的 hooks 配置，
- * 盒子自己加的字段只有 `failClosed`。设计见 UEBox 仓库的 `docs/Hook设计-2026-12-03.md`。
+ * 盒子自己加的字段只有 `failClosed`。字段和写法见随包技能 `resources/skills/hooks/SKILL.md`。
  *
  * 读坏了不抛：一份写错的配置只让它自己那几条不生效，错误原样交给界面，
  * 不能让整条会话起不来。
@@ -156,14 +156,13 @@ export function personalHooksPath(userDataDir: string): string {
 }
 
 /**
- * 工程根目录。传进来的可能是 `project.godot` 文件路径。
- * 路径说不清就不认，免得在盘根下找 `.gdbox`（同 `projectSkillsDir`）。
+ * 工程根目录。传进来的可能是 `<工程>/project.godot` 文件路径（只认这个文件名，
+ * 不认 `myproject.godot` 这种目录）。工程技能目录（`projectSkillsDir`）也走这里。
+ * 路径说不清就不认，免得在盘根下找 `.gdbox`。
  */
 export function projectRootOf(projectPath: string | undefined): string | undefined {
   if (!projectPath) return undefined
-  const root = projectPath.toLowerCase().endsWith('project.godot')
-    ? dirname(projectPath)
-    : projectPath
+  const root = /[\\/]project\.godot$/i.test(projectPath) ? dirname(projectPath) : projectPath
   if (!root || basename(root) === '') return undefined
   return root
 }

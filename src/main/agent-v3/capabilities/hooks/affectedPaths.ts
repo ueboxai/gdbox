@@ -8,21 +8,28 @@
  * 只在有 `PreToolUse` hook 匹配时才算（见 engine 的 `runMatching`）。
  */
 
+import { homedir } from 'os'
 import { resolve } from 'path'
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** 这个工具认得出要动哪些文件就回一个算法，认不出回 undefined */
+/**
+ * 这个工具认得出要动哪些文件就回一个算法，认不出回 undefined。
+ *
+ * @param base 相对路径的基准。本地文件工具按用户目录解析相对路径（见 `localFiles.ts`
+ *   的 `getEnv`），这里必须一致，否则 hook 拿到的是另一个文件
+ */
 export function affectedPathsFor(
   toolName: string,
-  args: unknown
+  args: unknown,
+  base: string = homedir()
 ): (() => Promise<string[] | undefined>) | undefined {
   const input = isRecord(args) ? args : {}
 
   if (toolName === 'write_local_file' || toolName === 'edit_local_file') {
     const path = input.path
-    return typeof path === 'string' && path ? async () => [resolve(path)] : undefined
+    return typeof path === 'string' && path ? async () => [resolve(base, path)] : undefined
   }
 
   return undefined

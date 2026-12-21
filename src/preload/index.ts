@@ -1664,7 +1664,8 @@ const api = {
   },
   /** Godot 项目管理器里记着的工程（见 main/ipc/godotEngines.ts） */
   godotProjects: {
-    recent: () => ipcRenderer.invoke('godot:recentProjects')
+    recent: () => ipcRenderer.invoke('godot:recentProjects'),
+    lastOpened: (dirs: string[]) => ipcRenderer.invoke('godot:projectsLastOpened', dirs)
   },
   /**
    * uebox 命令行。随安装包发，跑在盒子外面 —— 这里只回答「它在哪」
