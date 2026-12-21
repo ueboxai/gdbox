@@ -346,7 +346,7 @@ function migrateProtocol(protocol: ProviderProtocol, baseUrl: string): ProviderP
   return protocol
 }
 
-const VIDEO_APIS: readonly VideoApi[] = ['ark-video', 'minimax-video', 'uebox-tasks']
+const VIDEO_APIS: readonly VideoApi[] = ['ark-video', 'minimax-video', 'kling-video', 'uebox-tasks']
 
 function normalizeVideoApi(value: unknown): VideoApi | undefined {
   return VIDEO_APIS.find((api) => api === value)
@@ -356,6 +356,7 @@ function normalizeVideoApi(value: unknown): VideoApi | undefined {
 function videoApiFromBaseUrl(baseUrl: string): VideoApi | undefined {
   if (/volces\.com|volcengine\.com/i.test(baseUrl)) return 'ark-video'
   if (/minimaxi?\.(com|io|chat)/i.test(baseUrl)) return 'minimax-video'
+  if (/klingai\.com/i.test(baseUrl)) return 'kling-video'
   return undefined
 }
 

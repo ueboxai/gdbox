@@ -582,7 +582,8 @@ export default {
       videoApi: '视频接口',
       videoApis: {
         'ark-video': '火山方舟 Seedance（即梦）',
-        'minimax-video': 'MiniMax 海螺'
+        'minimax-video': 'MiniMax 海螺',
+        'kling-video': '可灵'
       },
       vendorApiDesc: '通常会根据 API 地址自动选择；自建网关请按服务商说明设置。',
       protocol: '接口协议',

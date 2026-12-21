@@ -189,6 +189,9 @@ const KEY_PAGE = {
   'minimax-image': 'https://platform.minimaxi.com/user-center/basic-information/interface-key',
   'modelscope-image': 'https://modelscope.cn/my/myaccesstoken',
 
+  // ── 视频 ──
+  'kling-video': 'https://klingai.com/dev/api-key',
+
   // ── 向量化（同名厂商共用控制台）──
   jina: 'https://jina.ai/api-dashboard/key-manager',
   'jina-rerank': 'https://jina.ai/api-dashboard/key-manager',
@@ -599,8 +602,7 @@ export const CURATED = [
   // 与 3D 同为异步任务式，但只有两段（提交 → 轮询），地址就在轮询响应里。
   // 收录标准同样是硬的：每一条都要在 video.ts 里有一个照着官方文档写的适配器。
   //
-  //   · 可灵：官方更新公告说新 API 已改为单 API Key 鉴权，但老路子是
-  //     AccessKey+SecretKey 签 JWT。等确认到新版鉴权的官方原文再收
+  //   · 可灵：只收新版 API（单 API Key，Bearer）。旧版 AccessKey+SecretKey 签 JWT 的不收
   //   · Runway / Luma：单 key，形状也不复杂，但还没有人要，先不收
   {
     id: 'ark-seedance',
@@ -619,6 +621,14 @@ export const CURATED = [
     baseUrl: 'https://api.minimaxi.com/v2',
     displayName: 'MiniMax 海螺视频',
     videoApi: 'minimax-video'
+  },
+  {
+    id: 'kling-video',
+    group: 'video',
+    // 国内域名。海外账号的用户自己改地址
+    baseUrl: 'https://api-beijing.klingai.com',
+    displayName: '可灵视频',
+    videoApi: 'kling-video'
   },
 
   // ── 实时语音 ──
@@ -1038,6 +1048,18 @@ const MANUAL_ENTRIES = {
     models: {
       'MiniMax-H3': { id: 'MiniMax-H3', name: 'MiniMax H3（768P / 2K，支持参考视频）' },
       'MiniMax-H3-Max': { id: 'MiniMax-H3-Max', name: 'MiniMax H3 Max（快，480P / 768P）' }
+    }
+  },
+  'kling-video': {
+    name: '可灵视频',
+    env: ['KLING_API_KEY'],
+    doc: 'https://klingai.com/document-api/api/video/4-5-preview/text-to-video',
+    models: {
+      // 型号名取自官方文档的请求路径 /text-to-video/kling-4.5-preview
+      'kling-4.5-preview': {
+        id: 'kling-4.5-preview',
+        name: 'Kling 4.5 Preview（3–45 秒，480p / 1080p）'
+      }
     }
   },
 

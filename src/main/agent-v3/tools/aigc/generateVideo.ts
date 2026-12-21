@@ -100,15 +100,19 @@ const GenerateVideoInput = z.object({
     .number()
     .int()
     .min(2)
-    .max(15)
+    .max(45)
     .optional()
-    .describe('时长（秒）。**直接乘在账单上**，没明确要求就别加长。不填走厂商缺省（约 5 秒）'),
+    .describe(
+      '时长（秒）。**直接乘在账单上**，没明确要求就别加长。不填走厂商缺省（约 5 秒）。' +
+        '超过 15 秒只有可灵 4.5 Preview 支持（3–45 秒）'
+    ),
   resolution: z
     .enum(['480p', '720p', '1080p', '2k'])
     .optional()
     .describe(
       '分辨率。同样按秒 × 档位计费，档位越高越贵。' +
-        'Seedance 最高 1080p，2K 只有 MiniMax-H3 有 —— 选了对方没有的档会明确报错，不会静默降级'
+        'Seedance 最高 1080p，2K 只有 MiniMax-H3 有，可灵只有 480p / 1080p —— ' +
+        '选了对方没有的档会明确报错，不会静默降级'
     ),
   ratio: z
     .enum(['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'])
@@ -117,7 +121,7 @@ const GenerateVideoInput = z.object({
   audio: z
     .boolean()
     .optional()
-    .describe('生成有声视频。只有方舟 Seedance 有这个开关，给 MiniMax 会明确报错'),
+    .describe('生成有声视频。只有方舟 Seedance 有这个开关，给 MiniMax 和可灵会明确报错'),
   seed: z.number().int().optional().describe('随机种子。同样的输入 + 同样的种子结果一致'),
   model: z
     .string()
@@ -406,7 +410,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
   就别再给 first_frame / last_frame（想要首帧就在提示词里写「以图 1 为首帧」）。
 
 【用哪个模型】不填 \`model\` 就用用户绑定的那个。目录里预置了火山方舟 Seedance
-（2.5 / 2.0）和 MiniMax 海螺（H3 / H3-Max）。
+（2.5 / 2.0）、MiniMax 海螺（H3 / H3-Max）和可灵 4.5 Preview。
 
 【出完先看一眼】你自己不会自动看到这段视频。想知道它长什么样，
 把返回值里的 \`video_path\` 交给 \`analyze_video\` —— 它会让用户配的视频模型看完讲给你听。

@@ -578,7 +578,8 @@ First work out why the install failed from the output above. If you can run comm
       videoApi: 'Video API',
       videoApis: {
         'ark-video': 'Volcengine Ark Seedance',
-        'minimax-video': 'MiniMax Hailuo'
+        'minimax-video': 'MiniMax Hailuo',
+        'kling-video': 'Kling AI'
       },
       vendorApiDesc:
         'Usually selected from the API URL. For custom gateways, follow the provider instructions.',

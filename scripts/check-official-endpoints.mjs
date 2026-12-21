@@ -180,6 +180,9 @@ const NOT_OFFICIAL_CALLS = {
     '3D 生成厂商（Tripo / Meshy / Hyper3D Rodin），全部打 provider.baseUrl —— ' +
     '地址由用户在模型配置里填、用自己的 API Key 直连。' +
     '被匹配到的是 meshy 的 `doc:` 厂商文档链接（docs.meshy.ai/en/api/…），不是请求地址',
+  'src/main/ai/video.ts':
+    '视频生成厂商（方舟 / MiniMax / 可灵），全部打 provider.baseUrl，用户自己的 API Key 直连。' +
+    '被匹配到的是可灵的 `doc:` 厂商文档链接（klingai.com/document-api/api/…），不是请求地址',
 
   // ── 界面文案，不是请求 ──
   'src/renderer/src/i18n/locales/en-US.ts':

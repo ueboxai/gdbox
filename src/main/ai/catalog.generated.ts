@@ -6671,5 +6671,24 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "imageApi": "modelscope-images"
       }
     ]
+  },
+  {
+    "id": "kling-video",
+    "displayName": "可灵视频",
+    "group": "video",
+    "kind": "video",
+    "videoApi": "kling-video",
+    "protocol": "openai-completions",
+    "baseUrl": "https://api-beijing.klingai.com",
+    "apiKeyUrl": "https://klingai.com/dev/api-key",
+    "requiresApiKey": true,
+    "defaultEnvVar": "KLING_API_KEY",
+    "hasLogo": false,
+    "models": [
+      {
+        "id": "kling-4.5-preview",
+        "displayName": "Kling 4.5 Preview（3–45 秒，480p / 1080p）"
+      }
+    ]
   }
 ] as CatalogEntry[])

@@ -587,15 +587,147 @@ const ADAPTERS: Record<Exclude<VideoApi, 'uebox-tasks'>, VideoAdapter> = {
         usage: null
       }
     }
+  },
+
+  /**
+   * 可灵新版 API（Kling 4.5 Preview）。
+   *
+   * 与前两家的不同处：
+   * - 型号写在路径里（`/text-to-video/kling-4.5-preview`），请求体没有 `model`
+   * - 有图走 `/image-to-video`，素材放 `contents[]`；纯文本走 `/text-to-video`，只给 `prompt`
+   * - 标量参数包在 `settings` 里；**不传时长按 30 秒计费**，所以这里补 5 秒
+   * - 只有 480p（样片）和 1080p 两档；图生视频没有 `aspect_ratio`
+   * - 查询是 `GET /tasks?task_ids=`，`data` 是数组
+   * - 失败时 HTTP 可能仍是 200，靠 `code` 非 0 区分
+   *
+   * @see https://klingai.com/document-api/api/video/4-5-preview/text-to-video
+   */
+  'kling-video': {
+    doc: 'https://klingai.com/document-api/api/video/4-5-preview/text-to-video',
+
+    submit(input) {
+      if (input.videos.length > 0 || input.audios.length > 0) {
+        throw new VideoParamUnsupportedError(
+          'kling-video',
+          '参考视频/参考音频',
+          '可灵 4.5 Preview 只收首帧和尾帧图片。要拿视频或音频当参考请用方舟 Seedance 2.x。'
+        )
+      }
+      if (input.images.some((image) => image.role === 'reference')) {
+        throw new VideoParamUnsupportedError(
+          'kling-video',
+          '参考图（role=reference）',
+          '可灵 4.5 Preview 只收首帧和尾帧，请把图的 role 改成 first_frame / last_frame。'
+        )
+      }
+      if (input.resolution && input.resolution !== '480p' && input.resolution !== '1080p') {
+        throw new VideoParamUnsupportedError(
+          'kling-video',
+          `${input.resolution} 分辨率`,
+          '可灵 4.5 Preview 只有 480p 和 1080p 两档。'
+        )
+      }
+      if (input.duration !== undefined && (input.duration < 3 || input.duration > 45)) {
+        throw new VideoParamUnsupportedError(
+          'kling-video',
+          `${input.duration} 秒时长`,
+          '可灵 4.5 Preview 支持 3–45 秒。'
+        )
+      }
+      if (input.audio === false) {
+        throw new VideoParamUnsupportedError(
+          'kling-video',
+          '无声视频',
+          '可灵 4.5 Preview 的音轨由模型自己决定，没有关掉声音的参数。'
+        )
+      }
+      if (input.seed !== undefined) {
+        throw new VideoParamUnsupportedError(
+          'kling-video',
+          '随机种子',
+          '可灵 4.5 Preview 没有这个参数。'
+        )
+      }
+
+      const settings: Record<string, unknown> = { duration: input.duration ?? 5 }
+      if (input.resolution) settings.resolution = input.resolution
+      const model = encodeURIComponent(input.modelId)
+
+      if (input.images.length === 0) {
+        if (input.ratio) settings.aspect_ratio = input.ratio
+        return {
+          path: `/text-to-video/${model}`,
+          body: JSON.stringify({ prompt: input.prompt, settings })
+        }
+      }
+
+      // 首帧必须排在尾帧前面；调用方已经按首帧 → 尾帧排好，这里再排一次不依赖它
+      const frames = [...input.images].sort(
+        (a, b) => Number(a.role === 'last_frame') - Number(b.role === 'last_frame')
+      )
+      const contents: unknown[] = [{ type: 'prompt', text: input.prompt }]
+      for (const image of frames) {
+        contents.push({
+          type: image.role === 'last_frame' ? 'last_frame' : 'first_frame',
+          // 可灵的 base64 不带 `data:image/...;base64,` 前缀
+          url: image.url.replace(/^data:[^,]*,/i, '')
+        })
+      }
+      return {
+        path: `/image-to-video/${model}`,
+        body: JSON.stringify({ contents, settings })
+      }
+    },
+
+    job(payload) {
+      const data = payload as { code?: unknown; message?: unknown; data?: { id?: unknown } }
+      if (typeof data?.code === 'number' && data.code !== 0) {
+        throw new VideoRequestError(200, 'submit', `${data.code} ${String(data.message ?? '')}`)
+      }
+      const id = data?.data?.id
+      return typeof id === 'string' && id ? { id } : null
+    },
+
+    poll(job) {
+      return { method: 'GET', path: `/tasks?task_ids=${encodeURIComponent(job.id)}` }
+    },
+
+    progress(payload) {
+      const data = payload as {
+        code?: unknown
+        message?: unknown
+        data?: Array<{
+          status?: unknown
+          message?: unknown
+          outputs?: Array<{ type?: unknown; url?: unknown }>
+          usage?: { output_duration?: unknown }
+        }>
+      }
+      if (typeof data?.code === 'number' && data.code !== 0) {
+        throw new VideoRequestError(200, 'poll', `${data.code} ${String(data.message ?? '')}`)
+      }
+      const task = Array.isArray(data?.data) ? data.data[0] : undefined
+      if (!task) throw new VideoRequestError(200, 'poll', '查询结果里没有这个任务')
+      const status = String(task.status ?? '')
+      const video = (task.outputs ?? []).find((item) => item?.type === 'video') ?? task.outputs?.[0]
+      const seconds = Number(task.usage?.output_duration)
+      return {
+        done: status === 'succeeded',
+        failed: status === 'failed',
+        note: String(task.message || status),
+        url: typeof video?.url === 'string' ? video.url : undefined,
+        usage: Number.isFinite(seconds) ? seconds : null
+      }
+    }
   }
 }
 
 /**
- * 这家收不收参考视频 / 参考音频。MiniMax 只收图片（见它那个适配器）。
+ * 这家收不收参考视频 / 参考音频。MiniMax 和可灵只收图片（见各自的适配器）。
  * 工具在传对象存储**之前**问一句：几百 MB 的视频传完了才被适配器拒掉，白等好几分钟
  */
 export function supportsReferenceMedia(api: VideoApi | undefined): boolean {
-  return api !== 'minimax-video'
+  return api !== 'minimax-video' && api !== 'kling-video'
 }
 
 function adapterOf(provider: ProviderConfig): VideoAdapter {

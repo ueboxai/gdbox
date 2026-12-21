@@ -182,6 +182,16 @@ export type VideoApi =
    */
   | 'minimax-video'
   /**
+   * 可灵新版 API（Kling 4.5 Preview 起）：单 API Key，`Authorization: Bearer`。
+   * 型号写在路径里：`POST /text-to-video/{model}` 或 `/image-to-video/{model}` 提交，
+   * `GET /tasks?task_ids={id}` 轮询，地址在 `data[0].outputs[].url`。
+   *
+   * 旧版（`/v1/videos/...`，AccessKey + SecretKey 签 JWT）不走这里。
+   *
+   * @see https://klingai.com/document-api/api/video/4-5-preview/text-to-video
+   */
+  | 'kling-video'
+  /**
    * Box Plan 的异步任务接口（`/tasks`，见 Box Plan 协议 05-tasks）。
    * 视频、3D、音乐共用一个客户端：`src/main/ai/creatorPlan/tasks.ts`。
    */

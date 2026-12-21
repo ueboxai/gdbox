@@ -297,6 +297,112 @@ describe('MiniMax v2', () => {
   })
 })
 
+describe('可灵 4.5 Preview', () => {
+  beforeEach(() => {
+    settings.providers[0].videoApi = 'kling-video'
+    settings.providers[0].baseUrl = 'https://api-beijing.klingai.com'
+    settings.providers[0].models = [{ id: 'kling-4.5-preview' }]
+    settings.roles = { video: { providerId: 'ark-seedance', modelId: 'kling-4.5-preview' } }
+    responders['POST /text-to-video'] = () =>
+      jsonResponse({ code: 0, message: 'SUCCEED', data: { id: '893605946402811985' } })
+    responders['POST /image-to-video'] = responders['POST /text-to-video']
+    responders['GET /tasks'] = () =>
+      jsonResponse({
+        code: 0,
+        data: [
+          {
+            id: '893605946402811985',
+            status: 'succeeded',
+            outputs: [{ type: 'video', id: 'v1', url: 'https://cdn/kling.mp4' }],
+            usage: { output_duration: '5' }
+          }
+        ]
+      })
+  })
+
+  it('文生视频：型号在路径里，参数包在 settings 里，没给时长补 5 秒', async () => {
+    await submitVideo(provider(), 'kling-4.5-preview', { prompt: '猫', ratio: '16:9' })
+
+    const request = requestAt('/text-to-video/')
+    expect(request.url).toBe('https://api-beijing.klingai.com/text-to-video/kling-4.5-preview')
+    expect(request.json).toEqual({
+      prompt: '猫',
+      settings: { duration: 5, aspect_ratio: '16:9' }
+    })
+  })
+
+  it('图生视频：首帧在前、尾帧在后，base64 去掉 data: 前缀，不发 aspect_ratio', async () => {
+    await submitVideo(provider(), 'kling-4.5-preview', {
+      prompt: '从白天到黑夜',
+      images: [
+        { url: 'https://cdn/b.png', role: 'last_frame' },
+        { url: 'data:image/png;base64,AAAA', role: 'first_frame' }
+      ],
+      ratio: '16:9',
+      resolution: '480p',
+      duration: 10
+    })
+
+    const request = requestAt('/image-to-video/')
+    expect(request.json).toEqual({
+      contents: [
+        { type: 'prompt', text: '从白天到黑夜' },
+        { type: 'first_frame', url: 'AAAA' },
+        { type: 'last_frame', url: 'https://cdn/b.png' }
+      ],
+      settings: { duration: 10, resolution: '480p' }
+    })
+  })
+
+  it('任务号在 data.id，查询打 /tasks?task_ids=，地址和计费时长从 data[0] 里取', async () => {
+    const job = await submitVideo(provider(), 'kling-4.5-preview', { prompt: '猫' })
+    expect(job).toEqual({ id: '893605946402811985', providerId: 'ark-seedance' })
+
+    const progress = await pollVideo(provider(), job)
+    const request = requestAt('/tasks')
+    expect(request.method).toBe('GET')
+    expect(new URL(request.url).searchParams.get('task_ids')).toBe('893605946402811985')
+    expect(progress).toMatchObject({ done: true, url: 'https://cdn/kling.mp4', usage: 5 })
+  })
+
+  it('HTTP 200 但 code 非 0 时报出厂商那句话', async () => {
+    responders['POST /text-to-video'] = () =>
+      jsonResponse({ code: 1102, message: '账户余额不足', data: null })
+    await expect(submitVideo(provider(), 'kling-4.5-preview', { prompt: '猫' })).rejects.toThrow(
+      /1102 账户余额不足/
+    )
+  })
+
+  it('任务失败时带出 data[0].message', async () => {
+    responders['GET /tasks'] = () =>
+      jsonResponse({ code: 0, data: [{ status: 'failed', message: '触发内容风控' }] })
+    vi.useFakeTimers()
+    const settled = expect(generateVideo({ prompt: '猫' })).rejects.toThrow(/触发内容风控/)
+    await vi.advanceTimersByTimeAsync(11_000)
+    await settled
+  })
+
+  it('没有的参数明确报错，不静默丢掉', async () => {
+    const cases = [
+      { resolution: '720p' as const },
+      { resolution: '2k' as const },
+      { duration: 2 },
+      { duration: 46 },
+      { audio: false },
+      { seed: 1 },
+      { videos: ['https://cdn/cam.mp4'] },
+      { images: [{ url: 'https://cdn/a.png', role: 'reference' as const }] }
+    ]
+    for (const extra of cases) {
+      await expect(
+        submitVideo(provider(), 'kling-4.5-preview', { prompt: '猫', ...extra }),
+        JSON.stringify(extra)
+      ).rejects.toThrow(VideoParamUnsupportedError)
+    }
+    expect(sent).toHaveLength(0)
+  })
+})
+
 describe('两家共同的前置检查', () => {
   it('没有提示词时本地就拦掉，不发请求', async () => {
     await expect(submitVideo(provider(), 'x', { prompt: '   ' })).rejects.toThrow(
