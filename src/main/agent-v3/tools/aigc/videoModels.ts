@@ -56,7 +56,7 @@ export function describeMissingVideoModel(models: VideoModelChoice[], requested:
     return (
       `没有找到叫「${requested}」的视频模型，而且当前一个视频模型都没有配置。` +
       '请用户到 设置 → 模型 添加一个用途为「视频生成」的服务商' +
-      '（目录里有火山方舟 Seedance 和 MiniMax 海螺）。'
+      '（目录里有火山方舟 Seedance、MiniMax 海螺和可灵）。'
     )
   }
 

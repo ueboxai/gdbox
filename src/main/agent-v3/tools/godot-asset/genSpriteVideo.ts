@@ -121,7 +121,10 @@ const Input = z.object({
     .max(10)
     .optional()
     .describe('生成时的视频秒数，默认 4。直接乘在账单上'),
-  resolution: z.enum(['480p', '720p', '1080p']).optional().describe('生成时的分辨率，默认 720p'),
+  resolution: z
+    .enum(['480p', '720p', '1080p'])
+    .optional()
+    .describe('生成时的分辨率，默认 720p。可灵没有 720p，默认 480p；帧高超过 300 时给 1080p'),
   model: z.string().optional().describe('指定视频模型，不填用用户绑定的')
 })
 
@@ -297,13 +300,16 @@ export function createGenSpriteVideoTool(
               '同一角色的每段动作都用这一张，几段动作里角色才长得一样。还没有就先用 generate_image 出一张让用户定。'
           }
         }
+        const settings = await readSettings()
         let chosen: { providerId: string; modelId: string; label: string } | undefined
         if (args.model) {
-          const available = listVideoModels(await readSettings())
+          const available = listVideoModels(settings)
           chosen = pickVideoModel(available, args.model)
           if (!chosen)
             return { isError: true, text: describeMissingVideoModel(available, args.model) }
         }
+        const providerId = chosen?.providerId ?? settings.roles.video?.providerId
+        const videoApi = settings.providers.find((item) => item.id === providerId)?.videoApi
         const reference = await loadReferenceImage(
           localPath(projectDir, args.reference_image.trim()),
           VIDEO_REFERENCE_BUDGET
@@ -324,7 +330,8 @@ export function createGenSpriteVideoTool(
             ...(loop ? [{ url: reference, role: 'last_frame' as const }] : [])
           ],
           duration: args.duration ?? 4,
-          resolution: args.resolution ?? '720p',
+          // 可灵只有 480p / 1080p 两档，发 720p 会在提交前报错；帧高默认 128，480p 够用且便宜
+          resolution: args.resolution ?? (videoApi === 'kling-video' ? '480p' : '720p'),
           ...(chosen ? { providerId: chosen.providerId, modelId: chosen.modelId } : {}),
           ...(ctx.signal ? { signal: ctx.signal } : {}),
           onProgress: (note) => ctx.report({ text: `视频生成中：${note}` }),

@@ -25,7 +25,8 @@ vi.mock('../../../ai/video', () => ({
   resumeVideo: (...args: unknown[]) => resumeVideo(...args),
   encodeVideoJob: (job: { id: string }) => `ark:${job.id}`
 }))
-vi.mock('../../../ai/store', () => ({ readSettings: async () => ({ providers: [], roles: {} }) }))
+const readSettings = vi.fn()
+vi.mock('../../../ai/store', () => ({ readSettings: () => readSettings() }))
 vi.mock('../../../godot/aigc/videoFrames', () => ({
   forEachVideoFrame: (...args: unknown[]) => forEachVideoFrame(...args)
 }))
@@ -71,6 +72,7 @@ let reference: string
 
 beforeEach(async () => {
   vi.clearAllMocks()
+  readSettings.mockResolvedValue({ providers: [], roles: {} })
   project = mkdtempSync(join(tmpdir(), 'gdbox-proj-'))
   writeFileSync(join(project, 'project.godot'), 'config_version=5\n')
   reference = join(project, 'hero_ref.png')
@@ -132,6 +134,43 @@ describe('gen_sprite_video', () => {
     expect((tres.match(/AtlasTexture/g) ?? []).length).toBe(6)
     expect(textOf(result)).toMatch(/保留 6 帧/)
     expect(textOf(result)).not.toMatch(/^注意/)
+  })
+
+  it('默认分辨率跟着视频厂商走：可灵没有 720p，用 480p；用户指定的照发', async () => {
+    const kling = {
+      id: 'kling',
+      kind: 'video',
+      displayName: '可灵视频',
+      videoApi: 'kling-video',
+      models: [{ id: 'kling-4.5-preview' }]
+    }
+    const ark = {
+      id: 'ark',
+      kind: 'video',
+      displayName: '方舟',
+      videoApi: 'ark-video',
+      models: [{ id: 'doubao-seedance-2-5' }]
+    }
+    readSettings.mockResolvedValue({
+      providers: [ark, kling],
+      roles: { video: { providerId: 'kling', modelId: 'kling-4.5-preview' } }
+    })
+    const params = {
+      project_path: project,
+      name: 'hero',
+      action: 'idle',
+      description: 'breathing',
+      reference_image: reference
+    }
+    await run(params)
+    await run({ ...params, resolution: '1080p' })
+    // 指定了别家的模型，就按那一家的来，不看绑定
+    await run({ ...params, model: 'seedance' })
+    expect(generateVideo.mock.calls.map(([request]) => request.resolution)).toEqual([
+      '480p',
+      '1080p',
+      '720p'
+    ])
   })
 
   it('同一角色第二段动作拼进同一个 .tres；不给 description 是拿上次的视频重做、不再生成', async () => {
