@@ -12,6 +12,17 @@ export function digest(data: Buffer | string): string {
   return createHash('sha256').update(data).digest('hex')
 }
 
+/**
+ * 已经并进别的零件、却还会单独再导出一遍的零件名。
+ *
+ * 引擎只在报告末尾记一句 note，照样算成功；而这里把所有零件合成一个网格，结果就是没上材质的
+ * 毛坯叠在成品外面。真机上模型没看见那句 note，把一个发白的货架当成做好了。
+ */
+export function consumedHelpers(notes: string): string[] {
+  const names = /consumed helper\(s\) \[([^\]]+)\]/.exec(notes)?.[1]
+  return names ? names.split(',').map((name) => name.trim()) : []
+}
+
 // Each build gets a clean scene. The agent can supply Sculta-Pipe, never MCP
 // method names, host paths, export types or executable arguments.
 async function evaluate(
@@ -66,6 +77,13 @@ async function evaluate(
       : ''
     if (result.isError || !notes.startsWith('OK') || /\bWT=(?!ok)|\bNM=[1-9]/.test(notes)) {
       throw new Error(notes.slice(0, 3000) || 'Sculta did not confirm mesh integrity')
+    }
+    const helpers = consumedHelpers(notes)
+    if (helpers.length) {
+      throw new Error(
+        `${helpers.join('、')} 已经并进别的零件，又会各自再导出一遍，和成品重叠，没有保存。` +
+          `把名字改成 ${helpers.map((name) => '_' + name).join('、')}（引用的地方一起改）再 build。`
+      )
     }
     return notes.slice(0, 2000)
   } finally {

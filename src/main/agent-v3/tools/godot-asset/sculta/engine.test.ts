@@ -4,7 +4,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { it, expect } from 'vitest'
 import { Document, NodeIO, getBounds } from '@gltf-transform/core'
-import { makeStaticMesh } from './engine'
+import { consumedHelpers, makeStaticMesh } from './engine'
+
+it('认出并进别的零件后还会单独导出的零件', () => {
+  expect(
+    consumedHelpers(
+      "OK [5.98ms] parts=4 unit=cm\nnote: scene includes 3 consumed helper(s) [boards, legs, rails]; prefix with '_' or del() to omit"
+    )
+  ).toEqual(['boards', 'legs', 'rails'])
+  expect(consumedHelpers('OK [0.07ms] parts=2 unit=cm')).toEqual([])
+})
 
 it('bakes repeated nodes exactly once, combines them and places the pivot at bottom centre', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'sculta-geometry-'))
