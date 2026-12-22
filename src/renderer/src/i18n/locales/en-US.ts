@@ -7846,7 +7846,8 @@ First work out why the install failed from the output above. If you can run comm
     'agent-complaint':
       'Turn friction from the last task into a defect report the developer can act on',
     'ai-3d-asset-production': 'Make 3D assets for a Godot game with AI images and image-to-3D',
-    'sculta-modeling': 'Model parts, props and architecture locally and add them to a Godot project',
+    'sculta-modeling':
+      'Model parts, props and architecture locally and add them to a Godot project',
     'asset-library': 'Search and curate assets, notes and tags in the GDBox asset library',
     'deep-research': 'Research public web pages and the knowledge base into a cited report',
     'godot-2d-character': 'Build a playable 2D character in a Godot 4 project',
