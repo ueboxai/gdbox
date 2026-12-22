@@ -118,6 +118,8 @@ export function collectGeneratedMediaFromAgentArtifacts(args: {
   const images: string[] = []
   const videos: string[] = []
   const models: string[] = []
+  // 一轮里可能试建好几版 Sculta 模型：同一个模型只留最新一版。别的工程、别的模型、更早的回复各算各的
+  const revisions = new Map<string, { revision: number; url: string }>()
 
   const collect = (toolName: string | undefined, result: unknown): void => {
     if (toolName === 'generate_image') collectImagesFromResult(result, images)
@@ -128,6 +130,21 @@ export function collectGeneratedMediaFromAgentArtifacts(args: {
     )
       collectVideoFromResult(result, videos)
     if (toolName === 'generate_3d_model') collectModelFromResult(result, 'model_path', models)
+    if (toolName === 'sculta_model') {
+      const paths: string[] = []
+      collectModelFromResult(result, 'model_path', paths)
+      const url = paths[0]
+      if (!url) return
+      const match = /^(.*)\/r(\d+)\/[^/]+\.glb$/i.exec(url)
+      if (match) {
+        const previous = revisions.get(match[1])
+        const revision = Number(match[2])
+        if (previous && previous.revision >= revision) return
+        if (previous) models.splice(models.indexOf(previous.url), 1)
+        revisions.set(match[1], { revision, url })
+      }
+      models.push(url)
+    }
     // V2 的生成工具，早就不存在了。老对话记录里还有这种结果
     if (toolName === 'model_preview') collectModelFromResult(result, 'filePath', models)
   }

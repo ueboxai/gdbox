@@ -153,7 +153,7 @@ beforeEach(() => {
 })
 
 describe('元数据', () => {
-  it('十一个工具，命名空间和风险等级按约定', () => {
+  it('十二个工具，命名空间和风险等级按约定', () => {
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
         'adopt_voice',
@@ -166,7 +166,8 @@ describe('元数据', () => {
         'gen_sprite_video',
         'gen_tileset',
         'gen_voice',
-        'inspect_audio'
+        'inspect_audio',
+        'sculta_model'
       ].sort()
     )
     for (const t of tools) {

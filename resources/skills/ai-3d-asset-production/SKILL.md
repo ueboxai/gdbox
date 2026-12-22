@@ -1,6 +1,6 @@
 ---
 name: ai-3d-asset-production
-description: Routes a request for a new 3D asset for a Godot game across the box's AI capabilities instead of hand-modelling it - image generation for concept sheets and turnaround views, image-to-3D generation for the base mesh as glb, placing the glb in the Godot project with a wrapper scene that fixes scale, facing, origin and collision, Blender for reshaping when it is connected - and checks each stage against the reference before the next one starts. Use when the user wants a 3D model made from an idea or a reference picture, or says things like 照着这张图做个模型、做个道具、生成一个底模、先出四视图、用 AI 做这个 3D 资产、模型放进游戏太大了/朝向不对、这模型做得不像怎么办. Do not use for 2D sprites or tiles (godot-2d-character, godot-tilemap-level), for editing an existing model only, for animating characters, or for concept art that will never become a model.
+description: Routes a request for a new 3D asset for a Godot game across the box's AI capabilities instead of hand-modelling it - image generation for concept sheets and turnaround views, image-to-3D generation for the base mesh as glb, placing the glb in the Godot project with a wrapper scene that fixes scale, facing, origin and collision, Blender for reshaping when it is connected - and checks each stage against the reference before the next one starts. Use when the user wants a 3D model made from an idea or a reference picture, or says things like 照着这张图做个模型、做个道具、生成一个底模、先出四视图、用 AI 做这个 3D 资产、模型放进游戏太大了/朝向不对、这模型做得不像怎么办. Do not use for parametric props, parts, doors or building pieces that dimensions fully describe (sculta-modeling), for 2D sprites or tiles (godot-2d-character, godot-tilemap-level), for editing an existing model only, for animating characters, or for concept art that will never become a model.
 ---
 
 # AI 主导的 3D 资产生产（Godot）
@@ -42,11 +42,11 @@ AI 这一环确实做不到时才补位 —— 不是反过来。
 | 尺寸、朝向、原点、碰撞 | 包装场景（`.tscn` 文本） | 不动 glb 本身，重新生成后包装照样生效 |
 | 远近细节（LOD） | Godot 导入时自动生成 | 默认就开着，不用手做 |
 | 改造型、改拓扑、减贴图、加结构细节 | Blender | Godot 里没有对应能力 |
-| 从零做**简单**模型（箱体、管件、旋转体、规则构件） | Blender，或 Godot 里的 CSG / 基本网格 | 参数化几步就到位，比生成更可控 |
+| 从零做**简单**模型（箱体、管件、旋转体、规则构件） | 内置的 `sculta_model`，见技能 `sculta-modeling` | 按尺寸建、随时能改，不花额度；只是占位用 Godot 的 CSG 就够 |
 | 从零手搓**复杂有机**造型 | 默认不做 | 见下面「已知会失败的做法」 |
 
 拿不准「简单还是复杂」时的判据：**能不能用轮廓挤出、旋转、阵列、倒角、镜像
-这几步说清楚**。能，就是简单模型；说不清，就是复杂造型，走生成 + 精修。
+这几步说清楚**。能，就是简单模型，用 `sculta_model`；说不清，就是复杂造型，走生成 + 精修。
 
 ## Workflow
 

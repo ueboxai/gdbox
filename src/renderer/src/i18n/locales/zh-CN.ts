@@ -2393,6 +2393,7 @@ export default {
         generate_image: '生成图片',
         generate_video: '生成视频',
         generate_3d_model: '生成 3D 模型',
+        sculta_model: '参数化建模',
         rig_3d_model: '模型绑定骨骼',
 
         annotate_asset: '添加资产标注',
@@ -3007,6 +3008,7 @@ export default {
         generate_image: '生成图片',
         search_assets: '搜索资产',
         generate_3d_model: '生成 3D 模型',
+        sculta_model: '参数化建模',
         generate_video: '生成视频',
         prepare_task_video: '整理视频素材',
         read_task_video_context: '读取任务过程',
@@ -7621,6 +7623,7 @@ export default {
   skillNames: {
     'agent-complaint': '问题反馈',
     'ai-3d-asset-production': 'AI 制作 3D 资产',
+    'sculta-modeling': '参数化建模',
     'asset-library': '资产库整理',
     'deep-research': '深度调研',
     'godot-2d-character': '2D 角色',
@@ -7641,6 +7644,7 @@ export default {
   skillDescriptions: {
     'agent-complaint': '把刚结束任务里遇到的阻碍整理成开发者可处理的缺陷报告',
     'ai-3d-asset-production': '用 AI 生图和图生 3D 为 Godot 游戏制作 3D 资产',
+    'sculta-modeling': '在本机制作零件、道具和建筑构件的模型，并放进 Godot 项目',
     'asset-library': '搜索和整理 GDBox 资产库中的资产、备注与标签',
     'deep-research': '检索公开网页与知识库，撰写带引用的调研报告',
     'godot-2d-character': '在 Godot 4 项目里做出可操作的 2D 角色',

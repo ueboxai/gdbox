@@ -70,6 +70,13 @@ extraResources:
       - '*/cua-driver.exe'
       - '*/LICENSE'
       - '*/THIRD_PARTY_NOTICES.md'
+  # Sculta 建模引擎（GPL-3.0-or-later，独立进程），sculta_model 用。只打目标架构的那一份。
+  # 二进制不进 git，由 scripts/fetch-sculta.mjs 按 manifest.json 的 SHA-256 放入，构建脚本会先跑它。
+  - from: resources/sculta
+    to: sculta
+    filter:
+      - manifest.json
+      - '${os}-${arch}/sculta-mcp*'
   # 官方 Blender Lab MCP 源码（GPL-3.0-or-later），「一键接入 Blender」解压安装用，
   # 用户机器上因此不需要 Git。zip 不进 git，由 scripts/fetch-blender-mcp.mjs 按
   # blender-mcp-source.json 的 commit 取来；出包前 --ensure，commit 对不上就不出包。

@@ -105,6 +105,28 @@ describe('MCP 与文案 key', () => {
 })
 
 describe('summarizeChanges', () => {
+  it('Sculta 只有建模算改动，列出和读取不算；同一个模型建几版只占一行', () => {
+    const name = 'Panel'
+    const changes = summarizeChanges(
+      [
+        call('sculta_model', { action: 'list' }),
+        result('sculta_model'),
+        call('sculta_model', { action: 'build', name }),
+        resultWith('sculta_model', { success: true, name, revision: 1 }),
+        call('sculta_model', { action: 'read', name }),
+        result('sculta_model'),
+        call('sculta_model', { action: 'build', name }),
+        resultWith('sculta_model', { success: true, name, revision: 2 })
+      ],
+      { sculta_model: 'mutating' }
+    )
+    expect(changes.map((entry) => [entry.toolName, entry.target, entry.created])).toEqual([
+      ['sculta_model', name, true],
+      ['sculta_model', name, undefined]
+    ])
+    expect(changeKindOf('sculta_model')).toBe('model')
+  })
+
   it('只留真的动了东西的调用：只读工具和验证工具不算', () => {
     const items = [
       call('read_local_file', { path: 'D:/game/player.gd' }),

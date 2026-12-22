@@ -2451,6 +2451,7 @@ First work out why the install failed from the output above. If you can run comm
         generate_image: 'Generate image',
         generate_video: 'Generate video',
         generate_3d_model: 'Generate 3D model',
+        sculta_model: 'Parametric modeling',
         rig_3d_model: 'Rig 3D model',
 
         annotate_asset: 'Annotate asset',
@@ -3078,6 +3079,7 @@ First work out why the install failed from the output above. If you can run comm
         generate_image: 'Generate Image',
         search_assets: 'Search Assets',
         generate_3d_model: 'Generate 3D Model',
+        sculta_model: 'Parametric modeling',
         generate_video: 'Generating video',
         prepare_task_video: 'Preparing video materials',
         read_task_video_context: 'Reading task history',
@@ -7822,6 +7824,7 @@ First work out why the install failed from the output above. If you can run comm
   skillNames: {
     'agent-complaint': 'Friction Report',
     'ai-3d-asset-production': 'AI 3D Assets',
+    'sculta-modeling': 'Parametric Modeling',
     'asset-library': 'Asset Library',
     'deep-research': 'Deep Research',
     'godot-2d-character': '2D Character',
@@ -7843,6 +7846,7 @@ First work out why the install failed from the output above. If you can run comm
     'agent-complaint':
       'Turn friction from the last task into a defect report the developer can act on',
     'ai-3d-asset-production': 'Make 3D assets for a Godot game with AI images and image-to-3D',
+    'sculta-modeling': 'Model parts, props and architecture locally and add them to a Godot project',
     'asset-library': 'Search and curate assets, notes and tags in the GDBox asset library',
     'deep-research': 'Research public web pages and the knowledge base into a cited report',
     'godot-2d-character': 'Build a playable 2D character in a Godot 4 project',

@@ -6,6 +6,27 @@ const SHOT_URL =
   'local-resource://H:/%E7%B4%A0%E6%9D%90%E5%BA%93/AIGC/%E5%9B%BE%E7%89%87/%E7%9F%B3%E5%B1%8B_1.png'
 
 describe('collectGeneratedMediaFromAgentArtifacts', () => {
+  it('shows only the latest trial per Sculta model in each reply, even after stale reads', () => {
+    const trial = (
+      project: string,
+      revision: number
+    ): { toolName: string; result: { model_path: string } } => ({
+      toolName: 'sculta_model',
+      result: { model_path: `H:/${project}/Sculta/Door/r${revision}/Door.glb` }
+    })
+    const first = trial('A', 1)
+    const { models } = collectGeneratedMediaFromAgentArtifacts({
+      toolResults: [first, trial('B', 2), trial('A', 10), trial('A', 9), first]
+    })
+    expect(models).toEqual([
+      'local-resource://H:/B/Sculta/Door/r2/Door.glb',
+      'local-resource://H:/A/Sculta/Door/r10/Door.glb'
+    ])
+    expect(collectGeneratedMediaFromAgentArtifacts({ toolResults: [first] }).models).toEqual([
+      'local-resource://H:/A/Sculta/Door/r1/Door.glb'
+    ])
+  })
+
   it('把生图产出的路径转成渲染层能加载的地址', () => {
     const media = collectGeneratedMediaFromAgentArtifacts({
       toolResults: [

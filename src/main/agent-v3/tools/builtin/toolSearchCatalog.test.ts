@@ -311,6 +311,8 @@ describe('真实工具库检索回归', () => {
     ['做一段循环的背景音乐', 'gen_music'],
     ['跳跃音效', 'gen_sfx'],
     ['瓦片地图块', 'gen_tileset'],
+    ['做一个机械零件模型，开四个孔', 'sculta_model'],
+    ['把之前的门加宽', 'sculta_model'],
     ['统一美术风格和调色板', 'art_style'],
     ['按文件名查找 png', 'find_local_files'],
     ['网页搜索', 'web_search']

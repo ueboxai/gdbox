@@ -164,6 +164,7 @@ export function stageOf(toolName: string, risk: ToolRisk | undefined): string {
   if (toolName === 'gen_music') return '在生成音乐'
   if (toolName === 'gen_voice') return '在生成配音'
   if (toolName === 'generate_image') return '在生成图片'
+  if (toolName === 'sculta_model') return reading ? '在看模型' : '在建模'
   if (toolName === 'generate_3d_model' || toolName === 'rig_3d_model') return '在生成模型'
   if (toolName.startsWith('project_')) return reading ? '在看工程' : '在处理工程'
   return ''

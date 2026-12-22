@@ -330,6 +330,7 @@ const KIND_RULES: ReadonlyArray<readonly [string, ChangeKind]> = [
   ['generate_image', 'image'],
   ['generate_video', 'video'],
   ['generate_3d_model', 'model'],
+  ['sculta_model', 'model'],
   ['rig_3d_model', 'model'],
   ['annotate_asset', 'asset'],
   ['delete_assets', 'asset'],
@@ -473,6 +474,11 @@ const OUTCOME_READERS: Record<string, (result: Record<string, unknown>) => Chang
     gen_tileset: (result) => readOutputs(result.outputs),
     gen_sfx: (result) => readOutputs(result.outputs),
     gen_music: (result) => readOutputs(result.outputs),
+    // 第一版才是新建，之后每次 build 都是改同一个模型
+    sculta_model: (result) =>
+      typeof result.name === 'string'
+        ? [{ target: result.name, ...(result.revision === 1 ? { created: true } : {}) }]
+        : null,
     // outputs 里混着「台词没变、跳过了」的那些；generated 才是这次真写出来的
     gen_voice: (result) =>
       Array.isArray(result.generated) ? readOutputs(result.generated) : readOutputs(result.outputs)
@@ -662,6 +668,9 @@ function pushCallEntries(
   risk: ToolRisk,
   paired: { isError: boolean; result: unknown } | undefined
 ): void {
+  // 旧记录和外部转来的调用只有工具级风险，没有 riskFor：列出、读取模型不算改动
+  if (toolName === 'sculta_model' && isPlainObject(args) && args.action !== 'build') return
+
   const failed = paired?.isError === true
   const detail = extractChangeDetail(toolName, args)
 

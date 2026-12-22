@@ -81,6 +81,17 @@ commit `253215ed09f46baa91eb81ac35eeee7c9fe0ade9`），安装后位于
 [`licenses/Cua-Driver-MIT.txt`](licenses/Cua-Driver-MIT.txt)（Copyright (c) 2025 Cua AI, Inc.）。
 本体的 Apache-2.0 不替代它。
 
+## Sculta — GPL-3.0-or-later
+
+内置参数化建模（`sculta_model`）由 [Sculta](https://github.com/wrong-nebula/sculta) 完成
+（Copyright Sculta contributors）。随包提供未修改的官方独立程序 `sculta-mcp` v0.4.7，安装后位于
+`resources/sculta/<平台>/`，GDBox 以独立进程启动它，通过标准输入输出和 GLB 文件交互，不与本体链接。
+代码以 GPL-3.0-or-later 授权，完整许可证见 [`licenses/GPL-3.0.txt`](licenses/GPL-3.0.txt)；该版本的完整对应源码
+（含构建脚本）可免费下载：[v0.4.7 源码](https://github.com/wrong-nebula/sculta/archive/refs/tags/v0.4.7.tar.gz)，
+[官方发布页](https://github.com/wrong-nebula/sculta/releases/tag/v0.4.7)。
+版本与 SHA-256 记录在 [`resources/sculta/manifest.json`](resources/sculta/manifest.json)，二进制不进本仓库，
+由 `scripts/fetch-sculta.mjs` 核对归档和程序的哈希后放入。本体的 Apache-2.0 不替代它。
+
 ## Blender Lab MCP — GPL-3.0-or-later / CC-BY-SA-4.0
 
 「一键接入 Blender」用的官方 MCP 服务与 Blender 插件来自 Blender Foundation 的

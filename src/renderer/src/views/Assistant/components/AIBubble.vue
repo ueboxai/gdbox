@@ -1092,7 +1092,9 @@ const artifactsByBlock = computed(() => {
     const agentProcess = processItemsOf(block)
     if (agentProcess.length === 0) continue
     const music = collectGeneratedMusic({ agentProcess })
-    const { models } = collectGeneratedMediaFromAgentArtifacts({ agentProcess })
+    const models = collectGeneratedMediaFromAgentArtifacts({ agentProcess }).models.filter((url) =>
+      modelPreviewPaths.value.includes(url)
+    )
     if (music.length || models.length) map.set(block.key, { music, models })
   }
   return map
