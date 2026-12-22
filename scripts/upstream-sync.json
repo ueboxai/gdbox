@@ -2747,6 +2747,13 @@
       "snapshot": "5cf5e2b6861f19cf4c07c50f94e2db0d6fe92030",
       "note": "可灵 480p 样片转 1080p 正片，原样迁入；保留 godot_screenshot 的工具说明",
       "verification": "相关单测 11132 通过、1 条失败（packages/cli ask.test.ts，未改动，单独重跑 6 次全过）；类型检查、文档、技能、官方端点、颜色检查通过；lint:changed 只剩未提交的 agentBrowser/pageMenu.test.ts 一处，不属于本批。未用真实 API Key 调用，界面未实机查看"
+    },
+    "63600abc8d8c70be234bb39142ca356e095e9fd2": {
+      "status": "ported",
+      "local": "1da4f3281e4a438317f363e94993a0a8c8cc2c26",
+      "snapshot": "63600abc8d8c70be234bb39142ca356e095e9fd2",
+      "note": "迁入 Sculta 引擎封装、版本管理、预览、技能和打包；工具放在 godot-asset 下，源文件存 .gdbox/sculta，技能按 Godot 重写。排除 UE 专属的 ue_import_sculta、import_mesh.py 和 CLI invoke 改动（GDBox 无该命令），进工程走 import_to_project",
+      "verification": "Godot 4.8 真跑：建模、导入、改尺寸后覆盖更新，尺寸、朝向、材质名正确，uid 不变；electron-builder --dir 产物含引擎且哈希一致；全量单测除一条文案术语外通过，改后该组重跑通过；类型检查及其余静态检查通过，lint:changed 只剩未提交的 agentBrowser/pageMenu.test.ts。未在 GDBox 界面里用真实模型跑过对话"
     }
   }
 }
