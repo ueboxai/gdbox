@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
 import { logger } from '../services/logger'
 import { normalizeBrowserAddress } from '../services/agentBrowser/address'
 
@@ -109,6 +109,16 @@ export function registerAgentBrowserIPC(): void {
     getSessionBrowser(valid).setEmbeddedBounds(sanitize(bounds), event.sender.id)
   })
 
+  /** 面板被浮层压住前取一帧当前画面；拿不到就返回 null，面板照常收起 */
+  ipcMain.handle('agent-browser:capture-embedded', async (_event, sessionId?: string) => {
+    try {
+      return await getSessionBrowser(validSessionId(sessionId)).captureEmbedded()
+    } catch (error) {
+      logger.warn(`[AgentBrowser] 截取面板画面失败：${String(error)}`)
+      return null
+    }
+  })
+
   /** 用户在面板上点了关闭。独立窗口模式下他直接关窗口，走不到这里 */
   ipcMain.handle('agent-browser:close', async (_event, sessionId?: string) => {
     await getSessionBrowser(validSessionId(sessionId)).close()
@@ -139,7 +149,7 @@ export function registerAgentBrowserIPC(): void {
     }
   })
 
-  ipcMain.handle('agent-browser:tab', async (_event, sessionId: string, command: unknown) => {
+  ipcMain.handle('agent-browser:tab', async (event, sessionId: string, command: unknown) => {
     try {
       if (!sessionId || !command || typeof command !== 'object')
         throw new Error('Invalid tab command')
@@ -152,7 +162,10 @@ export function registerAgentBrowserIPC(): void {
         browser.selectTab(input.tabId)
       else if (typeof input.tabId === 'string' && input.action === 'close')
         await browser.closeTab(input.tabId)
-      else if (
+      else if (typeof input.tabId === 'string' && input.action === 'menu') {
+        const host = BrowserWindow.fromWebContents(event.sender)
+        if (host) browser.popupTabMenu(input.tabId, host)
+      } else if (
         typeof input.tabId === 'string' &&
         input.action === 'move' &&
         Number.isInteger(input.index)

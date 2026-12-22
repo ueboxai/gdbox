@@ -135,3 +135,51 @@ export function buildPageMenu(
 
   return groups.flatMap((group, index) => (index === 0 ? group : [separator, ...group]))
 }
+
+export interface TabMenuActions {
+  url: string
+  muted: boolean
+  hasOthers: boolean
+  hasRight: boolean
+  newTabRight: () => void
+  reload: () => void
+  duplicate: () => void
+  copyText: (text: string) => void
+  openExternal: (url: string) => void
+  toggleMute: () => void
+  close: () => void
+  closeOthers: () => void
+  closeRight: () => void
+  closeAll: () => void
+}
+
+/** 标签上的右键菜单，条目按 Chrome 的来 */
+export function buildTabMenu(actions: TabMenuActions): MenuItemConstructorOptions[] {
+  const hasPage = actions.url !== '' && actions.url !== 'about:blank'
+  return [
+    { label: mt('browser.newTabRight'), click: actions.newTabRight },
+    { type: 'separator' },
+    { label: mt('browser.reload'), click: actions.reload },
+    { label: mt('browser.duplicateTab'), enabled: isWebUrl(actions.url), click: actions.duplicate },
+    {
+      label: mt('browser.copyPageUrl'),
+      enabled: hasPage,
+      click: () => actions.copyText(actions.url)
+    },
+    {
+      label: mt('browser.openInSystemBrowser'),
+      enabled: isWebUrl(actions.url),
+      click: () => actions.openExternal(actions.url)
+    },
+    { type: 'separator' },
+    {
+      label: mt(actions.muted ? 'browser.unmuteTab' : 'browser.muteTab'),
+      click: actions.toggleMute
+    },
+    { type: 'separator' },
+    { label: mt('browser.closeTab'), click: actions.close },
+    { label: mt('browser.closeOtherTabs'), enabled: actions.hasOthers, click: actions.closeOthers },
+    { label: mt('browser.closeTabsToRight'), enabled: actions.hasRight, click: actions.closeRight },
+    { label: mt('browser.closeAllTabs'), click: actions.closeAll }
+  ]
+}

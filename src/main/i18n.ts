@@ -115,7 +115,15 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     'browser.forward': '前进',
     'browser.reload': '重新加载',
     'browser.copyPageUrl': '复制网址',
-    'browser.openInSystemBrowser': '在默认浏览器中打开'
+    'browser.openInSystemBrowser': '在默认浏览器中打开',
+    'browser.newTabRight': '在右侧打开新标签页',
+    'browser.duplicateTab': '复制标签页',
+    'browser.muteTab': '将标签页静音',
+    'browser.unmuteTab': '取消标签页静音',
+    'browser.closeTab': '关闭',
+    'browser.closeOtherTabs': '关闭其他标签页',
+    'browser.closeTabsToRight': '关闭右侧标签页',
+    'browser.closeAllTabs': '关闭所有标签页'
   },
   'en-US': {
     'tray.tooltip': 'GODOT BOX',
@@ -174,7 +182,15 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     'browser.forward': 'Forward',
     'browser.reload': 'Reload',
     'browser.copyPageUrl': 'Copy page address',
-    'browser.openInSystemBrowser': 'Open in default browser'
+    'browser.openInSystemBrowser': 'Open in default browser',
+    'browser.newTabRight': 'New tab to the right',
+    'browser.duplicateTab': 'Duplicate',
+    'browser.muteTab': 'Mute tab',
+    'browser.unmuteTab': 'Unmute tab',
+    'browser.closeTab': 'Close',
+    'browser.closeOtherTabs': 'Close other tabs',
+    'browser.closeTabsToRight': 'Close tabs to the right',
+    'browser.closeAllTabs': 'Close all tabs'
   }
 }
 

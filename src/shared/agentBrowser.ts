@@ -18,7 +18,7 @@ export interface BrowserTabState {
 
 export type BrowserTabCommand =
   | { action: 'create' }
-  | { action: 'select' | 'close'; tabId: string }
+  | { action: 'select' | 'close' | 'menu'; tabId: string }
   | { action: 'move'; tabId: string; index: number }
   | { action: 'mode'; mode: 'embedded' | 'window' }
 

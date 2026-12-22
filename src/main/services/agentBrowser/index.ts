@@ -52,7 +52,7 @@ import {
 } from './localFiles'
 import { localPreviewType } from '../../../shared/localPreview'
 import { searchUrl } from './address'
-import { buildPageMenu } from './pageMenu'
+import { buildPageMenu, buildTabMenu } from './pageMenu'
 import { loadBrowserGroup, saveBrowserGroup, saveBrowserUrl } from './sessionState'
 
 // 地址校验每次现读「允许浏览器访问局域网」（设置 → AI）。注册在这里而不是 urlPolicy
@@ -719,6 +719,57 @@ export class AgentBrowserService {
     Menu.buildFromTemplate(template).popup({ window: host })
   }
 
+  /** 标签上的右键菜单。`host` 是点了右键的那个窗口，独立窗口模式下不是主窗口 */
+  popupTabMenu(tabId: string, host: BrowserWindow): void {
+    const contents = this.tabs.get(tabId)?.contents
+    if (!contents || contents.isDestroyed() || host.isDestroyed()) return
+    const ids = [...this.tabs.keys()]
+    const index = ids.indexOf(tabId)
+    const report = (error: unknown): void => {
+      logger.info(`[AgentBrowser] 标签右键菜单操作失败：${String(error)}`)
+    }
+    const closeAll = async (targets: string[]): Promise<void> => {
+      for (const id of targets) if (this.tabs.has(id)) await this.closeTab(id)
+    }
+    const template = buildTabMenu({
+      url: displayUrl(contents.getURL()),
+      muted: contents.isAudioMuted(),
+      hasOthers: ids.length > 1,
+      hasRight: index < ids.length - 1,
+      newTabRight: () => {
+        try {
+          this.createTab()
+          if (this.surface) this.moveTab(this.surface.id, index + 1)
+        } catch (error) {
+          report(error)
+        }
+      },
+      reload: () => contents.reload(),
+      duplicate: () => void this.duplicateTab(tabId).catch(report),
+      copyText: (text) => clipboard.writeText(text),
+      openExternal: (url) => void shell.openExternal(url).catch(report),
+      toggleMute: () => contents.setAudioMuted(!contents.isAudioMuted()),
+      close: () => void this.closeTab(tabId).catch(report),
+      closeOthers: () => void closeAll(ids.filter((id) => id !== tabId)).catch(report),
+      closeRight: () => void closeAll(ids.slice(index + 1)).catch(report),
+      closeAll: () => void this.close().catch(report)
+    })
+    Menu.buildFromTemplate(template).popup({ window: host })
+  }
+
+  /** 在右边开一个同网址的新标签并切过去 */
+  private async duplicateTab(tabId: string): Promise<void> {
+    const contents = this.tabs.get(tabId)?.contents
+    if (!contents || contents.isDestroyed()) return
+    const before = new Set(this.tabs.keys())
+    await this.openInBackground(contents.getURL())
+    const added = [...this.tabs.keys()].find((id) => !before.has(id))
+    if (!added) return
+    const index = [...this.tabs.keys()].indexOf(tabId)
+    if (index >= 0) this.moveTab(added, index + 1)
+    this.selectTab(added)
+  }
+
   /** 移动已有的视图，保留 DOM、历史、滚动位置和正在填写的内容。 */
   setMode(mode: AgentBrowserMode): void {
     if (mode === this.currentMode()) return
@@ -1025,6 +1076,18 @@ export class AgentBrowserService {
       }
       throw error
     }
+  }
+
+  /**
+   * 嵌入面板被界面浮层（下拉、弹窗）压住时，渲染层先拿这张图垫在面板上，再把网页那层收起来，
+   * 免得整块面板变成空白。不排队：只读一帧画面，用不着等助手手里的操作。
+   */
+  async captureEmbedded(): Promise<string | null> {
+    const surface = this.surface
+    if (!surface?.view || !this.embeddedVisible || surface.contents.isDestroyed()) return null
+    const image = await surface.contents.capturePage()
+    if (image.isEmpty()) return null
+    return `data:image/jpeg;base64,${image.toJPEG(85).toString('base64')}`
   }
 
   private requireContents(): WebContents {

@@ -50,6 +50,7 @@
         @keydown.enter.self="tab.select()"
         @mousedown.middle.prevent
         @auxclick="handleTabAuxClick($event, tab)"
+        @contextmenu.prevent="tab.browserId && runTab({ action: 'menu', tabId: tab.browserId })"
         @dragstart="startTabDrag($event, tab)"
         @dragover="overTab($event, tab)"
         @dragleave="dropTarget = null"
@@ -230,7 +231,8 @@
       这里既不能放内容，也不能给它加圆角裁剪：视图不会跟着裁。
     -->
     <div v-show="!panelActive" ref="surfaceRef" class="pane-surface">
-      <span class="pane-hint">{{
+      <img v-if="frozenFrame" :src="frozenFrame" class="pane-frozen" alt="" draggable="false" />
+      <span v-else class="pane-hint">{{
         t(dragging ? 'assistant.browserPane.resizing' : 'assistant.browserPane.hint')
       }}</span>
     </div>
@@ -659,6 +661,62 @@ function intersects(a: DOMRect, b: DOMRect): boolean {
   )
 }
 
+/**
+ * 浮层压住面板时垫着的那帧网页画面。
+ *
+ * 网页那层一收起来，面板就只剩占位底色，看着像页面在重新加载。先截一帧垫上再收，
+ * 浮层关掉、网页放回去之后再撤掉。
+ */
+const frozenFrame = ref<string | null>(null)
+let covered = false
+let coverToken = 0
+let unfreezeTimer: ReturnType<typeof setTimeout> | null = null
+
+function hideView(): void {
+  if (props.sessionId) window.api?.agentBrowser?.setBounds?.(null, props.sessionId)
+}
+
+function clearFrozen(): void {
+  covered = false
+  coverToken++
+  if (unfreezeTimer) clearTimeout(unfreezeTimer)
+  unfreezeTimer = null
+  frozenFrame.value = null
+}
+
+function coverView(): void {
+  if (covered) return
+  covered = true
+  const token = ++coverToken
+  const sessionId = props.sessionId
+  const still = (): boolean => covered && token === coverToken && sessionId === props.sessionId
+  // 截图慢的时候不能让网页一直压着浮层
+  const fallback = setTimeout(() => still() && hideView(), 150)
+  const capture = window.api?.agentBrowser?.captureEmbedded?.(sessionId) ?? Promise.resolve(null)
+  void capture
+    .catch(() => null)
+    .then(async (frame) => {
+      clearTimeout(fallback)
+      if (!still()) return
+      frozenFrame.value = frame
+      // 等垫图画出来再收网页，中间不露底色
+      await nextTick()
+      requestAnimationFrame(() => still() && hideView())
+    })
+}
+
+function uncoverView(): void {
+  if (!covered) return
+  covered = false
+  coverToken++
+  // 网页那层已经放回去盖住了，晚一点撤垫图，免得中间闪一下底色
+  if (unfreezeTimer) clearTimeout(unfreezeTimer)
+  unfreezeTimer = setTimeout(() => {
+    unfreezeTimer = null
+    if (!covered) frozenFrame.value = null
+  }, 200)
+}
+
 function overlayCovers(surface: HTMLElement, target: DOMRect): boolean {
   return Array.from(document.body.children).some(
     (node) =>
@@ -684,15 +742,22 @@ function measure(): void {
     frame = 0
     const element = surfaceRef.value
     if (!shouldShow.value || dragging.value || !element) {
+      clearFrozen()
       window.api?.agentBrowser?.setBounds?.(null, props.sessionId)
       return
     }
 
     const rect = element.getBoundingClientRect()
-    if (rect.width <= 0 || rect.height <= 0 || overlayCovers(element, rect)) {
+    if (rect.width <= 0 || rect.height <= 0) {
+      clearFrozen()
       window.api?.agentBrowser?.setBounds?.(null, props.sessionId)
       return
     }
+    if (overlayCovers(element, rect)) {
+      coverView()
+      return
+    }
+    uncoverView()
 
     window.api?.agentBrowser?.setBounds?.(
       {
@@ -790,6 +855,15 @@ watch(
   }
 )
 
+// 换了对话，上一个对话的垫图不能留着
+watch(
+  () => props.sessionId,
+  () => {
+    clearFrozen()
+    measure()
+  }
+)
+
 watch(surfaceRef, (element) => {
   observer?.disconnect()
   if (!element) return
@@ -836,6 +910,7 @@ onBeforeUnmount(() => {
   overlayObserver = null
   offUi?.()
   offUi = null
+  clearFrozen()
   if (frame) cancelAnimationFrame(frame)
   // 组件没了，那层网页也不能继续浮在界面上
   if (props.sessionId) window.api?.agentBrowser?.setBounds?.(null, props.sessionId)
@@ -1140,6 +1215,15 @@ onBeforeUnmount(() => {
   min-height: 0;
   /* 网页由主进程盖在这块上面，这里的内容只有在它还没加载出来时才看得见 */
   background: var(--color-bg-sunken);
+}
+
+.pane-frozen {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
 }
 
 .pane-hint {

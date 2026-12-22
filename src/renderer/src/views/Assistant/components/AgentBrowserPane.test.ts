@@ -58,6 +58,7 @@ beforeEach(async () => {
   window.api.agentBrowser = {
     tab: vi.fn().mockResolvedValue({ success: true, data: null }),
     setBounds,
+    captureEmbedded: vi.fn().mockResolvedValue(null),
     close: vi.fn(),
     getState: vi.fn(),
     openUrl: vi.fn(),
@@ -95,6 +96,26 @@ describe('浏览器分割线', () => {
     overlay.remove()
     await paint()
     expect(setBounds).toHaveBeenLastCalledWith(expect.objectContaining({ width: 520 }), 'session-a')
+  })
+
+  it('浮层压住面板时垫上网页截图而不是加载提示，浮层关掉后撤掉', async () => {
+    const captureEmbedded = vi.fn().mockResolvedValue('data:image/jpeg;base64,AAAA')
+    window.api.agentBrowser.captureEmbedded = captureEmbedded
+    const overlay = document.createElement('div')
+    document.body.appendChild(overlay)
+    await paint()
+    await paint()
+    expect(captureEmbedded).toHaveBeenCalledTimes(1)
+    expect(setBounds).toHaveBeenLastCalledWith(null, 'session-a')
+    expect(wrapper.find('.pane-frozen').attributes('src')).toBe('data:image/jpeg;base64,AAAA')
+    expect(wrapper.find('.pane-hint').exists()).toBe(false)
+
+    overlay.remove()
+    await paint()
+    expect(setBounds).toHaveBeenLastCalledWith(expect.objectContaining({ width: 520 }), 'session-a')
+    await vi.advanceTimersByTimeAsync(250)
+    expect(wrapper.find('.pane-frozen').exists()).toBe(false)
+    expect(captureEmbedded).toHaveBeenCalledTimes(1)
   })
 
   it('审查复用侧栏并隐藏浏览器原生视图，切回后恢复', async () => {
