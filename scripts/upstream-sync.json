@@ -2726,6 +2726,27 @@
       "snapshot": "6e11ce19b49872c59f16fa3a82c138d54b5caef5",
       "note": "切回对话停在上次位置",
       "verification": "全量单测 11107 过，仅 tests/unit/cdp-launch.test.mjs 空闲端口用例因本机保留端口段失败（与本批无关）；typecheck、docs:check、verify:skills 通过；verify:changed 卡在别的会话未提交的 pageMenu.test.ts；未在应用内实测"
+    },
+    "33a05f53ed95170134e58fdf295a462219184d43": {
+      "status": "ported",
+      "local": "6901e21701fa812e241bea20aadab0fb1c51ef97",
+      "snapshot": "5cf5e2b6861f19cf4c07c50f94e2db0d6fe92030",
+      "note": "质量档位只给 gpt-image 显示并真正发进生图请求，原样迁入",
+      "verification": "相关单测 11132 通过、1 条失败（packages/cli ask.test.ts，未改动，单独重跑 6 次全过）；类型检查、文档、技能、官方端点、颜色检查通过；lint:changed 只剩未提交的 agentBrowser/pageMenu.test.ts 一处，不属于本批。未用真实 API Key 调用，界面未实机查看"
+    },
+    "032a9cdb211a74ffd035b09a1346f2d0e82ff9de": {
+      "status": "ported",
+      "local": "45b3f81a4cf0734b82f13d09b4cebbf4ff5b02a9",
+      "snapshot": "5cf5e2b6861f19cf4c07c50f94e2db0d6fe92030",
+      "note": "可灵 4.5 Preview 文生/图生视频原样迁入；GDBox 自有的 gen_sprite_video 默认 720p 与可灵不兼容，另在 99ae73d1 改为可灵默认 480p",
+      "verification": "相关单测 11132 通过、1 条失败（packages/cli ask.test.ts，未改动，单独重跑 6 次全过）；类型检查、文档、技能、官方端点、颜色检查通过；lint:changed 只剩未提交的 agentBrowser/pageMenu.test.ts 一处，不属于本批。未用真实 API Key 调用，界面未实机查看"
+    },
+    "5cf5e2b6861f19cf4c07c50f94e2db0d6fe92030": {
+      "status": "ported",
+      "local": "c7247be8dee229f1577e6b13b837a8e98b00d945",
+      "snapshot": "5cf5e2b6861f19cf4c07c50f94e2db0d6fe92030",
+      "note": "可灵 480p 样片转 1080p 正片，原样迁入；保留 godot_screenshot 的工具说明",
+      "verification": "相关单测 11132 通过、1 条失败（packages/cli ask.test.ts，未改动，单独重跑 6 次全过）；类型检查、文档、技能、官方端点、颜色检查通过；lint:changed 只剩未提交的 agentBrowser/pageMenu.test.ts 一处，不属于本批。未用真实 API Key 调用，界面未实机查看"
     }
   }
 }
