@@ -360,13 +360,15 @@ function createGrepTool(): UnrealAgentTool<never> {
       }
 
       try {
-        const files = await globFiles(
+        const found = await globFiles(
           args.path,
           args.glob ?? '**/*',
           5000,
           ctx.signal,
           args.include_ignored === true
         )
+        // 起点放行不等于里面每个文件都放行：从 userData 或主目录往下搜，会扫到密钥文件
+        const files = found.filter((file) => !assertPathAllowed(file))
         const matches: Match[] = []
 
         for (let i = 0; i < files.length; i++) {

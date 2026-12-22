@@ -35,11 +35,16 @@
  * 等同 yolo，那时候它是唯一还站着的东西。
  */
 
+import { app } from 'electron'
 import { homedir } from 'os'
 import { posix } from 'path'
 
 /**
  * 应用自己的 userData 目录（三个平台各不相同）。
+ *
+ * `gdbox` 是本应用（`src/main/userDataPath.ts` 钉死的目录名，这里一律小写）；`unreal-box` 是
+ * 虚幻盒子，两个盒子常装在同一台电脑上，它的密钥同样不该给 agent 读。目录被
+ * `GDBOX_USER_DATA_DIR` 改走、或者系统的 AppData 不在约定位置时，靠 `actualUserData()`。
  *
  * ## 只挡里面的凭据，不挡整个目录
  *
@@ -47,17 +52,20 @@ import { posix } from 'path'
  * 读不了自己的日志（`logs/`）、MCP 配置（`mcp.json`）、对话记录 —— 排查「刚才那一步
  * 为什么失败」时最该看的东西全在禁区里。读到就等于泄露的只有下面列出的几处。
  */
-const USER_DATA_FRAGMENTS = [
-  '/appdata/roaming/unreal-box',
-  '/library/application support/unreal-box',
-  '/.config/unreal-box'
-]
+const USER_DATA_FRAGMENTS = ['gdbox', 'unreal-box'].flatMap((name) => [
+  `/appdata/roaming/${name}`,
+  `/library/application support/${name}`,
+  `/.config/${name}`
+])
 
 /**
  * userData 里读写都挡的（相对 userData 根）。
  *
  * - `ai-provider-secrets.bin`：模型密钥（`ai/credentials.ts`）
  * - `catalog-library-secrets.bin`：服务端资产库的凭据（`libraryV3/catalogService.ts`）
+ * - `renderer-secrets.bin`：资产服务器、网盘、WebDAV 的登录凭据（`ipc/secureStore.ts`）
+ * - `agent/credentials.bin`：早期版本留下的模型密钥，现在的代码不再读写，老用户盘上还有
+ * - `cloud-bot/model-bridge.json`：本机模型桥的令牌，明文（`apps/cloud-bot/box_plan.py` 读它）
  * - `network-credentials/`：网络共享盘的账号密码（`smb/NetworkAuthManager.ts`）
  * - `mcp-server.json`：盒子对外 MCP 服务的令牌，明文（`capabilities/mcp/hostStore.ts`）
  * - `database/`（保管库 `database/vaults/` 除外，见下）：`app-data.db` 里存着资产库
@@ -70,6 +78,9 @@ const USER_DATA_FRAGMENTS = [
 const USER_DATA_SECRET_SUBPATHS = [
   'ai-provider-secrets.bin',
   'catalog-library-secrets.bin',
+  'renderer-secrets.bin',
+  'agent/credentials.bin',
+  'cloud-bot/model-bridge.json',
   'network-credentials',
   'mcp-server.json',
   'database',
@@ -96,7 +107,11 @@ const USER_DATA_SECRET_EXCEPTIONS = ['database/vaults']
  *
  * 写进去等于 agent 给自己松绑，或者埋一条绕过审批门执行的命令：`app-settings.json`
  * 里有文件访问范围和浏览器局域网开关；`models.json` 的密钥可以配成「跑一条命令取」；
- * `mcp.json` 和 `plugins/` 会在下次启动时拉起任意进程。这些走设置页改。
+ * `mcp.json` 和 `plugins/` 会在下次启动时拉起任意进程；`models.disabled.json` 和 `models.json`
+ * 同一个结构，重新启用就搬回去；`remote-access/` 里是能远程操作盒子的设备名单；
+ * `hook-trust.json` 记着用户信任哪些工程的 hook。这些走设置页改。
+ *
+ * `hooks.json` 不在里面：「帮我写个 hook」就是让 agent 写这个文件（`resources/skills/hooks`）。
  *
  * 只管路径类工具。命令和脚本分不清读和写，所以这一档在命令里不挡 —— 那条路
  * 靠审批门兜底（见文件头）。
@@ -104,8 +119,11 @@ const USER_DATA_SECRET_EXCEPTIONS = ['database/vaults']
 const USER_DATA_WRITE_PROTECTED_SUBPATHS = [
   'app-settings.json',
   'models.json',
+  'models.disabled.json',
   'mcp.json',
   'plugins',
+  'remote-access',
+  'hook-trust.json',
   // 回放用例和冠军记录（`core/regression/store.ts`）：锁定的用例只增不减，冠军只由盒子晋升
   'regression'
 ]
@@ -167,6 +185,23 @@ function actualHome(): string | undefined {
     return undefined
   }
 }
+
+/**
+ * 本机实际的 userData 目录，写成能和路径、命令比对的片段。读不到（测试环境里没有 app）就只靠
+ * 约定位置。盘符有 `D:/…` 和 Git Bash 的 `/d/…` 两种写法，都要认。
+ */
+function actualUserData(): string[] {
+  try {
+    const root = canonical(app.getPath('userData')).replace(/\/$/, '')
+    const drive = /^\/([a-z]):(\/.+)$/.exec(root)
+    if (drive) return [`${drive[1]}:${drive[2]}`, `/${drive[1]}${drive[2]}`]
+    return root ? [root] : []
+  } catch {
+    return []
+  }
+}
+
+const userDataFragments = (): string[] => [...USER_DATA_FRAGMENTS, ...actualUserData()]
 
 let homeCredentialPath: RegExp | undefined
 let homeCredentialCommand: RegExp | undefined
@@ -256,13 +291,16 @@ function asAbsolute(path: string): string {
   return /^(?:[a-z]:|[\\/]|~|\$|%)/i.test(trimmed) ? trimmed : `~/${trimmed}`
 }
 
-/** userData 根之后的那一段（规范化、带结尾 `/`）。不在 userData 里返回 undefined */
-function userDataRest(normalized: string): string | undefined {
-  for (const fragment of USER_DATA_FRAGMENTS) {
+/**
+ * userData 根之后的那一段（规范化、带结尾 `/`）。不在 userData 里返回空数组。
+ *
+ * 可能不止一个：实际目录可以设在约定目录里面，只认第一个会把里层的漏掉。
+ */
+function userDataRests(normalized: string): string[] {
+  return userDataFragments().flatMap((fragment) => {
     const index = normalized.indexOf(`${fragment}/`)
-    if (index >= 0) return normalized.slice(index + fragment.length + 1)
-  }
-  return undefined
+    return index >= 0 ? [normalized.slice(index + fragment.length + 1)] : []
+  })
 }
 
 const startsWithSegment = (rest: string, subpath: string): boolean => rest.startsWith(`${subpath}/`)
@@ -276,20 +314,15 @@ function denialKind(path: string, mode: AccessMode = 'read'): 'secret' | 'config
   if (ANYWHERE_FRAGMENTS.some((fragment) => normalized.includes(fragment))) return 'secret'
   if (isHomeCredentialPath(normalized)) return 'secret'
 
-  const rest = userDataRest(normalized)
-  if (rest === undefined) return undefined
-
-  const secret =
+  const rests = userDataRests(normalized)
+  const isSecret = (rest: string): boolean =>
     USER_DATA_SECRET_SUBPATHS.some((subpath) => startsWithSegment(rest, subpath)) &&
     !USER_DATA_SECRET_EXCEPTIONS.some((subpath) => startsWithSegment(rest, subpath))
-  if (secret) return 'secret'
+  if (rests.some(isSecret)) return 'secret'
 
-  if (
-    mode === 'write' &&
+  const isConfig = (rest: string): boolean =>
     USER_DATA_WRITE_PROTECTED_SUBPATHS.some((subpath) => startsWithSegment(rest, subpath))
-  ) {
-    return 'config'
-  }
+  if (mode === 'write' && rests.some(isConfig)) return 'config'
   return undefined
 }
 
@@ -360,29 +393,36 @@ function normalizeCommand(command: string): string {
  *
  * 清单里有几条带空格（`…/chrome/user data`、`…/application support/…`、
  * `local storage`），而 `normalizeCommand` 把空格换成了 `/` —— 不同步做这一下，
- * 恰恰是浏览器登录态和 mac 上的密钥库这几条**永远匹配不上**。
+ * 恰恰是浏览器登录态和 mac 上的密钥库这几条**永远匹配不上**。实际的 userData 还可能带中文
+ * （Windows 用户名），所以直接用同一个函数，不单独处理空格。
  */
-const toCommandForm = (fragment: string): string => fragment.replace(/ /g, '/')
+const toCommandForm = normalizeCommand
 
 const COMMAND_ANYWHERE = ANYWHERE_FRAGMENTS.map(toCommandForm)
-const COMMAND_USER_DATA = USER_DATA_FRAGMENTS.map(toCommandForm)
 
 /** userData 里的凭据，命令形态。按完整一段匹配：后面必须是 `/` 或结尾 */
-const COMMAND_USER_DATA_SECRETS = COMMAND_USER_DATA.flatMap((fragment) =>
+const commandSecretPatterns = (fragment: string): RegExp[] =>
   USER_DATA_SECRET_SUBPATHS.map(
-    (subpath) => new RegExp(`${escapeRegExp(`${fragment}/${toCommandForm(subpath)}`)}(?=/|$)`)
+    (subpath) => new RegExp(`${escapeRegExp(toCommandForm(`${fragment}/${subpath}`))}(?=/|$)`)
   )
-)
 
 /**
  * 命令和 Python 里的保管库前缀。先在原文上把它换成一个中性的占位，再查凭据 ——
  * 在原文上匹配完整目录名，避免归一化把 vaults中文 / vaults.old 等变成例外。
  */
-const COMMAND_VAULT_PREFIXES = USER_DATA_FRAGMENTS.flatMap((fragment) =>
+const commandVaultPrefixes = (fragment: string): RegExp[] =>
   USER_DATA_SECRET_EXCEPTIONS.map(
     (subpath) => new RegExp(`${escapeRegExp(fragment)}/${subpath}(?=$|[/\\s'"\x60),;|&<>])`, 'g')
   )
-)
+
+/**
+ * 「应用数据目录」的环境变量写法，换成它在盘上的约定位置再比对。
+ * `%APPDATA%\GDBox` 是 Windows 上最顺手的写法，hooks 技能里写的也是它。
+ */
+const expandAppData = (source: string): string =>
+  source
+    .replace(/%appdata%|\$env:appdata\b|\$\{appdata\}|\$appdata\b/gi, '/appdata/roaming')
+    .replace(/\$\{xdg_config_home\}|\$xdg_config_home\b/gi, '/.config')
 
 /** 认作「主目录」的 cd 目标（原文、小写、去掉结尾 `/`） */
 const HOME_CD_TARGETS = new Set(['', '~', '$home', '${home}', '%userprofile%'])
@@ -416,7 +456,8 @@ function mentionsRelativeHomeCredential(raw: string): boolean {
 }
 
 /** 一段源码（shell 命令 / Python 脚本）里有没有提到敏感位置 */
-function mentionsDeniedLocation(source: string, kind: 'command' | 'script'): boolean {
+function mentionsDeniedLocation(original: string, kind: 'command' | 'script'): boolean {
+  const source = expandAppData(original)
   const normalized = normalizeCommand(source)
 
   if (COMMAND_ANYWHERE.some((fragment) => normalized.includes(fragment))) return true
@@ -426,7 +467,10 @@ function mentionsDeniedLocation(source: string, kind: 'command' | 'script'): boo
   const raw = source.replace(/\\/g, '/').toLowerCase()
   if (kind === 'command' && mentionsRelativeHomeCredential(raw)) return true
 
-  if (!COMMAND_USER_DATA.some((fragment) => normalized.includes(fragment))) return false
+  const fragments = userDataFragments()
+  // 归一化后的片段要按整段认：`gdbox-tools` 不是 `gdbox`
+  const mentioned = `${normalized}/`
+  if (!fragments.some((fragment) => mentioned.includes(`${toCommandForm(fragment)}/`))) return false
 
   // 不解析 shell 的 cwd 或 Python 的 chdir：提到 userData 又出现父目录跳转时，保守地拒绝。
   // 这也覆盖先 cd 到素材库，再以相对路径跳出去读密钥的命令。
@@ -438,11 +482,11 @@ function mentionsDeniedLocation(source: string, kind: 'command' | 'script'): boo
    * 对最常见的转义写法完全失效。
    */
   let remaining = source.replace(/\\ /g, ' ').replace(/\\/g, '/').replace(/\/+/g, '/').toLowerCase()
-  for (const prefix of COMMAND_VAULT_PREFIXES) {
+  for (const prefix of fragments.flatMap(commandVaultPrefixes)) {
     remaining = remaining.replace(prefix, '/user-vault')
   }
   const checked = normalizeCommand(remaining)
-  return COMMAND_USER_DATA_SECRETS.some((pattern) => pattern.test(checked))
+  return fragments.flatMap(commandSecretPatterns).some((pattern) => pattern.test(checked))
 }
 
 /**

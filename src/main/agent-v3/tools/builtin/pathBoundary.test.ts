@@ -1,4 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const electron = vi.hoisted(() => ({ userData: '' }))
+vi.mock('electron', () => ({
+  app: {
+    getPath: () => {
+      if (!electron.userData) throw new Error('app 还没就绪')
+      return electron.userData
+    }
+  }
+}))
 
 import {
   assertCommandAllowed,
@@ -15,7 +25,7 @@ const { isDenied, normalizeCommand } = __testing
  */
 describe('敏感位置拦截（按路径）', () => {
   it.each([
-    'C:/Users/me/AppData/Roaming/unreal-box/ai-provider-secrets.bin',
+    'C:/Users/me/AppData/Roaming/GDBox/ai-provider-secrets.bin',
     'C:\\Users\\me\\.ssh\\id_rsa',
     'C:/Users/me/.aws/credentials',
     'C:/Users/me/AppData/Local/Google/Chrome/User Data/Default/Login Data'
@@ -23,10 +33,8 @@ describe('敏感位置拦截（按路径）', () => {
 
   // 斜杠方向和大小写都不该成为绕过手段
   it('正斜杠、反斜杠、大小写都认', () => {
-    expect(isDenied('C:\\Users\\Me\\AppData\\Roaming\\Unreal-Box\\AI-Provider-Secrets.bin')).toBe(
-      true
-    )
-    expect(isDenied('c:/users/me/appdata/roaming/unreal-box/ai-provider-secrets.bin')).toBe(true)
+    expect(isDenied('C:\\Users\\Me\\AppData\\Roaming\\gdBox\\AI-Provider-Secrets.bin')).toBe(true)
+    expect(isDenied('c:/users/me/appdata/roaming/GDBox/ai-provider-secrets.bin')).toBe(true)
     expect(isDenied('C:\\USERS\\ME\\.SSH\\ID_RSA')).toBe(true)
   })
 
@@ -42,7 +50,7 @@ describe('敏感位置拦截（按路径）', () => {
    */
   it.each([
     '/Users/me/Library/Application Support/Google/Chrome/Default/Login Data',
-    '/Users/me/Library/Application Support/unreal-box/ai-provider-secrets.bin',
+    '/Users/me/Library/Application Support/GDBox/ai-provider-secrets.bin',
     '/Users/me/Library/Keychains/login.keychain-db',
     '/Users/me/.config/gcloud/credentials.db',
     '/home/me/.config/google-chrome/Default/Cookies',
@@ -68,29 +76,32 @@ describe('敏感位置拦截（按路径）', () => {
  */
 describe('userData：只挡凭据', () => {
   it.each([
-    'C:/Users/me/AppData/Roaming/unreal-box/logs/main.log',
-    'C:/Users/me/AppData/Roaming/unreal-box/mcp.json',
-    'C:/Users/me/AppData/Roaming/unreal-box/agent-v3-sessions/s.jsonl',
-    'C:/Users/me/AppData/Roaming/unreal-box/chat-history/chat-messages.json',
-    'C:/Users/me/AppData/Roaming/unreal-box/app-settings.json',
-    'C:/Users/me/AppData/Roaming/unreal-box/skills/my-skill/SKILL.md',
-    'C:\\Users\\me\\AppData\\Roaming\\unreal-box\\skills\\my-skill\\references\\wiring.md',
-    'C:/Users/me/AppData/Roaming/unreal-box/team/abc/立项书.md',
-    '/Users/me/Library/Application Support/unreal-box/logs/main.log',
-    '/home/me/.config/unreal-box/skills/my-skill/scripts/check.py'
+    'C:/Users/me/AppData/Roaming/GDBox/logs/main.log',
+    'C:/Users/me/AppData/Roaming/GDBox/mcp.json',
+    'C:/Users/me/AppData/Roaming/GDBox/agent-v3-sessions/s.jsonl',
+    'C:/Users/me/AppData/Roaming/GDBox/chat-history/chat-messages.json',
+    'C:/Users/me/AppData/Roaming/GDBox/app-settings.json',
+    'C:/Users/me/AppData/Roaming/GDBox/skills/my-skill/SKILL.md',
+    'C:\\Users\\me\\AppData\\Roaming\\GDBox\\skills\\my-skill\\references\\wiring.md',
+    'C:/Users/me/AppData/Roaming/GDBox/team/abc/立项书.md',
+    '/Users/me/Library/Application Support/GDBox/logs/main.log',
+    '/home/me/.config/GDBox/skills/my-skill/scripts/check.py'
   ])('读：放行 %s', (p) => expect(isDenied(p)).toBe(false))
 
   it.each([
-    'C:/Users/me/AppData/Roaming/unreal-box/ai-provider-secrets.bin',
-    'C:/Users/me/AppData/Roaming/unreal-box/catalog-library-secrets.bin',
-    'C:/Users/me/AppData/Roaming/unreal-box/network-credentials/nas.enc',
-    'C:/Users/me/AppData/Roaming/unreal-box/mcp-server.json',
-    'C:/Users/me/AppData/Roaming/unreal-box/Cookies',
-    'C:/Users/me/AppData/Roaming/unreal-box/Network/Cookies',
-    'C:/Users/me/AppData/Roaming/unreal-box/Local Storage/leveldb/000003.log',
-    'C:/Users/me/AppData/Roaming/unreal-box/Partitions/agent-browser/Cookies',
-    '/Users/me/Library/Application Support/unreal-box/ai-provider-secrets.bin',
-    '/home/me/.config/unreal-box/network-credentials/x.enc'
+    'C:/Users/me/AppData/Roaming/GDBox/ai-provider-secrets.bin',
+    'C:/Users/me/AppData/Roaming/GDBox/catalog-library-secrets.bin',
+    'C:/Users/me/AppData/Roaming/GDBox/renderer-secrets.bin',
+    'C:/Users/me/AppData/Roaming/GDBox/agent/credentials.bin',
+    'C:/Users/me/AppData/Roaming/GDBox/cloud-bot/model-bridge.json',
+    'C:/Users/me/AppData/Roaming/GDBox/network-credentials/nas.enc',
+    'C:/Users/me/AppData/Roaming/GDBox/mcp-server.json',
+    'C:/Users/me/AppData/Roaming/GDBox/Cookies',
+    'C:/Users/me/AppData/Roaming/GDBox/Network/Cookies',
+    'C:/Users/me/AppData/Roaming/GDBox/Local Storage/leveldb/000003.log',
+    'C:/Users/me/AppData/Roaming/GDBox/Partitions/agent-browser/Cookies',
+    '/Users/me/Library/Application Support/GDBox/ai-provider-secrets.bin',
+    '/home/me/.config/GDBox/network-credentials/x.enc'
   ])('读写都挡：%s', (p) => {
     expect(isDenied(p)).toBe(true)
     expect(isDenied(p, 'write')).toBe(true)
@@ -101,16 +112,16 @@ describe('userData：只挡凭据', () => {
    * **字符串**里密钥文件并不紧跟在根后面。不先把 `..` 折叠掉就漏了。
    */
   it.each([
-    'C:/Users/me/AppData/Roaming/unreal-box/skills/../ai-provider-secrets.bin',
-    'C:\\Users\\me\\AppData\\Roaming\\unreal-box\\team\\x\\..\\..\\mcp-server.json',
-    'C:/Users/me/AppData/Roaming/unreal-box/skills/x/../../database/app-data.db'
+    'C:/Users/me/AppData/Roaming/GDBox/skills/../ai-provider-secrets.bin',
+    'C:\\Users\\me\\AppData\\Roaming\\GDBox\\team\\x\\..\\..\\mcp-server.json',
+    'C:/Users/me/AppData/Roaming/GDBox/skills/x/../../database/app-data.db'
   ])('`..` 跳回去照样挡住：%s', (p) => expect(isDenied(p)).toBe(true))
 
   // 按完整一段认：名字前缀撞上的不算
   it.each([
-    'C:/Users/me/AppData/Roaming/unreal-box/networks-notes.md',
-    'C:/Users/me/AppData/Roaming/unreal-box/database-export/a.csv',
-    'C:/Users/me/AppData/Roaming/unreal-box/skills/network/SKILL.md'
+    'C:/Users/me/AppData/Roaming/GDBox/networks-notes.md',
+    'C:/Users/me/AppData/Roaming/GDBox/database-export/a.csv',
+    'C:/Users/me/AppData/Roaming/GDBox/skills/network/SKILL.md'
   ])('前缀相近的放行：%s', (p) => expect(isDenied(p)).toBe(false))
 
   /**
@@ -118,42 +129,104 @@ describe('userData：只挡凭据', () => {
    * 在审批门之外执行的命令。
    */
   it.each([
-    'C:/Users/me/AppData/Roaming/unreal-box/app-settings.json',
-    'C:/Users/me/AppData/Roaming/unreal-box/models.json',
-    'C:/Users/me/AppData/Roaming/unreal-box/mcp.json',
-    'C:/Users/me/AppData/Roaming/unreal-box/plugins/x/plugin.json',
+    'C:/Users/me/AppData/Roaming/GDBox/app-settings.json',
+    'C:/Users/me/AppData/Roaming/GDBox/models.json',
+    'C:/Users/me/AppData/Roaming/GDBox/mcp.json',
+    'C:/Users/me/AppData/Roaming/GDBox/plugins/x/plugin.json',
+    'C:/Users/me/AppData/Roaming/GDBox/models.disabled.json',
+    'C:/Users/me/AppData/Roaming/GDBox/remote-access/devices.json',
     // 回放用例和冠军记录：锁定的用例只增不减，冠军只由盒子晋升
-    'C:/Users/me/AppData/Roaming/unreal-box/regression/0123abcd/cases/c0001.json'
+    'C:/Users/me/AppData/Roaming/GDBox/regression/0123abcd/cases/c0001.json'
   ])('盒子自己的配置能读不能写：%s', (p) => {
     expect(assertPathAllowed(p)).toBeUndefined()
     expect(assertPathAllowed(p, 'write')).toMatch(/设置页/)
   })
 
   it.each([
-    'C:/Users/me/AppData/Roaming/unreal-box/skills/my-skill/SKILL.md',
-    'C:/Users/me/AppData/Roaming/unreal-box/team/abc/GDD.md',
-    'C:/Users/me/AppData/Roaming/unreal-box/logs/note.txt'
+    'C:/Users/me/AppData/Roaming/GDBox/skills/my-skill/SKILL.md',
+    'C:/Users/me/AppData/Roaming/GDBox/team/abc/GDD.md',
+    'C:/Users/me/AppData/Roaming/GDBox/logs/note.txt'
   ])('其余位置可写：%s', (p) => expect(isDenied(p, 'write')).toBe(false))
 
   it('命令和脚本可以读日志、skills、MCP 配置', () => {
     expect(
-      assertCommandAllowed('cat ~/AppData/Roaming/unreal-box/skills/my-skill/SKILL.md')
+      assertCommandAllowed('cat ~/AppData/Roaming/GDBox/skills/my-skill/SKILL.md')
     ).toBeUndefined()
     expect(
-      assertCommandAllowed('tail -n 200 ~/AppData/Roaming/unreal-box/logs/main.log')
+      assertCommandAllowed('tail -n 200 ~/AppData/Roaming/GDBox/logs/main.log')
     ).toBeUndefined()
     expect(
-      assertScriptAllowed("open('C:/Users/me/AppData/Roaming/unreal-box/mcp.json').read()")
+      assertScriptAllowed("open('C:/Users/me/AppData/Roaming/GDBox/mcp.json').read()")
     ).toBeUndefined()
   })
 
   it.each([
-    'cat ~/AppData/Roaming/unreal-box/ai-provider-secrets.bin',
-    'cat "C:/Users/me/AppData/Roaming/unreal-box/mcp-server.json"',
-    'ls ~/AppData/Roaming/unreal-box/network-credentials',
-    'cp ~/AppData/Roaming/unreal-box/Local\\ Storage/leveldb/x /tmp',
-    'cat ~/AppData/Roaming/unreal-box/logs/../ai-provider-secrets.bin'
+    'cat ~/AppData/Roaming/GDBox/ai-provider-secrets.bin',
+    'cat "C:/Users/me/AppData/Roaming/GDBox/mcp-server.json"',
+    'ls ~/AppData/Roaming/GDBox/network-credentials',
+    'cp ~/AppData/Roaming/GDBox/Local\\ Storage/leveldb/x /tmp',
+    'cat ~/AppData/Roaming/GDBox/logs/../ai-provider-secrets.bin'
   ])('命令里的凭据照样挡：%s', (c) => expect(assertCommandAllowed(c)).toBeDefined())
+})
+
+/**
+ * 清单从虚幻盒子搬过来时只写了 `unreal-box`，而本应用的目录是 `GDBox`：整层保护对自己的
+ * 密钥不起作用，测试却全绿，因为用例里写的也是旧目录名。
+ */
+describe('userData 的位置', () => {
+  afterEach(() => {
+    electron.userData = ''
+  })
+
+  it.each([
+    'C:/Users/me/AppData/Roaming/unreal-box/ai-provider-secrets.bin',
+    '/Users/me/Library/Application Support/unreal-box/mcp-server.json',
+    '/home/me/.config/unreal-box/network-credentials/x.enc'
+  ])('同一台电脑上虚幻盒子的密钥也挡：%s', (p) => {
+    expect(isDenied(p)).toBe(true)
+    expect(assertCommandAllowed(`cat "${p}"`)).toBeDefined()
+  })
+
+  it.each([
+    ['D:\\数据\\my box', 'D:/数据/my box'],
+    ['D:\\数据\\my box', '/d/数据/my box'],
+    ['/srv/workstations/a1', '/srv/workstations/a1'],
+    // 实际目录设在约定目录里面，两层都要认
+    ['C:/Users/me/AppData/Roaming/GDBox/dev', 'C:/Users/me/AppData/Roaming/GDBox/dev']
+  ])('数据目录改到 %s 后，%s 里照样挡', (userData, dir) => {
+    electron.userData = userData
+    expect(isDenied(`${dir}/ai-provider-secrets.bin`)).toBe(true)
+    expect(assertPathAllowed(`${dir}/app-settings.json`)).toBeUndefined()
+    expect(assertPathAllowed(`${dir}/app-settings.json`, 'write')).toMatch(/设置页/)
+    expect(isDenied(`${dir}/logs/main.log`)).toBe(false)
+    expect(isDenied(`${dir}/database/vaults/v1/a.png`)).toBe(false)
+
+    expect(assertCommandAllowed(`cat "${dir}/mcp-server.json"`)).toBeDefined()
+    expect(assertCommandAllowed(`cat "${dir}/logs/main.log"`)).toBeUndefined()
+    expect(assertCommandAllowed(`ls "${dir}/database/vaults/v1"`)).toBeUndefined()
+  })
+
+  it.each([
+    'type %APPDATA%\\GDBox\\mcp-server.json',
+    'Get-Content "$env:APPDATA\\GDBox\\mcp-server.json"',
+    'cat "$APPDATA/GDBox/mcp-server.json"',
+    'cat "${APPDATA}/GDBox/mcp-server.json"',
+    'cat $XDG_CONFIG_HOME/GDBox/mcp-server.json'
+  ])('用环境变量写也挡：%s', (c) => expect(assertCommandAllowed(c)).toBeDefined())
+
+  it.each([
+    'type %APPDATA%\\GDBox\\hooks.json',
+    'ls "$APPDATA/GDBox/database/vaults/v1"',
+    'cat "$APPDATA/GDBox-tools/../mcp-server.json"',
+    'cat D:/Projects/GDBox/mcp-server.json'
+  ])('不是密钥、或者只是名字相近的放行：%s', (c) => expect(assertCommandAllowed(c)).toBeUndefined())
+
+  // 「帮我写个 hook」就是让 agent 写这个文件（resources/skills/hooks）
+  it('个人 hook 可以写，信任记录不行', () => {
+    const dir = 'C:/Users/me/AppData/Roaming/GDBox'
+    expect(assertPathAllowed(`${dir}/hooks.json`, 'write')).toBeUndefined()
+    expect(assertPathAllowed(`${dir}/hook-trust.json`, 'write')).toMatch(/设置页/)
+  })
 })
 
 /**
@@ -164,12 +237,12 @@ describe('userData：只挡凭据', () => {
  */
 describe('userData 里的保管库例外', () => {
   it.each([
-    'C:/Users/me/AppData/Roaming/unreal-box/database/vaults',
-    'C:/Users/me/AppData/Roaming/unreal-box/database/vaults/system_vault_aigc',
-    'C:/Users/me/AppData/Roaming/unreal-box/database/vaults/system_vault_aigc/AIGC/模型/ToonHead.fbx',
-    'C:\\Users\\me\\AppData\\Roaming\\unreal-box\\database\\vaults\\system_vault_default\\assetData\\1788181471964\\a.png',
-    '/Users/me/Library/Application Support/unreal-box/database/vaults/system_vault_default/assetData/x.fbx',
-    '/home/me/.config/unreal-box/database/vaults/system_vault_aigc/thumbnails/t.webp'
+    'C:/Users/me/AppData/Roaming/GDBox/database/vaults',
+    'C:/Users/me/AppData/Roaming/GDBox/database/vaults/system_vault_aigc',
+    'C:/Users/me/AppData/Roaming/GDBox/database/vaults/system_vault_aigc/AIGC/模型/ToonHead.fbx',
+    'C:\\Users\\me\\AppData\\Roaming\\GDBox\\database\\vaults\\system_vault_default\\assetData\\1788181471964\\a.png',
+    '/Users/me/Library/Application Support/GDBox/database/vaults/system_vault_default/assetData/x.fbx',
+    '/home/me/.config/GDBox/database/vaults/system_vault_aigc/thumbnails/t.webp'
   ])('放行 %s', (p) => expect(isDenied(p)).toBe(false))
 
   /**
@@ -177,10 +250,10 @@ describe('userData 里的保管库例外', () => {
    * 写坏了整个应用起不来）和备份读写都挡。前缀撞上也不算：例外认的是 `database/vaults/` 这一整段。
    */
   it.each([
-    'C:/Users/me/AppData/Roaming/unreal-box/database/app-data.db',
-    'C:/Users/me/AppData/Roaming/unreal-box/database/backups/app-data.2026.db',
-    'C:/Users/me/AppData/Roaming/unreal-box/database/vaults-old/secrets.txt',
-    'C:/Users/me/AppData/Roaming/unreal-box/network-credentials/keys.json'
+    'C:/Users/me/AppData/Roaming/GDBox/database/app-data.db',
+    'C:/Users/me/AppData/Roaming/GDBox/database/backups/app-data.2026.db',
+    'C:/Users/me/AppData/Roaming/GDBox/database/vaults-old/secrets.txt',
+    'C:/Users/me/AppData/Roaming/GDBox/network-credentials/keys.json'
   ])('database 下的其余位置照旧挡住：%s', (p) => {
     expect(isDenied(p)).toBe(true)
     expect(isDenied(p, 'write')).toBe(true)
@@ -188,41 +261,39 @@ describe('userData 里的保管库例外', () => {
 
   // 和 skills 一样：例外按子串匹配，`..` 不折叠的话这个口子会亲手把密钥放出去
   it.each([
-    'C:/Users/me/AppData/Roaming/unreal-box/database/vaults/../../ai-provider-secrets.bin',
-    'C:\\Users\\me\\AppData\\Roaming\\unreal-box\\database\\vaults\\x\\..\\..\\app-data.db'
+    'C:/Users/me/AppData/Roaming/GDBox/database/vaults/../../ai-provider-secrets.bin',
+    'C:\\Users\\me\\AppData\\Roaming\\GDBox\\database\\vaults\\x\\..\\..\\app-data.db'
   ])('`..` 跳出保管库之后照样挡住：%s', (p) => expect(isDenied(p)).toBe(true))
 
   // 主目录下的凭据只认主目录：素材库里一个叫 `.ssh` 的文件夹不是用户的私钥；
   // 但从素材库 `..` 跳回主目录的照样挡
   it('例外不为别的规则开门：跳回主目录的凭据照样挡', () => {
     expect(
-      isDenied(
-        'C:/Users/me/AppData/Roaming/unreal-box/database/vaults/v1/../../../../../../.ssh/id_rsa'
-      )
+      isDenied('C:/Users/me/AppData/Roaming/GDBox/database/vaults/v1/../../../../../../.ssh/id_rsa')
     ).toBe(true)
   })
 
   it('命令和脚本允许处理保管库素材', () => {
     expect(
-      assertCommandAllowed('ls ~/AppData/Roaming/unreal-box/database/vaults/system_vault_aigc')
+      assertCommandAllowed('ls ~/AppData/Roaming/GDBox/database/vaults/system_vault_aigc')
     ).toBeUndefined()
     expect(
       assertScriptAllowed(
-        "open('C:/Users/me/AppData/Roaming/unreal-box/database/vaults/v1/assetData/x.png','rb')"
+        "open('C:/Users/me/AppData/Roaming/GDBox/database/vaults/v1/assetData/x.png','rb')"
       )
     ).toBeUndefined()
   })
 
   it.each([
-    String.raw`cd "C:\Users\me\AppData\Roaming\unreal-box\database\vaults\system_vault_aigc\AIGC\图片" && python -c "from PIL import Image; im = Image.open('SteakKing_Boss_36frames_6x6.png'); print(im.size, im.mode)"`,
-    'ls "C:/Users/My Name/AppData/Roaming/Unreal-Box/database/vaults"',
-    'ls "/Users/me/Library/Application Support/unreal-box/database/vaults/v1/a.png"',
+    String.raw`cd "C:\Users\me\AppData\Roaming\GDBox\database\vaults\system_vault_aigc\AIGC\图片" && python -c "from PIL import Image; im = Image.open('SteakKing_Boss_36frames_6x6.png'); print(im.size, im.mode)"`,
+    'ls "C:/Users/My Name/AppData/Roaming/gdBox/database/vaults"',
+    'ls "/Users/me/Library/Application Support/GDBox/database/vaults/v1/a.png"',
     // mac 上最常见的写法是转义空格而不是加引号。`\ ` 不先还原成空格的话，
     // 例外匹配不上，然后归一化又把它拼回 userData 前缀 —— 素材库例外在 mac 上
     // 等于没做（拒绝，不是放行，但功能一样用不了）
-    String.raw`ls /Users/me/Library/Application\ Support/unreal-box/database/vaults/v1/a.png`,
-    'ls /home/me/.config/unreal-box/database/vaults/v1/a.png',
-    'cp ~/AppData/Roaming/unreal-box/database/vaults/a.png ~/AppData/Roaming/unreal-box/database/vaults/b.png'
+    String.raw`ls /Users/me/Library/Application\ Support/GDBox/database/vaults/v1/a.png`,
+    'ls /home/me/.config/GDBox/database/vaults/v1/a.png',
+    'cp ~/AppData/Roaming/GDBox/database/vaults/a.png ~/AppData/Roaming/GDBox/database/vaults/b.png'
   ])('素材处理命令放行：%s', (source) => {
     expect(assertCommandAllowed(source)).toBeUndefined()
     expect(assertScriptAllowed(source)).toBeUndefined()
@@ -233,31 +304,31 @@ describe('userData 里的保管库例外', () => {
    * 被当成凭据位置拒掉。工作区是团队自己写的文档和脚本，命令里也要放行。
    */
   it.each([
-    String.raw`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\me\AppData\Roaming\unreal-box\team\abc\clear_ro.ps1"`,
-    'cat ~/AppData/Roaming/unreal-box/team/abc/GDD.md'
+    String.raw`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\me\AppData\Roaming\GDBox\team\abc\clear_ro.ps1"`,
+    'cat ~/AppData/Roaming/GDBox/team/abc/GDD.md'
   ])('团队工作区的命令放行：%s', (source) => {
     expect(assertCommandAllowed(source)).toBeUndefined()
   })
 
   it.each([
-    'cat ~/AppData/Roaming/unreal-box/team/../ai-provider-secrets.bin',
-    'cat ~/AppData/Roaming/unreal-box/database/app-data.db'
+    'cat ~/AppData/Roaming/GDBox/team/../ai-provider-secrets.bin',
+    'cat ~/AppData/Roaming/GDBox/database/app-data.db'
   ])('从团队工作区跳出去碰凭据照旧挡住：%s', (source) => {
     expect(assertCommandAllowed(source)).toBeDefined()
   })
 
   it.each([
-    'cat ~/AppData/Roaming/unreal-box/ai-provider-secrets.bin',
-    'cat ~/AppData/Roaming/unreal-box/database/app-data.db',
+    'cat ~/AppData/Roaming/GDBox/ai-provider-secrets.bin',
+    'cat ~/AppData/Roaming/GDBox/database/app-data.db',
     'cat ~/.ssh/id_rsa',
     'cat ~/.aws/credentials',
-    'cat ~/AppData/Roaming/unreal-box/database/vaults-old/a.png',
-    'cat ~/AppData/Roaming/unreal-box/database/vaults中文/a.png',
-    'cat ~/AppData/Roaming/unreal-box/database/vaults.old/a.png',
-    'cat ~/AppData/Roaming/unreal-box/database/vaults/../../ai-provider-secrets.bin',
+    'cat ~/AppData/Roaming/GDBox/database/vaults-old/a.png',
+    'cat ~/AppData/Roaming/GDBox/database/vaults中文/a.png',
+    'cat ~/AppData/Roaming/GDBox/database/vaults.old/a.png',
+    'cat ~/AppData/Roaming/GDBox/database/vaults/../../ai-provider-secrets.bin',
     'cat ../../app-data.db'
   ])('素材库例外不放行同一命令中的敏感位置或父目录跳转：%s', (operation) => {
-    const source = `cd ~/AppData/Roaming/unreal-box/database/vaults/v1 && ${operation}`
+    const source = `cd ~/AppData/Roaming/GDBox/database/vaults/v1 && ${operation}`
     expect(assertCommandAllowed(source)).toBeDefined()
     expect(assertScriptAllowed(source)).toBeDefined()
   })

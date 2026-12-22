@@ -74,7 +74,7 @@ describe('写文件工具的敏感位置边界', () => {
   // 盒子自己的配置能读不能写：写进去等于 agent 绕过设置页给自己换权限
   it.each(['write_local_file', 'edit_local_file'])('%s 不给改盒子自己的配置', async (name) => {
     const result = await toolNamed(name).execute('call-1', {
-      path: 'C:/Users/me/AppData/Roaming/unreal-box/app-settings.json',
+      path: 'C:/Users/me/AppData/Roaming/GDBox/app-settings.json',
       content: '{}',
       edits: [{ oldText: 'a', newText: 'b' }]
     })
