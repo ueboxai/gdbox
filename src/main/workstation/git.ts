@@ -101,14 +101,11 @@ export async function mustGit(
 export async function repoRoot(
   dir: string
 ): Promise<{ kind: 'own' | 'none' } | { kind: 'inside'; top: string }> {
-  const result = await git(dir, ['rev-parse', '--show-toplevel'])
-  if (result.code !== 0) return { kind: 'none' }
-  const top = result.stdout.trim()
-  const norm = (p: string): string => {
-    const n = resolve(p).replace(/\\/g, '/').replace(/\/+$/, '')
-    return process.platform === 'win32' ? n.toLowerCase() : n
-  }
-  return norm(top) === norm(dir) ? { kind: 'own' } : { kind: 'inside', top }
+  const top = await git(dir, ['rev-parse', '--show-toplevel'])
+  if (top.code !== 0) return { kind: 'none' }
+  // 让 git 自己答「这里离根多远」，不拿路径字符串比：联接和 8.3 短路径写法不同，指的是同一个目录
+  const prefix = await mustGit(dir, ['rev-parse', '--show-prefix'])
+  return prefix === '' ? { kind: 'own' } : { kind: 'inside', top: top.stdout.trim() }
 }
 
 export async function hasRef(cwd: string, ref: string): Promise<boolean> {
