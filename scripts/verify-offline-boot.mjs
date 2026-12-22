@@ -154,7 +154,13 @@ async function main() {
   const child = spawn(exe, [`--remote-debugging-port=${port}`, `--user-data-dir=${userDataDir}`], {
     detached: true,
     windowsHide: true,
-    env: { ...process.env, UA_DISABLE_SINGLE_INSTANCE_LOCK: '1', UA_REMOTE_DEBUGGING_PORT: port },
+    // GDBox 自己钉死 userData 目录，不认 --user-data-dir；不给这个变量会打开用户正在用的那份数据
+    env: {
+      ...process.env,
+      GDBOX_USER_DATA_DIR: userDataDir,
+      UA_DISABLE_SINGLE_INSTANCE_LOCK: '1',
+      UA_REMOTE_DEBUGGING_PORT: port
+    },
     // 只接 stderr：bind 失败、主进程崩溃这类致命错误都在这儿，拿不到就只能瞎猜。
     stdio: ['ignore', 'ignore', 'pipe']
   })
