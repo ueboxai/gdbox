@@ -118,12 +118,21 @@ export function enableProvider(providerId: string): Promise<void> {
   })
 }
 
-/** 改一条停用中的来源（设置页里编辑它）。不存在时返回 false，调用方按启用中的处理 */
+/**
+ * 改一条停用中的来源（设置页里编辑它）。不是停用中的返回 false，调用方按启用中的处理。
+ *
+ * `models.json` 里也有同 id 的算启用中：停用的中转站重新连接一次就会这样。写进这边的话
+ * 界面读的是那边，保存完列表又变回旧的。残留的这份顺手清掉。
+ */
 export function updateDisabledProvider(provider: ProviderConfig): Promise<boolean> {
   return enqueue(async () => {
     const entries = await readEntries()
     const index = entries.findIndex((item) => item.provider.id === provider.id)
     if (index < 0) return false
+    if ((await readSettings()).providers.some((item) => item.id === provider.id)) {
+      await writeEntries(entries.filter((item) => item.provider.id !== provider.id))
+      return false
+    }
     entries[index] = { ...entries[index], provider }
     await writeEntries(entries)
     return true

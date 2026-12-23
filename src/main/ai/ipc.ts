@@ -283,10 +283,10 @@ export function registerAiProviderIPC(): void {
   ipcMain.handle('ai-provider:delete-provider', async (_event, providerId: string) => {
     if (isPlanProvider(String(providerId ?? ''))) return PLAN_READ_ONLY
     try {
+      // 两边都删：停用文件里残留着同 id 的旧份时，只删启用的那份，旧的会以「停用」冒出来
+      const disabled = await deleteDisabledProvider(providerId)
       const target =
-        (await readSettings()).providers.find((item) => item.id === providerId) ??
-        (await deleteDisabledProvider(providerId)) ??
-        undefined
+        (await readSettings()).providers.find((item) => item.id === providerId) ?? disabled
       // 指向它的角色绑定由 normalizeSettings 自动丢弃，这里不用手动清。
       const saved = await updateSettings((current) => ({
         ...current,

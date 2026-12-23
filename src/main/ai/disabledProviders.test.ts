@@ -7,9 +7,8 @@ const userData = { dir: '' }
 vi.mock('electron', () => ({ app: { getPath: () => userData.dir } }))
 
 const { invalidateSettingsCache, readSettings, writeSettings } = await import('./store')
-const { disableProvider, enableProvider, readDisabledProviders } = await import(
-  './disabledProviders'
-)
+const { disableProvider, enableProvider, readDisabledProviders, updateDisabledProvider } =
+  await import('./disabledProviders')
 
 const provider = (id: string): Record<string, unknown> => ({
   id,
@@ -59,5 +58,25 @@ describe('停用来源', () => {
     })
     await enableProvider('p')
     expect((await readSettings()).roles.chat).toEqual({ providerId: 'q', modelId: 'a' })
+  })
+
+  it('停用中的照常改在停用文件里', async () => {
+    await disableProvider('p')
+    const edited = { ...provider('p'), models: [{ id: 'c' }] }
+    expect(await updateDisabledProvider(edited as never)).toBe(true)
+    expect((await readDisabledProviders())[0].models.map((item) => item.id)).toEqual(['c'])
+  })
+
+  it('停用后又重新连接过的按启用中处理，残留的旧份清掉', async () => {
+    await disableProvider('p')
+    const current = await readSettings()
+    await writeSettings({
+      ...current,
+      providers: [...current.providers, provider('p')]
+    } as never)
+
+    const edited = { ...provider('p'), models: [{ id: 'c' }] }
+    expect(await updateDisabledProvider(edited as never)).toBe(false)
+    expect(existsSync(join(userData.dir, 'models.disabled.json'))).toBe(false)
   })
 })
