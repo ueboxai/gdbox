@@ -1,8 +1,18 @@
 /** @vitest-environment node */
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const dirs = vi.hoisted(() => ({ userData: '' }))
+
 vi.mock('electron', () => ({
-  app: { getAppPath: () => '/app', getVersion: () => '1.0.0' },
+  app: {
+    isPackaged: true,
+    getAppPath: () => '/app',
+    getVersion: () => '1.0.0',
+    getPath: () => dirs.userData
+  },
   BrowserWindow: class {}
 }))
 vi.mock('../logger', () => ({
@@ -107,5 +117,48 @@ describe('quitAndInstall 过退出确认', () => {
 
     expect(service.quitAndInstall()).toEqual({ success: true })
     expect(internals.updater.quitAndInstall).toHaveBeenCalledTimes(1)
+  })
+})
+
+/** 目录版（build:unpack）和只配 updateFeedUrl 的包不带 app-update.yml，下载时会 ENOENT */
+describe('包里没有 app-update.yml', () => {
+  const originalResourcesPath = process.resourcesPath
+  let root: string
+
+  function setResourcesPath(value: string): void {
+    Object.defineProperty(process, 'resourcesPath', { value, configurable: true, writable: true })
+  }
+
+  function ensureConfig(): { updateConfigPath?: string } {
+    const updater: { updateConfigPath?: string } = {}
+    const service = new AutoUpdaterService() as unknown as {
+      ensureUpdateConfig: (target: typeof updater) => void
+    }
+    service.ensureUpdateConfig(updater)
+    return updater
+  }
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'gdbox-updater-'))
+    dirs.userData = path.join(root, 'userData')
+    fs.mkdirSync(dirs.userData)
+    setResourcesPath(root)
+  })
+  afterEach(() => {
+    setResourcesPath(originalResourcesPath)
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+
+  it('补一份到 userData，并让 electron-updater 读它', () => {
+    const configPath = ensureConfig().updateConfigPath
+
+    expect(configPath).toBe(path.join(dirs.userData, 'app-update.yml'))
+    expect(fs.readFileSync(configPath!, 'utf-8')).toContain('updaterCacheDirName: gdbox-updater')
+  })
+
+  it('正式安装包自带时不动', () => {
+    fs.writeFileSync(path.join(root, 'app-update.yml'), 'provider: github\n')
+
+    expect(ensureConfig().updateConfigPath).toBeUndefined()
   })
 })

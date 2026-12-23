@@ -70,7 +70,7 @@ async function downloadUpdate(): Promise<void> {
   // 跑起来之后的错走 update-error 事件，App.vue 统一报；「压根没开始」是 Store
   // 自己判出来的，没有事件会推过来，只能在这儿报（同 TabsHeader.startDownload）
   const result = await updateStore.download()
-  if (result.success) return
+  if (result.success || result.reported) return
   message.error(result.errorKey ? t(result.errorKey) : result.error || t('update.unavailable'))
 }
 

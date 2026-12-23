@@ -48,6 +48,14 @@ export interface UpdateCheckResult {
   outcome: UpdateCheckOutcome
 }
 
+export interface UpdateDownloadResult {
+  success: boolean
+  error?: string
+  errorKey?: string
+  /** 这次失败已经由 update-error 事件报过，调用方不要再弹一遍 */
+  reported?: boolean
+}
+
 export interface UpdateInitHooks {
   onAvailable?: (version: string) => void
   onError?: (error: UpdateErrorPayload) => void
@@ -320,12 +328,13 @@ export const useUpdateStore = defineStore('update', () => {
    * 主进程的 `downloadUpdate()` 要等整个下载结束才 resolve（几百 MB），
    * 所以调用方不要 await 着它画 loading —— 进度看 `downloadPercent`。
    */
-  async function download(): Promise<{ success: boolean; error?: string; errorKey?: string }> {
+  async function download(): Promise<UpdateDownloadResult> {
     if (phase.value === 'downloading' || phase.value === 'downloaded') {
       return { success: true }
     }
     phase.value = 'downloading'
     downloadPercent.value = 0
+    lastError.value = null
 
     // 下载失败退回「可更新」，让用户能再点一次。但这中间可能已经下载完了
     // （事件比 invoke 的返回早到），那时不能把状态从 downloaded 拽回去。
@@ -338,7 +347,8 @@ export const useUpdateStore = defineStore('update', () => {
     const result = await updaterAPI.downloadUpdate()
     if (!result.success) {
       revertToAvailable()
-      return result
+      // 开头清过 lastError，此刻非空就是下载期间来过 update-error
+      return { ...result, reported: lastError.value !== null }
     }
 
     /*

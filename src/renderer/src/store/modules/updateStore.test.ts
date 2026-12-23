@@ -154,6 +154,25 @@ describe('updateStore', () => {
     expect(store.phase).toBe('available')
   })
 
+  it('下载失败已经由事件报过时，告诉调用方不要再弹一遍', async () => {
+    const { listeners, downloadUpdate } = installUpdaterApi()
+    downloadUpdate.mockImplementation(async () => {
+      listeners.error.forEach((fn) => fn({ message: 'boom' }))
+      return { success: false, error: 'boom' }
+    })
+    const store = useUpdateStore()
+
+    store.init()
+    listeners.available.forEach((fn) => fn({ version: '1.3.0' }))
+
+    expect(await store.download()).toMatchObject({ success: false, reported: true })
+    expect(store.phase).toBe('available')
+
+    // 没有事件的失败仍要由调用方报
+    downloadUpdate.mockImplementation(async () => ({ success: false, error: 'boom' }))
+    expect(await store.download()).toMatchObject({ success: false, reported: false })
+  })
+
   it('错误只报给调用方一次，静默检查由主进程自己拦掉', () => {
     const { listeners } = installUpdaterApi()
     const store = useUpdateStore()

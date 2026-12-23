@@ -61,7 +61,7 @@ function handleClick(): void {
  */
 async function startDownload(): Promise<void> {
   const result = await updateStore.download()
-  if (result.success) return
+  if (result.success || result.reported) return
   message.error(result.errorKey ? t(result.errorKey) : result.error || t('update.unavailable'))
 }
 </script>

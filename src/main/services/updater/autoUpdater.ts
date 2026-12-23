@@ -4,6 +4,8 @@
  */
 import type { AppUpdater, UpdateInfo } from 'electron-updater'
 import { app, BrowserWindow, net } from 'electron'
+import fs from 'fs'
+import path from 'path'
 import { requestGuardedQuit } from '../../tray/quitGuard'
 import { logger } from '../logger'
 import {
@@ -93,6 +95,7 @@ export class AutoUpdaterService {
     // 占磁盘，在一个号称「完全离线」的应用里尤其说不过去。
     autoUpdater.autoDownload = false
     autoUpdater.autoInstallOnAppQuit = false // 不在退出时自动安装，由用户控制
+    this.ensureUpdateConfig(autoUpdater)
     logger.info('自动更新源已配置:', { feeds: this.feeds.map(describeUpdateFeed) })
 
     // 监听更新检查事件
@@ -148,6 +151,24 @@ export class AutoUpdaterService {
       this.errorHandledByUpdaterEvent = true
       this.handleUpdateError(error)
     })
+  }
+
+  /**
+   * 包里没有 app-update.yml 时补一份。
+   *
+   * 只有注入了 publish 的安装包才带这个文件；`build:unpack` 的目录版、只配了
+   * updateFeedUrl 的自编译包都没有。源是 setFeedURL 给的，检查更新用不到它，
+   * 但下载时 electron-updater 要从里面读缓存目录名，读不到就是 ENOENT ——
+   * 表现为「能发现新版本，一点下载就报错」。
+   *
+   * 必须赶在 setFeedURL 之前：改 updateConfigPath 会把已设的源清掉。
+   */
+  private ensureUpdateConfig(autoUpdater: AppUpdater): void {
+    if (!app.isPackaged || fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'))) return
+    const configPath = path.join(app.getPath('userData'), 'app-update.yml')
+    // 目录名与 electron-builder 写进正式包的一致，两种包共用一份下载缓存
+    fs.writeFileSync(configPath, 'updaterCacheDirName: gdbox-updater\n')
+    autoUpdater.updateConfigPath = configPath
   }
 
   /**
