@@ -65,9 +65,11 @@ export const setLocale = (locale: string) => {
   localStorage.setItem(LOCALE_STORAGE_KEY, locale)
 
   // 主进程那张表跟着走。失败不该拦住界面切语言 —— 最坏的结果是托盘暂时还是旧语言
-  window.api?.appSettings?.setLanguage?.(locale as 'zh-CN' | 'zh-TW' | 'en-US').catch((error: Error) => {
-    console.warn('[i18n] 语言没能推给主进程，托盘/原生对话框会暂时保持旧语言:', error)
-  })
+  window.api?.appSettings
+    ?.setLanguage?.(locale as 'zh-CN' | 'zh-TW' | 'en-US')
+    .catch((error: Error) => {
+      console.warn('[i18n] 语言没能推给主进程，托盘/原生对话框会暂时保持旧语言:', error)
+    })
 
   // 设置ant-design-vue语言包
   const antdLocale = antdLocaleMap[locale as keyof typeof antdLocaleMap]

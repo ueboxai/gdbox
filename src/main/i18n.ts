@@ -148,7 +148,8 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     'tray.pluginFailedTitle': '專案已開啟，AI 連線失敗',
     'tray.pluginFailedBody': 'GDBox Link 外掛安裝失敗，點選檢視原因',
     'startup.failedTitle': 'GODOT BOX 啟動失敗',
-    'startup.failedBody': '啟動時發生錯誤，應用無法繼續執行。\n\n原因：{reason}\n\n日誌目錄：{logDir}',
+    'startup.failedBody':
+      '啟動時發生錯誤，應用無法繼續執行。\n\n原因：{reason}\n\n日誌目錄：{logDir}',
     'dialog.open': '選擇檔案或資料夾',
     'dialog.save': '儲存檔案',
     'dialog.exportPdf': '匯出 PDF',
@@ -183,7 +184,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     'browser.closeTab': '關閉',
     'browser.closeOtherTabs': '關閉其他標籤頁',
     'browser.closeTabsToRight': '關閉右側標籤頁',
-    'browser.closeAllTabs': '關閉所有標籤頁',
+    'browser.closeAllTabs': '關閉所有標籤頁'
   },
   'en-US': {
     'tray.tooltip': 'GODOT BOX',
@@ -281,8 +282,7 @@ let current: Lang = 'zh-CN'
  * 认不出的值当中文处理 —— 设置文件是可以被手改坏的。
  */
 export function setMainLanguage(language: string): void {
-  const next: Lang =
-    language === 'en-US' ? 'en-US' : language === 'zh-TW' ? 'zh-TW' : 'zh-CN'
+  const next: Lang = language === 'en-US' ? 'en-US' : language === 'zh-TW' ? 'zh-TW' : 'zh-CN'
   if (next === current) return
   current = next
   notifyLanguageChanged()
