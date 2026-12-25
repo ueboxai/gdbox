@@ -22,7 +22,7 @@ export interface NotificationDecisionInput {
   windowFocused: boolean
   /** 这条会话攒下的助手正文，用来当通知正文。见 `TextBuffer` */
   text?: string
-  language: 'zh-CN' | 'en-US'
+  language: 'zh-CN' | 'zh-TW' | 'en-US'
 }
 
 /** 要弹的那条通知。`key` 用来去重和事后收掉 */
@@ -62,6 +62,16 @@ const TEXT = {
     approvalRiskyBody: (tool: string) => `Agent 请求执行高风险操作「${tool}」，等待确认`,
     questionTitle: 'Agent 待回复',
     questionBody: 'Agent 提出了一个问题，等待回答'
+  },
+  'zh-TW': {
+    doneTitle: '任務完成',
+    doneBody: '本輪已完成',
+    errorTitle: '任務失敗',
+    approvalTitle: '待確認',
+    approvalBody: (tool: string) => `Agent 請求執行「${tool}」，等待確認`,
+    approvalRiskyBody: (tool: string) => `Agent 請求執行高風險操作「${tool}」，等待確認`,
+    questionTitle: 'Agent 待回覆',
+    questionBody: 'Agent 提出了一個問題，等待回答'
   },
   'en-US': {
     doneTitle: 'Task finished',

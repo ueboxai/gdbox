@@ -466,7 +466,7 @@ export interface SessionContext {
    * 同 `userInstructions`，由宿主层传进来 —— `buildSystemPrompt` 是同步纯函数，
    * 不该反过来去问设置层。省略按中文处理（应用默认就是中文）。
    */
-  uiLanguage?: 'zh-CN' | 'en-US'
+  uiLanguage?: 'zh-CN' | 'zh-TW' | 'en-US'
   /**
    * 用户在「偏好设置 → 个性化」里写的那段常驻说明。
    *

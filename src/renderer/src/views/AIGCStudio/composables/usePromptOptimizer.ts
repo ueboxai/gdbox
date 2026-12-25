@@ -196,8 +196,7 @@ export function usePromptOptimizer(): {
     isOptimizing.value = true
 
     try {
-      const currentLang =
-        locale.value === 'zh-CN' || locale.value === 'en-US' ? locale.value : 'en-US'
+      const currentLang = locale.value === 'en-US' ? 'en-US' : 'zh-CN'
       const systemPrompt = SYSTEM_PROMPTS_MAP[currentLang][type]
       const userInstruction = buildUserInstruction(currentLang, normalizedPrompt, referenceImages)
       const userContent = buildUserContent(userInstruction, referenceImages)

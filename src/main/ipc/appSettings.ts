@@ -166,7 +166,7 @@ export function registerAppSettingsIPC(setAppIconTheme: SetAppIconTheme): void {
   /**
    * 设置应用语言
    */
-  ipcMain.handle('app-settings:setLanguage', (_event, language: 'zh-CN' | 'en-US') => {
+  ipcMain.handle('app-settings:setLanguage', (_event, language: 'zh-CN' | 'zh-TW' | 'en-US') => {
     // `setLanguage` 自己会把新语言推给 main/i18n 并触发托盘重建
     appSettingsManager.setLanguage(language)
     return { success: true }

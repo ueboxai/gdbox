@@ -112,6 +112,9 @@ watch([notifyTurnComplete, notifyApprovalRequired, notifyQuestionRequired], asyn
           <a-select-option value="zh-CN">{{
             $t('profile.appearance.languageZhCN')
           }}</a-select-option>
+          <a-select-option value="zh-TW">{{
+            $t('profile.appearance.languageZhTW')
+          }}</a-select-option>
           <a-select-option value="en-US">{{
             $t('profile.appearance.languageEnUS')
           }}</a-select-option>

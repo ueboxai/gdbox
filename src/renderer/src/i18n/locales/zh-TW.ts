@@ -3734,6 +3734,7 @@ export default {
       language: '語言',
       languageDesc: '選擇介面顯示語言',
       languageZhCN: '中文（簡體）',
+      languageZhTW: '中文（繁體）',
       languageEnUS: 'English',
       languageChangedZh: '語言已切換為中文，部分內容需要重新整理頁面後生效',
       languageChangedEn: '語言已切換為 English，部分內容需要重新整理頁面後生效',
