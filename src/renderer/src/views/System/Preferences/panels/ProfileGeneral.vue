@@ -8,7 +8,7 @@ import AppSwitch from '@renderer/components/AppSwitch.vue'
 
 const { t } = useI18n()
 
-const language = ref<'zh-CN' | 'en-US'>(getLocale() as 'zh-CN' | 'en-US')
+const language = ref<'zh-CN' | 'zh-TW' | 'en-US'>(getLocale() as 'zh-CN' | 'zh-TW' | 'en-US')
 
 /**
  * 同步到主进程的那一步在 `setLocale()` 里面做，这里不用再推一遍。
@@ -21,9 +21,9 @@ watch(language, async (newLocale) => {
   setLocale(newLocale)
   message.success(
     t(
-      newLocale === 'zh-CN'
-        ? 'profile.appearance.languageChangedZh'
-        : 'profile.appearance.languageChangedEn'
+      newLocale === 'en-US'
+        ? 'profile.appearance.languageChangedEn'
+        : 'profile.appearance.languageChangedZh'
     )
   )
 })
@@ -111,6 +111,9 @@ watch([notifyTurnComplete, notifyApprovalRequired, notifyQuestionRequired], asyn
         >
           <a-select-option value="zh-CN">{{
             $t('profile.appearance.languageZhCN')
+          }}</a-select-option>
+          <a-select-option value="zh-TW">{{
+            $t('profile.appearance.languageZhTW')
           }}</a-select-option>
           <a-select-option value="en-US">{{
             $t('profile.appearance.languageEnUS')

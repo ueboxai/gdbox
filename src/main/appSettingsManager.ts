@@ -69,7 +69,7 @@ interface AppSettings {
   /** 开机自启 */
   autoLaunch: boolean
   /** 应用语言设置 */
-  language: 'zh-CN' | 'en-US'
+  language: 'zh-CN' | 'zh-TW' | 'en-US'
   /**
    * Godot 编辑器可执行文件。空串表示自动查找（PATH、winget、scoop、Steam），
    * 见 `godot/locate.ts`。
@@ -687,7 +687,7 @@ class AppSettingsManager {
   /**
    * 设置应用语言
    */
-  setLanguage(language: 'zh-CN' | 'en-US'): void {
+  setLanguage(language: 'zh-CN' | 'zh-TW' | 'en-US'): void {
     this.saveSettings({ language })
     // 托盘菜单与悬停提示要当场重建，而不是等下次启动才变成新语言
     setMainLanguage(language)
@@ -697,7 +697,7 @@ class AppSettingsManager {
   /**
    * 获取应用语言设置
    */
-  getLanguage(): 'zh-CN' | 'en-US' {
+  getLanguage(): 'zh-CN' | 'zh-TW' | 'en-US' {
     return this.settings.language
   }
 

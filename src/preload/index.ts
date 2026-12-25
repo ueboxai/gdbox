@@ -2793,7 +2793,7 @@ const api = {
      */
     get: (): Promise<{
       autoLaunch: boolean
-      language: 'zh-CN' | 'en-US'
+      language: 'zh-CN' | 'zh-TW' | 'en-US'
       autoEnableEditorLink: boolean
       agentBrowserMode: 'window' | 'embedded' | 'hidden'
       agentFileAccessScope: 'project-only' | 'full'
@@ -2850,12 +2850,13 @@ const api = {
     /**
      * 设置应用语言
      */
-    setLanguage: (language: 'zh-CN' | 'en-US'): Promise<{ success: boolean }> =>
+    setLanguage: (language: 'zh-CN' | 'zh-TW' | 'en-US'): Promise<{ success: boolean }> =>
       ipcRenderer.invoke('app-settings:setLanguage', language),
     /**
      * 获取应用语言
      */
-    getLanguage: (): Promise<'zh-CN' | 'en-US'> => ipcRenderer.invoke('app-settings:getLanguage'),
+    getLanguage: (): Promise<'zh-CN' | 'zh-TW' | 'en-US'> =>
+      ipcRenderer.invoke('app-settings:getLanguage'),
     /** 让 Windows 任务栏和托盘图标跟随实际生效的主题 */
     setThemeIcon: (
       theme: 'light' | 'dark'

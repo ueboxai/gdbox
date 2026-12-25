@@ -123,8 +123,9 @@ async function fetchText(url: string, headers: Record<string, string>): Promise<
  * 所以这里必须写 `zh-cn` 而不是 `zh-CN`。旁边那个 `gl`（国家）故意不发：
  * 它按地域筛结果，而「界面是中文」不等于「只要中国的网页」。
  */
-const JINA_LANGUAGE: Readonly<Record<'zh-CN' | 'en-US', string>> = Object.freeze({
+const JINA_LANGUAGE: Readonly<Record<'zh-CN' | 'zh-TW' | 'en-US', string>> = Object.freeze({
   'zh-CN': 'zh-cn',
+  'zh-TW': 'zh-tw',
   'en-US': 'en'
 })
 
@@ -137,7 +138,7 @@ const JINA_LANGUAGE: Readonly<Record<'zh-CN' | 'en-US', string>> = Object.freeze
  * vitest 的 worker 线程里加载那个原生模块，后果是**整个测试进程段错误退出**。
  * 详见 AGENTS.md 的「已知陷阱」。
  */
-async function uiLanguage(): Promise<'zh-CN' | 'en-US'> {
+async function uiLanguage(): Promise<'zh-CN' | 'zh-TW' | 'en-US'> {
   try {
     const { appSettingsManager } = await import('../appSettingsManager')
     return appSettingsManager.getLanguage()

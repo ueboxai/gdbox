@@ -4134,6 +4134,7 @@ First work out why the install failed from the output above. If you can run comm
       language: 'Language',
       languageDesc: 'Select interface language',
       languageZhCN: '中文（简体）',
+      languageZhTW: '中文（繁體）',
       languageEnUS: 'English',
       languageChangedZh:
         'Language changed to Chinese. Some content requires a page refresh to take effect.',

@@ -56,7 +56,7 @@ vi.mock('../ai/providerKey', () => ({
 }))
 
 // 界面语言。检索要把它翻成 Jina 的 hl 参数，不给的话结果跟着出口 IP 走
-const uiLanguage = { value: 'zh-CN' as 'zh-CN' | 'en-US' }
+const uiLanguage = { value: 'zh-CN' as 'zh-CN' | 'zh-TW' | 'en-US' }
 
 vi.mock('../appSettingsManager', () => ({
   appSettingsManager: { getLanguage: () => uiLanguage.value }

@@ -121,9 +121,11 @@ initMotionPreference()
 
 // 同步语言设置到 main 进程，供 Agent 使用
 // 这确保即使用户在上一次运行中更改了语言，main 进程也能获取到正确的设置
-window.api?.appSettings?.setLanguage(savedLocale as 'zh-CN' | 'en-US').catch((err: Error) => {
-  console.warn('初始化时同步语言设置到主进程失败:', err)
-})
+window.api?.appSettings
+  ?.setLanguage(savedLocale as 'zh-CN' | 'zh-TW' | 'en-US')
+  .catch((err: Error) => {
+    console.warn('初始化时同步语言设置到主进程失败:', err)
+  })
 
 // 对话历史存在磁盘上（见 utils/chatHistoryStorage.ts），而 pinia 的 storage 接口
 // 是同步的 —— 必须先把它读进内存，再让任何人碰 store。initAgentReattach 起手就读

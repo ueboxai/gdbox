@@ -77,7 +77,7 @@ const LIVE_COALESCE_MS = 120
 export interface HybridEnvironment {
   shellAvailable: boolean
   userInstructions: string
-  uiLanguage: 'zh-CN' | 'en-US'
+  uiLanguage: 'zh-CN' | 'zh-TW' | 'en-US'
   experienceHome?: string
   mcp?: SessionContext['mcp']
   sender?: SessionContext['sender']

@@ -2494,7 +2494,7 @@ declare global {
       /** 获取应用设置 */
       get: () => Promise<{
         autoLaunch: boolean
-        language: 'zh-CN' | 'en-US'
+        language: 'zh-CN' | 'zh-TW' | 'en-US'
         autoEnableEditorLink: boolean
         agentBrowserMode: 'window' | 'embedded' | 'hidden'
         agentFileAccessScope: 'project-only' | 'full'
@@ -2553,9 +2553,9 @@ declare global {
       /** 按设置找 Godot 4（设置为空就自动查找）。找不到回 null */
       locateGodot: () => Promise<{ path: string; version: string } | null>
       /** 设置应用语言 */
-      setLanguage: (language: 'zh-CN' | 'en-US') => Promise<{ success: boolean }>
+      setLanguage: (language: 'zh-CN' | 'zh-TW' | 'en-US') => Promise<{ success: boolean }>
       /** 获取应用语言 */
-      getLanguage: () => Promise<'zh-CN' | 'en-US'>
+      getLanguage: () => Promise<'zh-CN' | 'zh-TW' | 'en-US'>
       /** 让 Windows 任务栏和托盘图标跟随实际生效的主题 */
       setThemeIcon: (
         theme: 'light' | 'dark'
