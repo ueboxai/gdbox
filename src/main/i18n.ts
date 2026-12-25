@@ -34,7 +34,7 @@
  * 的那个原因本身，而错误框还是得弹出来。
  */
 
-type Lang = 'zh-CN' | 'en-US'
+type Lang = 'zh-CN' | 'zh-TW' | 'en-US'
 
 /** 主进程自己拥有的那些字符串。键名按归属分组，别往里塞渲染层能显示的东西 */
 const STRINGS: Record<Lang, Record<string, string>> = {
@@ -124,6 +124,66 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     'browser.closeOtherTabs': '关闭其他标签页',
     'browser.closeTabsToRight': '关闭右侧标签页',
     'browser.closeAllTabs': '关闭所有标签页'
+  },
+  'zh-TW': {
+    'tray.tooltip': 'GODOT BOX',
+    'computerUse.banner': 'GDBox 正在操作電腦 · 按 Esc 停止',
+    'tray.open': '開啟 GODOT BOX',
+    'tray.newChat': '新對話',
+    'tray.recentChats': '最近對話',
+    'tray.untitledChat': '未命名對話',
+    'tray.recentProjects': '最近專案',
+    'tray.running': '{name}（執行中）',
+    'tray.launching': '{name}（啟動中）',
+    'tray.quit': '退出',
+    'tray.quitConfirm': 'AI 仍有 {count} 項操作正在進行，退出將中斷這些操作。',
+    'tray.quitConfirmOk': '仍然退出',
+    'tray.updateConfirmOk': '仍然重啟安裝',
+    'tray.quitConfirmCancel': '取消',
+    'tray.openFailedTitle': '無法開啟專案',
+    'tray.openFailedBody': '{name}：{error}',
+    'tray.openFailedMissing': '「{name}」的專案檔案不存在',
+    'tray.alreadyRunningTitle': '專案已開啟',
+    'tray.alreadyRunningBody': '「{name}」已在 Godot 編輯器中開啟',
+    'tray.pluginFailedTitle': '專案已開啟，AI 連線失敗',
+    'tray.pluginFailedBody': 'GDBox Link 外掛安裝失敗，點選檢視原因',
+    'startup.failedTitle': 'GODOT BOX 啟動失敗',
+    'startup.failedBody': '啟動時發生錯誤，應用無法繼續執行。\n\n原因：{reason}\n\n日誌目錄：{logDir}',
+    'dialog.open': '選擇檔案或資料夾',
+    'dialog.save': '儲存檔案',
+    'dialog.exportPdf': '匯出 PDF',
+    'dialog.exportRecording': '匯出錄製影片',
+    'dialog.pickLegacyDb': '選擇舊版資料庫檔案',
+    'vault.defaultDesc': '系統預設建立的保管庫',
+    'vault.aigcDesc': '系統級 AI 創作資產保管庫',
+    'spotlight.askAi': '與 AI 對話：{query}',
+    'spotlight.askAiDesc': '傳送此訊息給 AI 助手',
+    'browser.openLinkInNewTab': '在新標籤頁中開啟連結',
+    'browser.openLinkInSystemBrowser': '在預設瀏覽器中開啟連結',
+    'browser.copyLink': '複製連結地址',
+    'browser.openImageInNewTab': '在新標籤頁中開啟圖片',
+    'browser.copyImage': '複製圖片',
+    'browser.copyImageAddress': '複製圖片地址',
+    'browser.undo': '復原',
+    'browser.redo': '重做',
+    'browser.cut': '剪下',
+    'browser.copy': '複製',
+    'browser.paste': '貼上',
+    'browser.selectAll': '全選',
+    'browser.searchFor': '用必應搜尋「{text}」',
+    'browser.back': '後退',
+    'browser.forward': '前進',
+    'browser.reload': '重新載入',
+    'browser.copyPageUrl': '複製網址',
+    'browser.openInSystemBrowser': '在預設瀏覽器中開啟',
+    'browser.newTabRight': '在右側開啟新標籤頁',
+    'browser.duplicateTab': '複製標籤頁',
+    'browser.muteTab': '將標籤頁靜音',
+    'browser.unmuteTab': '取消標籤頁靜音',
+    'browser.closeTab': '關閉',
+    'browser.closeOtherTabs': '關閉其他標籤頁',
+    'browser.closeTabsToRight': '關閉右側標籤頁',
+    'browser.closeAllTabs': '關閉所有標籤頁',
   },
   'en-US': {
     'tray.tooltip': 'GODOT BOX',
@@ -221,7 +281,8 @@ let current: Lang = 'zh-CN'
  * 认不出的值当中文处理 —— 设置文件是可以被手改坏的。
  */
 export function setMainLanguage(language: string): void {
-  const next: Lang = language === 'en-US' ? 'en-US' : 'zh-CN'
+  const next: Lang =
+    language === 'en-US' ? 'en-US' : language === 'zh-TW' ? 'zh-TW' : 'zh-CN'
   if (next === current) return
   current = next
   notifyLanguageChanged()

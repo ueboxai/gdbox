@@ -1,8 +1,10 @@
 import { createI18n } from 'vue-i18n'
 import zhCN from './locales/zh-CN'
+import zhTW from './locales/zh-TW'
 import enUS from './locales/en-US'
 // 导入ant-design-vue语言包
 import antdZhCN from 'ant-design-vue/es/locale/zh_CN'
+import antdZhTW from 'ant-design-vue/es/locale/zh_TW'
 import antdEnUS from 'ant-design-vue/es/locale/en_US'
 
 const LOCALE_STORAGE_KEY = 'locale'
@@ -28,6 +30,7 @@ const i18n = createI18n({
   fallbackLocale: 'en-US',
   messages: {
     'zh-CN': zhCN,
+    'zh-TW': zhTW,
     'en-US': enUS
   },
   // 禁用警告，避免控制台被刷屏
@@ -41,6 +44,7 @@ export default i18n
 // ant-design-vue语言包映射
 export const antdLocaleMap = {
   'zh-CN': antdZhCN,
+  'zh-TW': antdZhTW,
   'en-US': antdEnUS
 }
 
@@ -57,11 +61,11 @@ export const antdLocaleMap = {
  * 挪进来之后，任何人调 setLocale 都不会再漏。
  */
 export const setLocale = (locale: string) => {
-  i18n.global.locale.value = locale as 'zh-CN' | 'en-US'
+  i18n.global.locale.value = locale as 'zh-CN' | 'zh-TW' | 'en-US'
   localStorage.setItem(LOCALE_STORAGE_KEY, locale)
 
   // 主进程那张表跟着走。失败不该拦住界面切语言 —— 最坏的结果是托盘暂时还是旧语言
-  window.api?.appSettings?.setLanguage?.(locale as 'zh-CN' | 'en-US').catch((error: Error) => {
+  window.api?.appSettings?.setLanguage?.(locale as 'zh-CN' | 'zh-TW' | 'en-US').catch((error: Error) => {
     console.warn('[i18n] 语言没能推给主进程，托盘/原生对话框会暂时保持旧语言:', error)
   })
 
@@ -83,7 +87,8 @@ export const setLocale = (locale: string) => {
 export const followLocaleFromOtherWindows = (): (() => void) => {
   const onStorage = (event: StorageEvent): void => {
     if (event.key !== LOCALE_STORAGE_KEY || !event.newValue) return
-    if (event.newValue !== 'zh-CN' && event.newValue !== 'en-US') return
+    if (event.newValue !== 'zh-CN' && event.newValue !== 'zh-TW' && event.newValue !== 'en-US')
+      return
     i18n.global.locale.value = event.newValue
   }
   window.addEventListener('storage', onStorage)
@@ -104,5 +109,6 @@ export const getCurrentAntdLocale = () => {
 // 导出支持的语言列表
 export const supportedLocales = [
   { value: 'zh-CN', label: '中文' },
+  { value: 'zh-TW', label: '繁體中文' },
   { value: 'en-US', label: 'English' }
 ]

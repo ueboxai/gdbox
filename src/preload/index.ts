@@ -2793,7 +2793,7 @@ const api = {
      */
     get: (): Promise<{
       autoLaunch: boolean
-      language: 'zh-CN' | 'en-US'
+      language: 'zh-CN' | 'zh-TW' | 'en-US'
       autoEnableEditorLink: boolean
       agentBrowserMode: 'window' | 'embedded' | 'hidden'
       agentFileAccessScope: 'project-only' | 'full'
@@ -2850,7 +2850,7 @@ const api = {
     /**
      * 设置应用语言
      */
-    setLanguage: (language: 'zh-CN' | 'en-US'): Promise<{ success: boolean }> =>
+    setLanguage: (language: 'zh-CN' | 'zh-TW' | 'en-US'): Promise<{ success: boolean }> =>
       ipcRenderer.invoke('app-settings:setLanguage', language),
     /**
      * 获取应用语言

@@ -73,7 +73,11 @@ describe('LanguageGate 的文案', () => {
   it('选项只写语言名，不附地区和说明小字', () => {
     const wrapper = mount(LanguageGate)
 
-    expect(wrapper.findAll('button.option').map((b) => b.text())).toEqual(['简体中文', 'English'])
+    expect(wrapper.findAll('button.option').map((b) => b.text())).toEqual([
+      '简体中文',
+      '繁體中文',
+      'English'
+    ])
     expect(wrapper.text()).not.toContain('中国大陆')
     expect(wrapper.text()).not.toContain('International')
     expect(wrapper.find('.gate-note').exists()).toBe(false)
