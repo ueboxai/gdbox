@@ -2313,7 +2313,13 @@ export function buildSystemPrompt(
      * 「whatever language their message ... are in」那半句不能省：省了就是第 2 版
      * 的形状，模型照着眼前这条英文消息回英文。
      */
-    `- Always write your reply to the user in ${ctx.uiLanguage === 'en-US' ? 'English' : 'Chinese'}, whatever language their message or the tool results are in. Tool names, asset paths and code stay as they are.`,
+    `- Always write your reply to the user in ${
+      ctx.uiLanguage === 'en-US'
+        ? 'English'
+        : ctx.uiLanguage === 'zh-TW'
+          ? 'Traditional Chinese (繁體中文)'
+          : 'Chinese'
+    }, whatever language their message or the tool results are in. Tool names, asset paths and code stay as they are.`,
     // 改版本标记不等于升级：把 config/features 改成 4.4 不会让工程真的跑在 4.4 上
     '- Editing a version marker does not perform the upgrade it names. If a request needs something outside your reach — installing another Godot version, changing hardware, buying a licence — say so and stop; never rewrite `config/features` in project.godot to claim a state that is not real.',
     // 技能和工具描述写的是默认做法，不是替用户做的否决。不写这条，模型读到
