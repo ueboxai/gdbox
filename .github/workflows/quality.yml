@@ -52,5 +52,6 @@ jobs:
       - name: pnpm verify --ci
         run: pnpm verify --ci
         env:
-          # PR 跟目标分支比；push 事件留空，由 verify.mjs 自行回退到 origin/main
-          VERIFY_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+          # PR 跟目标分支比；push 跟推送前的提交比。push 时 origin/main 就是当前提交，
+          # 拿它当基准等于自己比自己，lint:changed 和 docs:check 什么都查不到
+          VERIFY_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
