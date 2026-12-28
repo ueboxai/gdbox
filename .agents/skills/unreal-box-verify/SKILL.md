@@ -5,25 +5,23 @@ description: Run and repair the Unreal Box repository validation gate. Use when 
 
 # Verify an Unreal Box change
 
-Read the validation and trap sections of `AGENTS.md`. The gate has two tiers — pick the one the
-situation calls for:
+Read the validation and trap sections of `AGENTS.md`. Run the quick check when
+about to commit, and leave the full gate to CI:
 
 ```bash
-pnpm verify:changed     # about to commit — ~30s, only what was touched (not while working)
-pnpm verify             # the batch is about to be published — ~3.5 min, the full gate
+pnpm verify:changed                      # about to commit — ~30s, only what was touched
+gh run watch <run-id> --exit-status      # after a push or PR — the full gate, in CI
 ```
 
-**Do not run any gate while working, and not the full gate per commit.** It is ~3.5 minutes of mostly fixed cost, and
-when several sessions share the worktree it goes red on other people's half-written files. The full
-gate is owed before a push, a release, or a hand-off of the whole batch — not per task. `AGENTS.md`
-§3 has the reasoning and the numbers.
+**Do not run any gate while working, and do not run the full `pnpm verify` before a push.** Run it
+locally only to reproduce a CI failure or when the user asks. `AGENTS.md` §3 has the reasoning.
 
 For plugin-related validation, follow `docs/contributing/packaging.md`, and report repository
 checks, plugin package inspection and native build/runtime acceptance as three separate results.
 
-Whichever tier you ran, use the failing step's exact output to make the smallest legitimate repair,
-then rerun that same tier. Do not declare success from a specialized command alone, and do not
-report a `verify:changed` run as if the full gate had passed — name which tier you ran.
+Use the failing step's exact output (`gh run view <run-id> --log-failed` for CI) to make the smallest
+legitimate repair, then rerun that step locally. Do not declare success from a specialized command alone, and do not
+report a `verify:changed` run as if the full gate had passed — name what ran and where.
 
 Common failures and the legitimate repair:
 
@@ -48,6 +46,6 @@ Do not route around it.
 The gate no longer switches the `better-sqlite3` ABI — the Node and Electron artifacts are cached
 side by side, so you can run it with the app open and there is nothing to restore afterwards.
 
-Report **which tier you ran**, its result and final summary, how to exercise the affected behavior,
+Report **what ran and where** (local or CI), its result and final summary, how to exercise the affected behavior,
 and any remaining blocker in plain language. If you ran only `verify:changed`, say so plainly and
-say that the full gate is still owed before this work is published.
+say that CI has not confirmed the full gate yet.

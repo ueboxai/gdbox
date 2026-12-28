@@ -2,8 +2,8 @@
 
 > **English TL;DR** — Vitest 5 + happy-dom. Tests live in `tests/**`, next to the source as
 > `*.test.ts`, or in `packages/*/src` (the `gdbox` CLI); all are collected. Run
-> `pnpm exec vitest run <file>` while iterating, `pnpm verify:changed` when a feature is done, and
-> the full `pnpm verify` once before the batch is published. Coverage thresholds (80%) apply to
+> `pnpm exec vitest run <file>` while iterating, `pnpm verify:changed` when a feature is done. CI
+> runs the full gate after a push. Coverage thresholds (80%) apply to
 > `src/renderer/**` only. Both `better-sqlite3` ABIs are cached side by side, so you can run the
 > tests while the app is open.
 
@@ -11,14 +11,14 @@
 
 ## 1. 跑测试
 
-| 命令                              | 什么时候用                                                                                                       |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `pnpm verify:changed`             | **功能做完、每次提交时**。约 30 秒，只查你改的                                                                   |
-| `pnpm verify`                     | **整批发出去之前**（push / 开 PR）。约 3.5 分钟的完整门禁，整批只跑一次，见 [AGENTS.md](../../AGENTS.md) 第 3 节 |
-| `pnpm verify:fast`                | 完整门禁，只是测试步骤跳过原生 ABI 预检                                                                          |
-| `pnpm exec vitest run <文件路径>` | 调单个测试文件，最快                                                                                             |
-| `pnpm test:watch`                 | 盯着一个模块反复改                                                                                               |
-| `pnpm test:coverage`              | 想看自己新写的代码覆盖到没有                                                                                     |
+| 命令                              | 什么时候用                                                                            |
+| --------------------------------- | ------------------------------------------------------------------------------------- |
+| `pnpm verify:changed`             | **功能做完、每次提交时**。约 30 秒，只查你改的                                        |
+| `pnpm verify`                     | **推送后由 CI 跑**。本地只在复现 CI 失败时用，见 [AGENTS.md](../../AGENTS.md) 第 3 节 |
+| `pnpm verify:fast`                | 完整门禁，只是测试步骤跳过原生 ABI 预检                                               |
+| `pnpm exec vitest run <文件路径>` | 调单个测试文件，最快                                                                  |
+| `pnpm test:watch`                 | 盯着一个模块反复改                                                                    |
+| `pnpm test:coverage`              | 想看自己新写的代码覆盖到没有                                                          |
 
 开着应用也能跑测试。better-sqlite3 的 Node 与 Electron 两套 ABI 产物各缓存一份，
 测试读缓存、应用读 `node_modules`，两边互不写入，不需要来回重编。

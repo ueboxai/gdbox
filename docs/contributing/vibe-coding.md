@@ -6,7 +6,7 @@ You don't need to know how to code. You need a computer, an AI coding assistant,
 sentence describing what you want.
 
 The repository ships the spec your AI reads (`AGENTS.md`) and acceptance gates (`pnpm verify:changed`
-and `pnpm verify`). Your AI reads the spec, writes the code, and runs the tests. You describe what
+locally, the full gate in CI). Your AI reads the spec, writes the code, and runs the tests. You describe what
 you want and check the result.
 
 ---
@@ -60,8 +60,7 @@ Please:
 2. Before writing anything, read the relevant code and tell me which files you plan to
    change and why;
 3. Add tests for what you implement;
-4. Run `pnpm verify:changed` when the feature is done; before handing me the commit, run the
-   full `pnpm verify` once and keep fixing until it is fully green;
+4. Run `pnpm verify:changed` when the feature is done and keep fixing until it is green;
 5. Once it's green, give me a commit message that follows the convention — but
    **do not push, wait for my confirmation**.
 ```
@@ -81,8 +80,7 @@ Please:
 2. Before writing anything, read the relevant code and tell me which files you plan to
    change and why;
 3. Add tests for what you implement;
-4. Run `pnpm verify:changed` when the feature is done; before handing me the commit, run the
-   full `pnpm verify` once and keep fixing until it is fully green;
+4. Run `pnpm verify:changed` when the feature is done and keep fixing until it is green;
 5. Once it's green, give me a commit message that follows the convention — but do not push,
    wait for my confirmation.
 ```
@@ -97,18 +95,18 @@ should read the code first and report "no database change needed". Walkthrough:
 
 When the AI says "done", check three things.
 
-### 1. Is `pnpm verify` actually green?
+### 1. Are the checks actually green?
 
 Ask it to paste the final output. The last line should be:
 
 ```
-✅ 门禁全绿，可以提交了。   ("gate is green, ready to commit")
+✅ 改动相关的检查全绿。   ("checks for your changes are green")
 ```
 
 If it says "there's a small test issue but it doesn't affect the feature" or "I skipped that
 test for now" — **that is not done**. Reply:
 
-> Don't skip tests. Get `pnpm verify` genuinely green — no skipping, no deleting tests, no
+> Don't skip tests. Get `pnpm verify:changed` genuinely green — no skipping, no deleting tests, no
 > lowering thresholds.
 
 ### 2. Does the feature actually work?
@@ -150,8 +148,9 @@ that runs but is wrong.
 1. Have the AI create a branch and write the commit message (Conventional Commits with a Chinese
    description, e.g. `feat: 支持自定义标签颜色`);
 2. **It will stop and ask you before pushing** — that's required by the spec. Confirm, then let it continue;
-3. Open a PR and fill in the template honestly, including whether `pnpm verify` passed and whether
-   AI assisted.
+3. Open a PR and fill in the template honestly, including whether `pnpm verify:changed` passed
+   and whether AI assisted;
+4. CI runs the full gate on the PR. If it goes red, have the AI read the log and fix it.
 
 Ticking "AI assisted" does not count against you. Review looks at the diff and the gate, not at who
 typed it.

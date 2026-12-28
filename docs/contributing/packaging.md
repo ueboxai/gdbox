@@ -3,7 +3,7 @@
 中文：[packaging.zh-CN.md](packaging.zh-CN.md)
 
 Day-to-day work does not need this page: `pnpm install`, `pnpm dev`, `pnpm verify:changed` (on
-commit) and `pnpm verify` (before publishing) are enough, see the [README](../../README.en.md).
+commit) are enough, see the [README](../../README.en.md).
 Read this to produce an installer, cut a release, or get unstuck from the `better-sqlite3` ABI.
 
 ---

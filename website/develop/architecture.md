@@ -15,13 +15,13 @@ pnpm verify:changed
 约 30 秒，只检查改动部分：跳过全量 lint 棘轮，类型检查只查改动涉及的一侧，单测只跑相关的。
 比较基准依次取 `$VERIFY_BASE`、`origin/main`、`main`、`HEAD`；只想查眼前这一批时，用 `VERIFY_BASE=HEAD pnpm verify:changed`。
 
-整批交付前（push、出包、移交）：
+推送到 `main` 或开 PR 后，完整门禁由 CI（`.github/workflows/quality.yml`）跑，约 20 分钟，变绿才算完成。本地不用再跑；需要复现 CI 失败时才运行：
 
 ```bash
 pnpm verify
 ```
 
-约 3.5 分钟，完整门禁。这段时间基本是固定开销。门禁是全仓范围的，多个会话并行时，其他会话未完成的文件会导致门禁失败。
+门禁是全仓范围的，多个会话并行时，其他会话未完成的文件会导致门禁失败。
 
 另有两个变体：`pnpm verify:fast`（完整门禁，单测跳过原生产物预检）和 `pnpm verify --with-build`（本地也跑打包与离线启动，改了主进程、构建配置或依赖时用）。
 
@@ -128,7 +128,7 @@ pi 把系统提示词和工具清单放进 transcript 的 `system` 消息，这�
 仓库常有多个 AI 会话同时修改：
 
 - 提交时按路径只提交自己改动的文件。`git add -A` / `git add .` / `git commit -a` 会把其他会话未提交的改动一并收入。
-- 完整 `pnpm verify` 只在收工时运行，同一时间只有一个会话运行。
+- 完整门禁交给 CI，提交时只跑 `pnpm verify:changed`。
 - `scripts/` 下的四个棘轮基线文件（lint / colors / local-storage / official-endpoints）全仓共享，并行修改会冲突。
 
 ## 从 UEBox 移植

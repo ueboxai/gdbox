@@ -27,7 +27,8 @@ Full checklist:  docs/contributing/definition-of-done.md
 
 **门禁 / Gates**
 
-- [ ] `pnpm verify` 全绿 / passes fully green
+- [ ] `pnpm verify:changed` 通过；完整门禁由 CI 跑，全绿才能合并
+      / `pnpm verify:changed` passes; CI runs the full gate and must be green before merge
 - [ ] 没有用 skip 测试、删测试、改覆盖率阈值、扩大 ESLint ignore 的方式过关
       / No skipped or deleted tests, no lowered thresholds, no widened ignores
 

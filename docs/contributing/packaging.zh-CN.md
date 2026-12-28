@@ -2,8 +2,8 @@
 
 English: [packaging.md](packaging.md)
 
-日常开发用不到这一篇：`pnpm install`、`pnpm dev`、`pnpm verify:changed`（提交时）和
-`pnpm verify`（发出去之前）就够了，见 [README](../../README.md)。出安装包、发版、或被
+日常开发用不到这一篇：`pnpm install`、`pnpm dev`、`pnpm verify:changed`（提交时）
+就够了，见 [README](../../README.md)。出安装包、发版、或被
 `better-sqlite3` 的 ABI 卡住时再读这里。
 
 ---

@@ -26,9 +26,9 @@ English: [CONTRIBUTING.md](CONTRIBUTING.md)
 1. 读 [AGENTS.md](AGENTS.md)：架构分层、硬规则、门禁；
 2. 读 [垂直切片](docs/contributing/vertical-slice.md)：代码该写在哪一层；
 3. 写代码，写测试；
-4. 每次提交前跑 `pnpm verify:changed`，PR 之前跑一次 `pnpm verify`，全绿；
+4. 每次提交前跑 `pnpm verify:changed`；
 5. 对照 [验收清单](docs/contributing/definition-of-done.zh-CN.md) 自查；
-6. 开 PR。
+6. 开 PR，等 CI 变绿。
 
 ### 我是 AI Agent
 
@@ -46,17 +46,17 @@ pnpm install
 pnpm dev
 ```
 
-### 门禁分两档
+### 门禁
 
-| 时机                          | 命令                  | 耗时        | 范围                         |
-| ----------------------------- | --------------------- | ----------- | ---------------------------- |
-| 干活过程中                    | 不跑                  | -           | 最多跑你正在写的那个测试文件 |
-| 功能做完、每次提交时          | `pnpm verify:changed` | 约 30 秒    | 只查你改的                   |
-| 整批发出去之前（push、开 PR） | `pnpm verify`         | 约 3.5 分钟 | CI 跑的那一套，全仓          |
+| 时机                       | 命令                  | 耗时       | 范围                         |
+| -------------------------- | --------------------- | ---------- | ---------------------------- |
+| 干活过程中                 | 不跑                  | -          | 最多跑你正在写的那个测试文件 |
+| 功能做完、每次提交时       | `pnpm verify:changed` | 约 30 秒   | 只查你改的                   |
+| 推送到 `main` 或开 PR 之后 | 不用跑，CI 会跑       | 约 20 分钟 | 完整门禁，全仓               |
 
 调单个测试文件：`pnpm exec vitest run <文件>`。
 
-`verify:changed` 不能代替 `pnpm verify`。跑门禁不需要关应用。
+完整的 `pnpm verify` 只在复现 CI 失败时才在本地跑。跑门禁不需要关应用。
 各步骤检查什么见 [架构与验收门禁](website/develop/architecture.md)。
 
 改了插件打包输入（`plugin/UnrealAgentLink/` 下会进分发包的文件）时，门禁需要指定目标引擎版本，
@@ -84,7 +84,7 @@ UI 和文档改动不需要插件 ZIP，也不需要 Unreal。
 
 ## review 看什么
 
-- `pnpm verify` 是否真的全绿
+- CI 是否真的全绿
 - 功能是否真的能用，不只是测试绿
 - 改动是否只碰了该碰的文件
 - 新代码是否有测试

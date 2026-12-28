@@ -1,6 +1,6 @@
 # 用 AI 加功能
 
-仓库中有面向 AI 的规范（`AGENTS.md`）和两档验收门禁（`pnpm verify:changed`、`pnpm verify`）。AI 编码助手读取规范、修改代码、运行测试。
+仓库中有面向 AI 的规范（`AGENTS.md`）和验收门禁（本地 `pnpm verify:changed`，完整门禁在 CI）。AI 编码助手读取规范、修改代码、运行测试。
 
 ## 准备
 
@@ -35,8 +35,7 @@ pnpm dev
 1. 先读仓库根目录的 AGENTS.md，按里面的规范做；
 2. 动手前先把相关代码读一遍，告诉我你打算改哪些文件、为什么；
 3. 实现完记得补上测试；
-4. 功能做完先跑 `pnpm verify:changed`；把提交信息给我之前，
-   再跑一次完整的 `pnpm verify`，一直修到全绿；
+4. 功能做完跑 `pnpm verify:changed`，一直修到全绿；
 5. 全绿之后给我一个符合规范的提交信息，但先别 push，等我确认。
 ```
 
@@ -53,4 +52,4 @@ pnpm dev
 
 只想提需求：[开一个 Issue](https://github.com/ueboxai/gdbox/issues/new)。
 
-AI 助手干活时不要每改一点就跑门禁：功能做完跑 `pnpm verify:changed`，整批发出去之前跑 `pnpm verify`，`git push` 和开 PR 之前先问你。
+AI 助手干活时不要每改一点就跑门禁：功能做完跑 `pnpm verify:changed`，`git push` 和开 PR 之前先问你，推送后看 CI。

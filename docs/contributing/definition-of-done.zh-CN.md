@@ -8,15 +8,13 @@ English: [definition-of-done.md](definition-of-done.md)
 
 ## A. 门禁
 
-这份清单对应**发布**那一档，不是每个任务都要走一遍。干活过程中不跑门禁；每次提交跑
-`pnpm verify:changed`（约 30 秒）；整批发出去之前跑一次完整的 `pnpm verify`（约 3.5 分钟）。
-见 [AGENTS.md](../../AGENTS.md) 第 3 节。
+干活过程中不跑门禁；每次提交跑 `pnpm verify:changed`（约 30 秒）；推送到 `main` 或开 PR 后，
+完整门禁由 CI 跑。见 [AGENTS.md](../../AGENTS.md) 第 3 节。
 
 - [ ] 这批里每次提交时都过了 `pnpm verify:changed`
-- [ ] `pnpm verify` 全绿，最后一行是 `✅ 门禁全绿，可以提交了。`
+- [ ] GitHub 上的 Quality Gate 全绿
 - [ ] 没有靠 `.skip`、删测试、注释断言、改覆盖率阈值、扩大 ESLint ignore、
       在新文件加 `/* eslint-disable */` 过关
-- [ ] 改了主进程、构建配置或依赖的话，额外跑过 `pnpm verify --with-build`
 
 ## B. 功能本身
 

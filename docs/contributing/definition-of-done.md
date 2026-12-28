@@ -9,15 +9,13 @@ this list before claiming completion.
 
 ## A. Gates
 
-This list matches the **publish** tier, not every task. Do not run gates while working; run
-`pnpm verify:changed` (about 30 s) on each commit; run the full `pnpm verify` (about 3.5 min) once
-before the batch goes out. See [AGENTS.md](../../AGENTS.md) §3.
+Do not run gates while working; run `pnpm verify:changed` (about 30 s) on each commit. CI runs the
+full gate after a push to `main` or on a PR. See [AGENTS.md](../../AGENTS.md) §3.
 
 - [ ] Each commit in this batch passed `pnpm verify:changed` when it was made
-- [ ] `pnpm verify` is fully green; the last line reads `✅ 门禁全绿，可以提交了。`
+- [ ] The Quality Gate run on GitHub is green
 - [ ] Nothing passed by `.skip`, deleted tests, commented-out assertions, lowered coverage
       thresholds, widened ESLint ignores, or `/* eslint-disable */` at the top of a new file
-- [ ] If the main process, build config, or dependencies changed: `pnpm verify --with-build` also ran
 
 ## B. The feature itself
 

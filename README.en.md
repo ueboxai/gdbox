@@ -82,7 +82,7 @@ Editor addon source: [`resources/godot/addons/gdbox_link`](resources/godot/addon
 pnpm install
 pnpm dev
 pnpm verify:changed   # before committing — only what you changed (~30 s)
-pnpm verify           # before push / PR — the full gate
+pnpm verify           # full gate, CI runs it after push / PR
 ```
 
 - Working with an AI coding agent: read [AGENTS.md](AGENTS.md) first

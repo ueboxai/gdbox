@@ -43,7 +43,7 @@ Windows is the primary platform. pnpm 10.28.2, Node 24.21.0.
 The project pins Node in `.npmrc`; use `pnpm exec node` for direct Node commands so they use
 the project runtime even when the system Node differs.
 
-## 3. The gate — two tiers, and which one you owe
+## 3. The gate — quick check on commit, full gate in CI
 
 **While you work: run no gate.** Finish the feature first. At most run the one test file you are
 writing (`pnpm exec vitest run <file>`).
@@ -54,29 +54,23 @@ writing (`pnpm exec vitest run <file>`).
 pnpm verify:changed     # ~30s — only what you touched; once per commit, not per edit
 ```
 
-**Before the work is published** — you are about to `git push`, cut a release, or hand the whole
-batch over:
+**After a push or a PR: do not run the full gate locally, watch CI.** `.github/workflows/quality.yml`
+runs the full gate (`pnpm verify --ci`) on a clean Windows machine for every pull request and every
+push to `main`:
 
 ```bash
-pnpm verify             # ~3.5 min — the full gate
+gh run list --workflow quality.yml --limit 5      # find the run for your commit
+gh run watch <run-id> --exit-status               # run it in the background; about 20 min
 ```
 
-**Do not run any gate after every small edit, and the full gate not even per commit.** Those 3.5 minutes are almost all fixed cost:
-the full lint ratchet is 49s, both typecheck projects 45s, and the whole test suite 126s — of which
-only 43s is actually executing tests (the rest is 386 test files each building an environment).
-Paying that per task is the biggest single waste of time in this repo. With several sessions
-working at once it is also actively misleading: the gate is repo-wide, so another session's
-half-written file turns **your** gate red (§5 rule 11).
+- The work is done when that run is green. If it is red, read `gh run view <run-id> --log-failed`,
+  fix it, commit and tell the human; pushing the fix still needs their OK (§6).
+- CI also runs audit, packaging and offline boot.
+- The gate is defined in exactly one place (`scripts/verify.mjs`), so local and CI cannot drift.
 
-`verify:changed` is a snapshot, not a substitute — the full gate still has to pass before anything
-is published. Two things make deferring it safe:
-
-- Every commit got its own 30-second check, so a red full gate points at _this_ batch, not at a
-  commit someone made three hours ago and can no longer reconstruct.
-- **CI is the backstop.** `.github/workflows/quality.yml` runs `pnpm verify --ci` on pull requests
-  and pushes to `main`. The shared gate adds audit, packaging and offline boot in CI. The gate is defined in exactly one place (`scripts/verify.mjs`), so local and
-  CI cannot drift. Forgetting to run it locally costs you a red run on GitHub, not a broken
-  release.
+`pnpm verify` still runs the full gate locally. Use it to reproduce a CI failure, or when the human
+asks. It is mostly fixed cost, slows the machine down, and it is repo-wide: with several sessions
+working at once, another session's half-written file turns **your** gate red (§5 rule 11).
 
 Every step tells you what to fix when it fails. You can leave the app running while it runs — the
 gate no longer touches the `better-sqlite3` native binding.
@@ -194,9 +188,9 @@ until it is met:
       another session's uncommitted work into your commit — nothing is lost, but the history
       is now wrong and the change is untraceable. These commands are in the `deny` list in
       `.claude/settings.json`.
-    - **Run the full `pnpm verify` only when handing off, and only one session at a time.**
-      Use `pnpm verify:changed` at commit time, not while you work. The gate is repo-wide: a file another session
-      is halfway through will turn your gate red, and that is not yours to fix.
+    - **Leave the full gate to CI.** Use `pnpm verify:changed` at commit time, not while you work.
+      Local checks read the whole worktree: a file another session is halfway through can turn your
+      check red, and that is not yours to fix.
       **Do not edit files outside your task just to make the gate green** — say in your handoff
       whose work-in-progress is blocking it. That is more useful than finishing it for them.
     - **The four ratchet baselines are shared** (lint / colors / local-storage /
@@ -251,7 +245,7 @@ until it is met:
 - Conventional Commits with a **Chinese** description, matching existing history:
   `feat: 支持自定义标签颜色`, `fix: 修复打包产物无法启动的两个缺陷`, `feat!: 卸载工作流 Nexus`
 - Branch name: `feat/<slug>`, `fix/<slug>`
-- Fill in `.github/PULL_REQUEST_TEMPLATE.md` honestly, including whether `pnpm verify` passed.
+- Fill in `.github/PULL_REQUEST_TEMPLATE.md` honestly, including whether `pnpm verify:changed` passed.
 - **Stop and ask the human before `git push` or opening a PR.** Committing locally is fine;
   publishing is the contributor's decision, not yours.
 - AI-assisted contributions are welcome and explicitly encouraged. Say so in the PR — it is not

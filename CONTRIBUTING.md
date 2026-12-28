@@ -28,9 +28,9 @@ You can paste a finished issue into your AI assistant and have it build the feat
 1. Read [AGENTS.md](AGENTS.md): architecture layers, hard rules, gates;
 2. Read [the vertical slice guide](docs/contributing/vertical-slice.md): which layer the code goes in;
 3. Write the code and the tests;
-4. Run `pnpm verify:changed` on each commit and `pnpm verify` once before the PR, fully green;
+4. Run `pnpm verify:changed` on each commit;
 5. Self-check against the [Definition of Done](docs/contributing/definition-of-done.md);
-6. Open a PR.
+6. Open a PR and wait for CI to go green.
 
 ### I'm an AI agent
 
@@ -48,17 +48,17 @@ pnpm install
 pnpm dev
 ```
 
-### The gate has two tiers
+### The gate
 
-| When                                 | Command               | Time          | Scope                                 |
-| ------------------------------------ | --------------------- | ------------- | ------------------------------------- |
-| While working                        | none                  | -             | At most the test file you are editing |
-| Feature done, on each commit         | `pnpm verify:changed` | about 30 s    | Only what you changed                 |
-| Before the batch goes out (push, PR) | `pnpm verify`         | about 3.5 min | The full set CI runs, whole repo      |
+| When                           | Command               | Time         | Scope                                 |
+| ------------------------------ | --------------------- | ------------ | ------------------------------------- |
+| While working                  | none                  | -            | At most the test file you are editing |
+| Feature done, on each commit   | `pnpm verify:changed` | about 30 s   | Only what you changed                 |
+| After a push to `main` or a PR | none, CI runs it      | about 20 min | The full gate, whole repo             |
 
 Run one test file: `pnpm exec vitest run <file>`.
 
-`verify:changed` does not replace `pnpm verify`. You do not need to close the app to run either.
+Run the full `pnpm verify` locally only to reproduce a CI failure. You do not need to close the app.
 What each step checks is listed in the
 [architecture and gate page](website/develop/architecture.md).
 
@@ -88,7 +88,7 @@ To produce an installer, cut a release, or get unstuck from the `better-sqlite3`
 
 ## What review looks at
 
-- Whether `pnpm verify` is genuinely green
+- Whether CI is genuinely green
 - Whether the feature actually works, not only whether tests pass
 - Whether the diff touches only what it needed to
 - Whether new code has tests

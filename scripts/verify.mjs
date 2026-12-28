@@ -21,7 +21,7 @@
  * 细节见 scripts/better-sqlite3-abi.mjs。
  *
  * ## 参数
- *   --fast         跳过重量步骤（迭代中自查；提交前仍需跑完整 verify）
+ *   --fast         跳过重量步骤（迭代中自查）
  *   --changed      只查你改的东西（迭代中途的快档，见 CHANGED 的说明）
  *   --with-build   额外跑打包与离线启动门禁（改了主进程 / 构建配置 / 依赖时建议加上）
  *   --ci           仓库 CI 档案：额外跑 audit:prod、打包与离线启动门禁；
@@ -44,7 +44,7 @@ const CI = argv.includes('--ci')
  *   - 类型检查只查改动涉及的那一侧；
  *   - 单测只跑与改动相关的那些。
  *
- * 交活前必须再跑一次完整的 `pnpm verify`。
+ * 完整门禁在 push / 开 PR 后由 CI 跑，本地不用再跑。
  */
 const CHANGED = argv.includes('--changed')
 const WITH_BUILD = argv.includes('--with-build') || CI
@@ -305,7 +305,7 @@ function main() {
 
   if (CHANGED) {
     console.log('\n✅ 改动相关的检查全绿。')
-    console.log('   这是迭代中途的快照 —— 交活前请再跑一次完整的 `pnpm verify`。')
+    console.log('   完整门禁在 push / 开 PR 后由 CI 跑，本地不用再跑。')
     return
   }
 

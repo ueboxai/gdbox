@@ -92,8 +92,8 @@
 pnpm verify:changed
 ```
 
-功能做完只跑这个（约 30 秒，只查你改的）。完整的 `pnpm verify` 整批只跑一次，
-在 push / 开 PR 之前，理由见 [AGENTS.md](../../AGENTS.md) 第 3 节。绿了就提交：
+功能做完只跑这个（约 30 秒，只查你改的）。完整门禁在 push / 开 PR 后由 CI 跑，
+理由见 [AGENTS.md](../../AGENTS.md) 第 3 节。绿了就提交：
 
 ```
 feat: 支持自定义资产库标签颜色

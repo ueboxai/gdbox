@@ -54,12 +54,11 @@ paths; prefer pure-logic tests when mounting a component is unnecessary. Read
 `docs/contributing/testing.md` when choosing the test location or harness.
 
 Run no gate while implementing. When the feature is done and you are about to commit, run `pnpm verify:changed` once (~30s, only what you touched) and fix failures
-without weakening a gate. **Do not run the full `pnpm verify` here** — that tier is owed before the
-work is published, not per task or per commit; see `AGENTS.md` §3. If it goes red on a file you did not touch,
+without weakening a gate. **Do not run the full `pnpm verify`** — CI runs it after the
+push; see `AGENTS.md` §3. If it goes red on a file you did not touch,
 another session's work-in-progress is blocking it: say so in your report instead of editing that
-file (`AGENTS.md` §5 rule 11). If this feature touched the main process, build configuration, or
-dependencies, note it in your report: the eventual full run needs `pnpm verify --with-build`.
+file (`AGENTS.md` §5 rule 11). CI also covers packaging and offline boot.
 
-Report the observable result, how the user can verify it, which gate tier you ran, and any
+Report the observable result, how the user can verify it, whether `verify:changed` passed, and any
 remaining gap.
 Do not push or open a pull request without explicit human approval.

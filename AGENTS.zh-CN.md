@@ -40,7 +40,7 @@ pnpm dev          # 启动应用（Electron）
 项目在 `.npmrc` 中固定 Node 版本；直接执行 Node 命令时使用 `pnpm exec node`，
 确保系统 Node 版本不同时仍使用项目运行环境。
 
-## 3. 门禁分两档，你欠哪一档
+## 3. 门禁：提交时跑快检，完整门禁交给 CI
 
 **干活过程中：不跑门禁。** 先把功能做完。最多只跑你正在写的那一个测试文件
 （`pnpm exec vitest run <文件>`）。
@@ -51,28 +51,22 @@ pnpm dev          # 启动应用（Electron）
 pnpm verify:changed     # 约 30 秒 —— 只查你改的东西；每次提交跑一次，不是每改一下跑一次
 ```
 
-**这批活要发出去之前** —— 准备 `git push`、出包、或者把整批交出去：
+**推送或开 PR 之后：不在本地跑完整门禁，看 CI。** `.github/workflows/quality.yml` 会对每个
+pull request 和每次向 `main` 的 push，在干净的 Windows 机器上跑完整门禁（`pnpm verify --ci`）：
 
 ```bash
-pnpm verify             # 约 3.5 分钟 —— 完整门禁
+gh run list --workflow quality.yml --limit 5      # 找到你那次提交对应的运行
+gh run watch <run-id> --exit-status               # 放后台跑，约 20 分钟
 ```
 
-**不要每改一点就跑门禁，完整门禁连每次提交都不用跑。** 那 3.5 分钟几乎全是固定开销：全量 lint 棘轮 49 秒、
-两侧类型检查 45 秒、全量单测 126 秒 —— 而那 126 秒里真正执行测试只有 43 秒，其余是
-386 个测试文件各建一遍环境。按任务付这笔钱是这个仓库里最大的一处时间浪费。
-多个会话同时干活时它还会**误导你**：门禁是全仓范围的，别的会话写到一半的文件会把
-**你的**门禁弄红（见 §5 第 11 条）。
+- 那次运行变绿才算做完。红了就看 `gh run view <run-id> --log-failed`，修好、提交并告诉人；
+  推送修复照样要先问（见第 6 节）。
+- CI 还会跑审计、打包和离线启动。
+- 门禁只在 `scripts/verify.mjs` 一处定义，本地和 CI 不可能漂。
 
-`verify:changed` 是快照不是替代品 —— 东西发出去之前，完整门禁仍然必须过一次。
-敢把它推迟到最后，靠的是两件事：
-
-- 每次提交都单独过了那 30 秒，所以完整门禁一旦红，你知道是**这批**里的问题，
-  而不是三小时前某次已经想不起来的提交。
-- **CI 是兜底的那张网。** `.github/workflows/quality.yml` 在 pull request 和向 `main` 的 push
-  上运行 `pnpm verify --ci`。共享门禁在 CI 中增加审计、打包和离线启动，插件包检查与
-  原生检查则明确报为 NOT RUN。仓库任务绿灯不等于原生验收通过。门禁只在
-  `scripts/verify.mjs` 一处定义，本地和 CI 不可能漂。本地忘了跑，代价是 GitHub 上亮个红灯，
-  不是让用户装到坏包。
+`pnpm verify` 仍可在本地跑完整门禁，只在复现 CI 失败、或者人明确要求时用。它几乎全是固定开销，
+会拖慢机器；而且它是全仓范围的，多个会话同时干活时，别的会话写到一半的文件会把**你的**门禁
+弄红（见 §5 第 11 条）。
 
 任何一步失败都会告诉你**具体该改什么、敲什么命令**。
 跑门禁时**不用关应用** —— 它已经不再碰 `better-sqlite3` 的原生产物。
@@ -178,9 +172,9 @@ Release 上的 `.exe`、`.blockmap`、`latest.yml`。运行期解析见 `src/mai
     - **提交只按路径提你自己动过的文件。** `git add -A` / `git add .` / `git commit -a`
       会把别人还没提交的活一起收进你的 commit —— 代码不会丢，但历史脏了，
       出问题也没法回溯。这几个命令已经在 `.claude/settings.json` 的 deny 列表里禁掉了。
-    - **全量 `pnpm verify` 只在收工时跑，而且一次只有一个会话跑。** 提交时
-      用 `pnpm verify:changed`，干活中间不跑。门禁是全仓的：别人写到一半的文件会让你的门禁变红，
-      而那不是你能修的。**别去改不属于你这次任务的文件让门禁变绿** ——
+    - **完整门禁交给 CI。** 提交时用 `pnpm verify:changed`，干活中间不跑。本地检查读的是
+      整个工作区：别人写到一半的文件会让你的检查变红，而那不是你能修的。
+      **别去改不属于你这次任务的文件让门禁变绿** ——
       在交接说明里写清楚是谁的半成品卡住了，比替他改完更有用。
     - **四个棘轮基线文件是全仓共享的**（`scripts/` 下的 lint / colors /
       local-storage / official-endpoints）。它们天生只能一个会话一个会话地更新，
@@ -222,7 +216,7 @@ Release 上的 `.exe`、`.blockmap`、`latest.yml`。运行期解析见 `src/mai
 - Conventional Commits + **中文**描述，和现有历史保持一致：
   `feat: 支持自定义标签颜色`、`fix: 修复打包产物无法启动的两个缺陷`、`feat!: 卸载工作流 Nexus`
 - 分支名：`feat/<slug>`、`fix/<slug>`
-- 如实填写 `.github/PULL_REQUEST_TEMPLATE.md`，包括 `pnpm verify` 是否真的全绿。
+- 如实填写 `.github/PULL_REQUEST_TEMPLATE.md`，包括 `pnpm verify:changed` 是否真的通过。
 - **`git push` 和开 PR 之前必须停下来问人。** 本地提交可以自己做，
   但「发出去」是贡献者的决定，不是你的。
 - 欢迎并鼓励 AI 辅助的贡献。在 PR 里勾上就行，不会因此减分。
