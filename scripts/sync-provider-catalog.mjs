@@ -91,11 +91,10 @@ const LOGO_ALIAS = {
 const MAX_MODELS_PER_PROVIDER = 12
 
 /**
- * 只预置 2026 年发布的对话模型。无日期不猜，整家没有符合条件的模型就留空，
- * 用户仍可导入或手填。图片、向量化等专用服务不走对话模型的年份过滤。
+ * 只预置 2026 年起、到生成当天（UTC）为止已发布的对话模型。无日期不猜，整家没有符合条件的模型就留空，
+ * 用户仍可导入或手填。图片、向量化等专用服务不走对话模型的日期过滤。
  */
 const MIN_RELEASE_DATE = '2026-01-01'
-const MAX_RELEASE_DATE = '2027-01-01'
 
 /**
  * 预置模型的上下文窗口下限。
@@ -2112,8 +2111,13 @@ export function sourceFor(item, upstream) {
   }
 }
 
-/** 挑出要预置的模型：按发布日期倒序，优先保留支持工具调用的 */
-export function pickModels(models, providerId, onlyProtocol) {
+/** 挑出要预置的模型：按发布日期倒序，优先保留支持工具调用的。today 是 UTC 日期 */
+export function pickModels(
+  models,
+  providerId,
+  onlyProtocol,
+  today = new Date().toISOString().slice(0, 10)
+) {
   // 只要**能输出文本**的。上游把画图、视频、语音合成和对话模型混在一起
   // （grok-imagine-image、Nano Banana Pro、lyria、*-tts…），它们在这个应用里
   // 一个都用不了 —— 绑上去只会拿到一句厂商的报错。而且它们发布得晚，
@@ -2146,14 +2150,14 @@ export function pickModels(models, providerId, onlyProtocol) {
     return context === undefined || context >= MIN_CONTEXT_WINDOW
   })
 
-  // Unknown dates, retired routes and compatibility aliases must not bypass the year filter.
+  // Unknown dates, retired routes and compatibility aliases must not bypass the date filter.
   const fresh = usable.filter((m) => {
     const date = m.release_date
     return (
       typeof date === 'string' &&
       /^\d{4}-\d{2}-\d{2}$/.test(date) &&
       date >= MIN_RELEASE_DATE &&
-      date < MAX_RELEASE_DATE &&
+      date <= today &&
       !['deprecated', 'retired'].includes(m.status) &&
       !m.isCompatibilityAlias
     )
@@ -2370,7 +2374,7 @@ async function main() {
 
   if (staleProviders.length > 0) {
     console.warn(
-      `⚠ 这些厂商没有符合 2026 年筛选条件的模型，预置清单留空（仍可导入或手填）：` +
+      `⚠ 这些厂商没有 2026 年起已发布的可用模型，预置清单留空（仍可导入或手填）：` +
         staleProviders.join(', ')
     )
   }

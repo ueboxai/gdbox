@@ -1,5 +1,5 @@
 /** @vitest-environment node */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 // @ts-expect-error The generator is a standalone .mjs script without type declarations.
 import { CURATED, pickModels, sourceFor } from '../../scripts/sync-provider-catalog.mjs'
 
@@ -28,16 +28,39 @@ const models = (...items: SourceModel[]): Record<string, SourceModel> =>
   Object.fromEntries(items.map((m) => [m.id, m]))
 
 describe('provider catalog generation', () => {
-  it('keeps only dated 2026 models, including both year boundaries', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('keeps supported models released from 2026 through the generation date', () => {
     const input = models(
       chat('old', { release_date: '2025-12-31' }),
       chat('first', { release_date: '2026-01-01' }),
       chat('last', { release_date: '2026-12-31' }),
       chat('next', { release_date: '2027-01-01' }),
+      chat('today', { release_date: '2027-03-15' }),
+      chat('tomorrow', { release_date: '2027-03-16' }),
+      chat('retired', { release_date: '2027-02-01', status: 'retired' }),
+      chat('deprecated', { release_date: '2026-06-01', status: 'deprecated' }),
       chat('unknown', { release_date: undefined }),
       chat('malformed', { release_date: '2026' })
     )
-    expect(pickModels(input, 'test').map((m) => m.id)).toEqual(['last', 'first'])
+    expect(pickModels(input, 'test', undefined, '2027-03-15').map((m) => m.id)).toEqual([
+      'today',
+      'next',
+      'last',
+      'first'
+    ])
+  })
+
+  it('defaults the generation date to the current UTC day', () => {
+    const input = models(
+      chat('last', { release_date: '2026-12-31' }),
+      chat('next', { release_date: '2027-01-01' })
+    )
+    vi.useFakeTimers()
+    vi.setSystemTime('2026-12-31T23:59:59Z')
+    expect(pickModels(input, 'test').map((m) => m.id)).toEqual(['last'])
+    vi.setSystemTime('2027-01-01T00:00:00Z')
+    expect(pickModels(input, 'test').map((m) => m.id)).toEqual(['next', 'last'])
   })
 
   it('does not refill an empty provider with old or undated models', () => {
