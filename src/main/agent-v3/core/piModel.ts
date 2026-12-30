@@ -29,6 +29,7 @@ import { readSettings } from '../../ai/store'
 import { isOpenCodeEndpoint, openCodeHeaders } from '../../ai/opencode'
 import { isZCodeEndpoint, withZCodeTransport } from '../../ai/zcode'
 import type { ProviderConfig } from '../../ai/types'
+import { withCacheableInstructions } from './codexPromptCache'
 import type { ModelConfig, ProviderProtocol } from '../../../shared/aiProvider'
 
 /**
@@ -41,7 +42,8 @@ const API_IMPL: Readonly<Record<ProviderProtocol, () => ProviderStreams>> = Obje
   'openai-responses': openAIResponsesApi,
   // ChatGPT 订阅账号走 pi 自带的 codex 实现：账号 id 从令牌里解、强制流式、
   // 不落库，这些 openai-responses 那一档都不做（见 shared/aiProvider.ts）。
-  'openai-codex-responses': openAICodexResponsesApi,
+  // 系统提示词要挪进 input，否则 GPT-6.2 起每次都按未缓存计费（见 codexPromptCache.ts）。
+  'openai-codex-responses': () => withCacheableInstructions(openAICodexResponsesApi()),
   'anthropic-messages': anthropicMessagesApi,
   'google-generative-ai': googleGenerativeAIApi
 })
