@@ -132,11 +132,14 @@ describe('ZCode Anthropic transport', () => {
     })
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(response)
     const captcha = { get: vi.fn().mockResolvedValue('verification'), invalidate: vi.fn() }
-    expect(await zcodeFetch(fetchImpl, captcha)(endpoint, request())).toBe(response)
+    // 令牌只生成一次：过期时间精确到秒，生成两次再比，跨秒就对不上
+    const sent = request()
+    const token = new Headers(sent.headers).get('x-api-key')
+    expect(await zcodeFetch(fetchImpl, captcha)(endpoint, sent)).toBe(response)
     const [url, init] = fetchImpl.mock.calls[0]
     expect(url).toBe(endpoint)
     const headers = new Headers(init?.headers)
-    expect(headers.get('Authorization')).toBe(`Bearer ${jwt()}`)
+    expect(headers.get('Authorization')).toBe(`Bearer ${token}`)
     expect(headers.has('x-api-key')).toBe(false)
     expect(headers.get('X-Aliyun-Captcha-Verify-Param')).toBe('verification')
     expect(headers.get('X-ZCode-Agent')).toBe('glm')
