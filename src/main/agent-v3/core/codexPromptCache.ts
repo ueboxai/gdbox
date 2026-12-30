@@ -30,7 +30,9 @@ export function moveInstructionsIntoInput(payload: unknown): unknown {
 
 /** 先挪再交给调用方的 `onPayload`：诊断和体量统计看到的就是真正发出去的那份 */
 function withMovedInstructions<
-  T extends Parameters<ProviderStreams['stream']>[2] | Parameters<ProviderStreams['streamSimple']>[2]
+  T extends
+    | Parameters<ProviderStreams['stream']>[2]
+    | Parameters<ProviderStreams['streamSimple']>[2]
 >(options: T): T {
   return {
     ...options,
