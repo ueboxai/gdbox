@@ -212,6 +212,8 @@ interface Pass {
   scopeError?: string
   /** 跨库搜索关着、这次没去看的库 */
   skippedVaults?: string[]
+  /** 智能搜索只搜本地，这次没搜的网络库 */
+  notLocal?: string[]
   total: number
   lowerBound: boolean
   perVault: Record<string, number>
@@ -559,7 +561,7 @@ export function createSearchAssetsTool(): V2Tool {
         }
         let order = 0
 
-        const { runs, error, skippedVaults } = await runAcrossVaults<void>(
+        const { runs, error, skippedVaults, notLocal } = await runAcrossVaults<void>(
           input.vault,
           async (db, vault) => {
             await yieldToEventLoop()
@@ -720,6 +722,7 @@ export function createSearchAssetsTool(): V2Tool {
         pass.runs = runs
         pass.scopeError = error
         pass.skippedVaults = skippedVaults
+        pass.notLocal = notLocal
         return pass
       }
 
@@ -787,19 +790,17 @@ export function createSearchAssetsTool(): V2Tool {
 
       const failed = failedOf(pass)
       const searched = searchedOf(pass)
+      // 哪个库没搜成必须说出来。不说的话「没找到」和「没搜」长得一模一样
+      const unsearched = [
+        ...failed.map((run) => `${run.vault.name}：${discoveryReason(run.error)}`),
+        ...(pass.notLocal ?? []).map((name) => `${name}：网络保管库，智能搜索只搜本地保管库`)
+      ]
       const extras: Record<string, unknown> = {
         ...(pass.folderLabel ? { searched_folder: pass.folderLabel } : {}),
         searched_vaults: searched,
         ...(pass.skippedVaults ? { skipped_vaults: pass.skippedVaults } : {}),
         ...(Object.keys(pass.perVault).length > 1 ? { by_vault: pass.perVault } : {}),
-        ...(failed.length > 0
-          ? {
-              // 哪个库没搜成必须说出来。不说的话「没找到」和「没搜」长得一模一样
-              unsearched_vaults: failed.map(
-                (run) => `${run.vault.name}：${discoveryReason(run.error)}`
-              )
-            }
-          : {}),
+        ...(unsearched.length > 0 ? { unsearched_vaults: unsearched } : {}),
         ...(Object.keys(pass.indexPending).length > 0 ? { index_pending: pass.indexPending } : {}),
         ...(pass.folderMisses.some((miss) => !miss.reason.startsWith('找不到'))
           ? {
@@ -843,7 +844,7 @@ export function createSearchAssetsTool(): V2Tool {
           message:
             '尺寸是未缩放网格的本地包围盒近似值（厘米），图片和语义匹配仅供选材。' +
             (Object.keys(pass.indexPending).length ? '部分资产正在索引，请稍后重查。' : '') +
-            (failed.length ? '有库未能搜索，请检查 unsearched_vaults。' : '')
+            (unsearched.length ? '有库未能搜索，请检查 unsearched_vaults。' : '')
         }
       }
       if (rankedQuery) {

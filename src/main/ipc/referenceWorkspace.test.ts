@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { it, describe, expect, beforeEach, afterEach, vi } from 'vitest'
 import { initAssetDataModel } from '../sqliteDataBase/models/assetData'
 import { initAssetFolderModel } from '../sqliteDataBase/models/assetFolder'
@@ -41,8 +41,48 @@ const video = {
   end: 5.4
 }
 
+describe('打开存下来的参考板', () => {
+  const open = async (items: unknown[]): ReturnType<typeof referenceWorkspace> => {
+    const workspace = { current: 'one', boards: [{ id: 'one', title: '机库', items }] }
+    await writeFile(join(root, 'workspace.json'), JSON.stringify(workspace))
+    return referenceWorkspace(root, { action: 'load' })
+  }
+
+  it('换了电脑、数据目录变了也打得开，预览图认到现在的目录', async () => {
+    const name = 'a'.repeat(64) + '.jpg'
+    const { workspace, skipped } = await open([
+      {
+        id: 'a',
+        title: 'A',
+        kind: 'image',
+        origin: 'web',
+        source: 'https://example.com/a',
+        preview: 'D:\\old user\\reference-boards\\previews\\' + name
+      }
+    ])
+    expect(skipped).toBeUndefined()
+    expect(workspace!.boards[0].items[0].preview).toBe(join(root, 'previews', name))
+    expect(await referenceWorkspace(root, { action: 'save', workspace })).toEqual({})
+  })
+  it('坏掉的一项不连累别的，原件先备份', async () => {
+    const { workspace, skipped } = await open([video, { ...video, id: 'x', source: 'file:///a' }])
+    expect(workspace!.boards[0].items.map((i) => i.id)).toEqual(['V2'])
+    expect(skipped).toBe(1)
+    const backup = (await readdir(root)).find((file) => file.endsWith('.bak'))!
+    expect(await readFile(join(root, backup), 'utf8')).toContain('file:///a')
+    // 再打开就是好的，不再备份和提示
+    expect((await referenceWorkspace(root, { action: 'load' })).skipped).toBeUndefined()
+    expect((await readdir(root)).filter((file) => file.endsWith('.bak'))).toHaveLength(1)
+  })
+  it('mkv 视频存得下', async () => {
+    const clip = { id: 'c', title: '', kind: 'video', origin: 'local', source: 'C:\\clip.mkv' }
+    const workspace = { current: 'one', boards: [{ id: 'one', title: '', items: [clip] }] }
+    expect(await referenceWorkspace(root, { action: 'save', workspace })).toEqual({})
+  })
+})
+
 describe('personal reference boards', () => {
-  it('restores clip metadata and refuses to overwrite a valid workspace with unsafe content', async () => {
+  it('restores clip metadata and never stores unsafe content, without blocking the other items', async () => {
     expect(await referenceWorkspace(root, { action: 'load' })).toEqual({})
     const board = {
       id: 'one',
@@ -55,16 +95,18 @@ describe('personal reference boards', () => {
     for (const extra of [
       { source: 'file:///a.txt' },
       { preview: join(root, 'secret.jpg') },
-      { videoUrl: 'http://127.0.0.1/test.mp4' }
+      { videoUrl: 'http://127.0.0.1/test.mp4' },
+      { start: null }
     ]) {
-      await expect(
-        referenceWorkspace(root, {
+      const items = [video, { ...video, id: 'bad', ...extra }]
+      expect(
+        await referenceWorkspace(root, {
           action: 'save',
-          workspace: { ...workspace, boards: [{ ...board, items: [{ ...video, ...extra }] }] }
+          workspace: { ...workspace, boards: [{ ...board, items }] }
         })
-      ).rejects.toThrow()
+      ).toEqual({ skipped: 1 })
+      expect(await referenceWorkspace(root, { action: 'load' })).toEqual({ workspace })
     }
-    expect(await referenceWorkspace(root, { action: 'load' })).toEqual({ workspace })
   })
   it('round-trips a mixed selection through the vault and SQLite without downloading video or duplicating files', async () => {
     const photo = join(root, 'a.png')

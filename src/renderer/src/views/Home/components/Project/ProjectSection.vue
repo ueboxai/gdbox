@@ -114,7 +114,7 @@
           @dragstart="(e) => handleDragStartProject(e, item)"
           @dragend="handleDragEndProject"
           @dblclick="() => handleOpenProject(item)"
-          @keydown.enter.prevent="handleOpenProject(item)"
+          @keydown.enter.self.prevent="handleOpenProject(item)"
           @contextmenu.prevent="(e) => handleProjectContextMenu(e, item)"
         >
           <template #cover>
@@ -1894,6 +1894,8 @@ const promptProjectMissing = (projectKey: string, target: string): void => {
  * 实际执行打开工程的逻辑
  */
 const doOpenProject = async (projectKey: string, target: string) => {
+  // 按住回车、连着双击都会再进来一次，不挡就多开一个编辑器
+  if (openingProjects.value.has(projectKey)) return
   // 设置加载状态
   openingProjects.value.add(projectKey)
 

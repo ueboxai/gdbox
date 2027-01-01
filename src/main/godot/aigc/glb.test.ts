@@ -35,6 +35,21 @@ describe('glbInfo', () => {
     expect(info.triangles).toBe(12)
     expect(info.images).toBe(2)
   })
+  it.each([
+    [5122, true, [-32767, 0, -32768], [32767, 32767, 32767], [2, 1, 2]],
+    [5121, true, [0, 0, 0], [255, 255, 255], [1, 1, 1]],
+    [5122, false, [-2, 0, -2], [2, 4, 2], [4, 4, 4]]
+  ])(
+    '坐标是整数（componentType %s，归一化 %s）时按实际大小算',
+    (componentType, normalized, min, max, size) => {
+      const quantized = makeGlb({
+        nodes: [{ mesh: 0 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+        accessors: [{ count: 8, componentType, normalized, min, max }]
+      })
+      expect(glbInfo(quantized).size).toEqual(size)
+    }
+  )
 })
 
 describe('wrapperScene', () => {

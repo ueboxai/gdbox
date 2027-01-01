@@ -17,6 +17,8 @@ import ReferenceGenerator from './ReferenceGenerator.vue'
 import { useReferenceGeneration } from '@renderer/store/modules/referenceGeneration'
 import ReferenceBoardCard from '@renderer/views/Assistant/components/ReferenceBoardCard.vue'
 import { useAgentStreamStore } from '@renderer/store/modules/agentStream'
+import { useChatMessagesStore } from '@renderer/store/modules/chatMessages'
+import type { AgentProcessItem } from '@renderer/views/Assistant/components/AgentProcessLog.types'
 import { useReferenceWorkspace } from '@renderer/store/modules/referenceWorkspace'
 import { referenceWorkspaceAPI } from '@renderer/api/referenceWorkspace'
 import { prepareReferenceDraft } from '@renderer/utils/referenceDraft'
@@ -34,6 +36,7 @@ const route = useRoute()
 const desk = useReferenceWorkspace()
 const generation = useReferenceGeneration()
 const streams = useAgentStreamStore()
+const messages = useChatMessagesStore()
 const query = ref('')
 const kind = ref<ReferenceKind>('image')
 const types = ['image', 'video'] as const
@@ -41,22 +44,41 @@ const input = ref<HTMLInputElement>()
 const busy = ref(false)
 const notice = ref('')
 const collected = ref(false)
-const picking = ref(false)
 const focused = ref(false)
 const body = ref<HTMLElement>()
 const activeKey = computed(() => desk.chat?.question.toolCallId ?? desk.active.id)
-const pending = computed(() =>
-  Array.from(streams.streams.entries()).flatMap(([sid, stream]) =>
-    stream.agentProcess.flatMap((entry) => {
-      if (entry.type !== 'question') return []
-      const q = entry.data as AgentQuestionItem
-      return !q.action && q.questions[0]?.referenceBoard ? [{ sid, q }] : []
-    })
+interface BoardQuestion {
+  sid: string
+  q: AgentQuestionItem
+}
+function boardsIn(sid: string, log: AgentProcessItem[]): BoardQuestion[] {
+  return log.flatMap((entry) => {
+    if (entry.type !== 'question') return []
+    const q = entry.data as AgentQuestionItem
+    return q.questions[0]?.referenceBoard ? [{ sid, q }] : []
+  })
+}
+function saved(sid: string): BoardQuestion[] {
+  return boardsIn(
+    sid,
+    messages.getMessages(sid).flatMap((m) => m.agentProcess ?? [])
   )
-)
+}
+/** 还在跑的对话里的参考。独立窗口发起的那几轮，事件只到那个窗口，这边看同步过来的消息 */
+const live = computed(() => [
+  ...Array.from(streams.streams.entries()).flatMap(([sid, s]) => boardsIn(sid, s.agentProcess)),
+  ...Object.keys(messages.messagesBySid).filter(streams.isBusyElsewhere).flatMap(saved)
+])
+const pending = computed(() => live.value.filter(({ q }) => !q.action))
 const question = computed(() => {
-  const q = desk.chat?.question
-  return pending.value.find((entry) => entry.q.toolCallId === q?.toolCallId)?.q ?? q
+  const { question: opened, sid } = desk.chat ?? {}
+  if (!opened) return
+  const same = ({ q }: BoardQuestion): boolean => q.toolCallId === opened.toolCallId
+  const running = live.value.find(same)
+  if (running) return running.q
+  const q = (sid && saved(sid).find(same)?.q) || opened
+  // 那一轮已经结束，没人再等这个选择：按已停止显示，免得确认了却送不出去
+  return q.action ? q : { ...q, action: 'cancel' as const }
 })
 watch(
   [() => route.query.call, pending],
@@ -142,6 +164,8 @@ async function showVault(): Promise<void> {
 function remove(id: string): void {
   desk.active.items = desk.active.items.filter((i) => i.id !== id)
   desk.active.retained = desk.active.retained?.filter((p) => p.id !== id)
+  // 最后一项删掉时卡片跟着卸载，来不及告诉这里放大已经关了
+  if (!desk.active.items.length) focused.value = false
   clearNotice()
 }
 function copy(items: ReferenceCandidate[]): void {
@@ -175,7 +199,6 @@ async function answer(value: string): Promise<void> {
   backToChat(sid)
 }
 function openAssets(): void {
-  picking.value = true
   void router.push({ name: 'AssetManagement' })
 }
 </script>
@@ -287,7 +310,6 @@ function openAssets(): void {
             ><template #icon><PhSparkle /></template>{{ t(key + 'generate') }}</AppButton
           >
         </div>
-        <small v-if="!desk.active.items.length || picking">{{ t(key + 'dropHint') }}</small>
       </div>
       <div v-if="desk.skipped || notice" class="line info" role="status">
         {{ desk.skipped ? t(key + 'skipped', { count: desk.skipped }) : notice }}
@@ -408,7 +430,6 @@ h2 {
   font-size: var(--space-10);
   color: var(--color-text-muted);
 }
-small,
 .info {
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);

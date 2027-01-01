@@ -72,3 +72,20 @@ it('does not replace unreadable boards with an empty default', async () => {
   await desk.load()
   expect(desk.loadError).toBe(false)
 })
+it('存不了的文件不收，mkv 收', async () => {
+  const desk = useReferenceWorkspace()
+  await desk.load()
+  const clip: ReferenceCandidate = { ...media, kind: 'video', source: 'C:/clip.mkv' }
+  expect(desk.add([{ ...clip, source: 'C:/clip.flv' }, clip])).toBe(1)
+})
+it('有几项没存上时提示一次，别的照常存盘', async () => {
+  const desk = useReferenceWorkspace()
+  await desk.load()
+  run.mockResolvedValue({ skipped: 1 })
+  await desk.save()
+  expect(desk.saveError).toBe(false)
+  expect(desk.skipped).toBe(1)
+  desk.skipped = 0
+  await desk.save()
+  expect(desk.skipped).toBe(0)
+})

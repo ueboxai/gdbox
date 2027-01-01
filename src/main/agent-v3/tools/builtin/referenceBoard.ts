@@ -7,6 +7,7 @@ import { z } from 'zod'
 import {
   firstFrameCandidate,
   referenceActions,
+  referenceFileKind,
   referenceUses,
   type ReferenceBoard,
   type ReferenceCandidate,
@@ -161,11 +162,7 @@ async function localMedia(
 ): Promise<Pick<ReferenceCandidate, 'source' | 'kind'>> {
   if (!isAbsolute(file) || /^[/\\]{2}/.test(file)) throw new Error('请使用本机媒体文件的绝对路径')
   const path = await realpath(file)
-  const kind = /\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(path)
-    ? 'image'
-    : /\.(mp4|mov|webm|m4v|mkv)$/i.test(path)
-      ? 'video'
-      : undefined
+  const kind = referenceFileKind(path)
   if (!kind || /^[/\\]{2}/.test(path)) throw new Error('仅支持本机图片或视频')
   const blocked = assertPathAllowed(file) || assertPathAllowed(path)
   if (blocked) throw new Error(blocked)

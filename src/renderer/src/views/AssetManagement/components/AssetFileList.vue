@@ -931,7 +931,7 @@ function factsLabel(file: unknown): string {
   }
   return [
     nearby ? t('assetDiscovery.nearby') : '',
-    facts?.zCm ? `≈ ${facts.zCm / 100} m` : '',
+    facts?.zCm ? `≈ ${Number((facts.zCm / 100).toFixed(3))} m` : '',
     facts?.pixels ? `${facts.pixels} px` : '',
     facts?.triangles != null ? t('assetDiscovery.faces', { n: facts.triangles }) : ''
   ]
@@ -3460,7 +3460,7 @@ function referencePaths(): string[] {
   return rows.flatMap((row) => {
     if ((row as FolderItem).type === 'folder') return []
     const path = getLocalFilePath(row)
-    return path && /\.(?:jpg|jpeg|png|webp|gif|avif|bmp|mp4|mov|m4v|webm|ogv|url)$/i.test(path)
+    return path && /\.(?:jpg|jpeg|png|webp|gif|avif|bmp|mp4|mov|m4v|webm|ogv|mkv|url)$/i.test(path)
       ? [path]
       : []
   })

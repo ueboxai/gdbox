@@ -3252,7 +3252,7 @@
       "status": "ported",
       "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
       "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
-      "note": "迁入 Codex、附件授权和资产搜索修复；Sky 的 UE 撤销部分不适用",
+      "note": "迁入 Codex、附件授权和资产搜索修复；Sky 的 UE 撤销部分不适用。launcherInstallations.ts 只服务 Epic 启动器，GDBox 没有用到，已删除，别再带回来。",
       "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
     },
     "0fc9056ca1da33702a2ec6ab727dc54ffbe84c30": {

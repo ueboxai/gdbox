@@ -248,6 +248,14 @@ describe('本地智能搜索', () => {
       { assetKey: 'lamp', vector }
     ])
   })
+  it('自动转成智能搜索时，没搜的网络库要报出来', async () => {
+    setupVaults([DEFAULT_VAULT, { ...AIGC_VAULT, vaultType: 'network' } as typeof AIGC_VAULT])
+    discoverAssets.mockResolvedValueOnce({ total: 0, status: { pending: 0 }, rows: [] })
+    const result = await run({ query: '高2米的椅子', vault: 'all' })
+    expect(result.searched_vaults).toEqual(['默认保管库'])
+    expect(result.unsearched_vaults).toEqual([expect.stringContaining('AIGC 资产库')])
+    expect(result.message).toContain('unsearched_vaults')
+  })
   it('参考资产用不了时说清原因', async () => {
     referenceVector.mockReset().mockRejectedValueOnce(new Error('enableVisual'))
     expect(await run({ referenceAssetKey: 'lamp' })).toMatchObject({

@@ -94,7 +94,10 @@ export async function measureFile(
     }
   }
   if (path && /\.(?:glb|gltf)$/i.test(path)) {
-    facts = measureModel(await readModel(path))
+    // 只有骨骼动画、没有网格的文件量不出尺寸；封面照样要留，不然以图搜图找不到它
+    facts = await readModel(path)
+      .then(measureModel)
+      .catch(() => ({}))
   } else if (path && raster.test(path)) {
     const meta = await sharp(path)
       .metadata()

@@ -368,7 +368,6 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
-      <small v-if="videos.length === 2">{{ t(key + 'syncHint') }}</small>
       <span v-if="error" role="alert">{{ error }}</span>
     </div>
   </div>

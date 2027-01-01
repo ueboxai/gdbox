@@ -226,7 +226,7 @@ async function checkForUpdates(): Promise<void> {
       <AppButton
         variant="soft"
         size="medium"
-        @click="openLink('https://github.com/ueboxai/uebox/issues/new/choose')"
+        @click="openLink('https://github.com/ueboxai/gdbox/issues/new/choose')"
       >
         {{ $t('profile.about.reportIssue') }}
       </AppButton>

@@ -19,7 +19,13 @@ export interface Gltf {
   scenes?: { nodes?: number[] }[]
   nodes?: GltfNode[]
   meshes?: { primitives: { attributes: Record<string, number>; indices?: number }[] }[]
-  accessors?: { count: number; min?: number[]; max?: number[] }[]
+  accessors?: {
+    count: number
+    min?: number[]
+    max?: number[]
+    componentType?: number
+    normalized?: boolean
+  }[]
   images?: unknown[]
   materials?: unknown[]
 }
@@ -90,6 +96,15 @@ function transformPoint(m: Mat4, p: number[]): number[] {
   return [0, 1, 2].map((r) => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r])
 }
 
+/** 归一化整数的满量程，键是 glTF 的 componentType */
+const INTEGER_MAX: Record<number, number> = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 }
+
+/** 压缩过的模型用归一化整数存坐标，min/max 记的是原始整数，要先换算回 -1～1 */
+function bound(value: number, accessor: { componentType?: number; normalized?: boolean }): number {
+  const full = accessor.normalized && INTEGER_MAX[accessor.componentType ?? 0]
+  return full ? Math.max(value / full, -1) : value
+}
+
 export function glbInfo(glb: Buffer): GlbInfo {
   return gltfInfo(readGlbJson(glb))
 }
@@ -111,7 +126,10 @@ export function gltfInfo(gltf: Gltf): GlbInfo {
           for (const x of [pos.min[0], pos.max[0]])
             for (const y of [pos.min[1], pos.max[1]])
               for (const z of [pos.min[2], pos.max[2]]) {
-                const p = transformPoint(world, [x, y, z])
+                const p = transformPoint(
+                  world,
+                  [x, y, z].map((v) => bound(v, pos))
+                )
                 for (let i = 0; i < 3; i++) {
                   min[i] = Math.min(min[i], p[i])
                   max[i] = Math.max(max[i], p[i])

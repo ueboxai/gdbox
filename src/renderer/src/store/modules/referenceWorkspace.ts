@@ -1,11 +1,12 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import type { AgentQuestionItem } from '@core/shared/agentQuestion'
-import type {
-  ReferenceBoard,
-  ReferenceCandidate,
-  ReferenceWorkspace,
-  ReferencePick
+import {
+  referenceFileKind,
+  type ReferenceBoard,
+  type ReferenceCandidate,
+  type ReferenceWorkspace,
+  type ReferencePick
 } from '@core/shared/referenceBoard'
 import { referenceWorkspaceAPI } from '@renderer/api/referenceWorkspace'
 
@@ -27,6 +28,8 @@ export const useReferenceWorkspace = defineStore('referenceWorkspace', () => {
   const skipped = ref(0)
   let init: Promise<void> | undefined
   let dirty = false
+  /** 上次存盘有几项存不了。没变就不再提示，否则每改一下都提示一遍 */
+  let unsaved = 0
   let writing: Promise<void> | undefined
 
   function save(): Promise<void> {
@@ -43,7 +46,12 @@ export const useReferenceWorkspace = defineStore('referenceWorkspace', () => {
       while (dirty) {
         dirty = false
         const snapshot = JSON.parse(JSON.stringify(workspace.value))
-        await referenceWorkspaceAPI.run({ action: 'save', workspace: snapshot })
+        const { skipped: lost = 0 } = await referenceWorkspaceAPI.run({
+          action: 'save',
+          workspace: snapshot
+        })
+        if (lost > unsaved) skipped.value = lost
+        unsaved = lost
       }
     } catch {
       saveError.value = true
@@ -58,8 +66,9 @@ export const useReferenceWorkspace = defineStore('referenceWorkspace', () => {
     loading.value = true
     init = referenceWorkspaceAPI
       .run({ action: 'load' })
-      .then(({ workspace: state }) => {
+      .then(({ workspace: state, skipped: lost = 0 }) => {
         if (state) workspace.value = state
+        skipped.value = lost
       })
       .catch(() => {
         loadError.value = true
@@ -91,6 +100,8 @@ export const useReferenceWorkspace = defineStore('referenceWorkspace', () => {
     let count = 0
     for (const item of items) {
       if (seen.has(item.source) || target.items.length >= 300) continue
+      // 存不了的不收，不然重启就没了
+      if (item.origin !== 'web' && referenceFileKind(item.source) !== item.kind) continue
       seen.add(item.source)
       const entry = { ...item, id: crypto.randomUUID() }
       target.items.push(entry)

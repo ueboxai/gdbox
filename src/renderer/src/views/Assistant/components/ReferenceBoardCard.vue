@@ -386,6 +386,8 @@ async function setFromPlayer(item: ReferenceCandidate, field: 'start' | 'end'): 
   try {
     const time = video.snapshot ? await video.snapshot() : video.currentTime
     if (video !== player.value || zoom.value?.id !== item.id || locked.value) return
+    // 视频信息还没读出来时时长是 NaN，记下来会让整块参考板提交不了、存不了
+    if (Number.isNaN(video.duration)) return
     updateTime(item, field, Math.min(Math.round(time * 100) / 100, video.duration))
   } catch {
     if (video === player.value) error.value = t(key + 'playError')
@@ -745,7 +747,9 @@ function summary(item: ReferenceCandidate): string {
               size="small"
               :disabled="busy || invalid?.id === zoom.id"
               @click="
-                emit('collect', [active ? { ...zoom, start: active.start, end: active.end } : zoom])
+                emit('collect', [
+                  { ...zoom, ...(active ? { start: active.start, end: active.end } : {}) }
+                ])
               "
               >{{ t(key + 'collectOne') }}</AppButton
             >

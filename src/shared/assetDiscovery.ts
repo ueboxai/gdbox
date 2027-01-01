@@ -78,15 +78,10 @@ const fields: Record<string, keyof AssetFacts> = {
   顶点数量: 'vertices',
   顶点数: 'vertices',
   顶点: 'vertices',
-  vertices: 'vertices',
-  碰撞体数量: 'collisions',
-  碰撞体: 'collisions',
-  collisions: 'collisions',
-  lod数量: 'lods',
-  lod数: 'lods',
-  lods: 'lods',
-  lod: 'lods'
+  vertices: 'vertices'
 }
+/** 这几样 glTF 里没有，量不出来：不当条件，留在搜索词里。列出来是免得它们的数字被旁边的字段抢走 */
+const unmeasured = ['碰撞体数量', '碰撞体', 'collisions', 'lod数量', 'lod数', 'lods', 'lod']
 
 const comparisons = {
   '<=': [
@@ -126,9 +121,10 @@ const decimal = String.raw`(?:\d+(?:\.\d+)?|[零一二两三四五六七八九�
 const distance = '(?:高度|宽度|长度|深度|高|宽|长|height|width|length|depth|tall|wide|long|high)'
 const counts = Object.keys(fields)
   .filter((k) => !fields[k].endsWith('Cm'))
+  .concat(unmeasured)
   .join('|')
 const range = String.raw`\s*(?:到|至|~|～|–|—|-|to)\s*`
-// Nanite 也能直接接在尺寸后面。删掉它之前和之后，前面的尺寸都必须是同一个条件。
+// Nanite、LOD 也能直接接在尺寸后面，不当成单位的一部分。
 const lengthPattern = new RegExp(
   String.raw`(?:(${negation})\s*)?(?:(${distance})\s*)?(?:(?:为|在|是|of)\s*)?(?:(${negation})\s*)?(?:(${compareWords})\s*)?(?:(${decimal})\s*(${units})?${range})?(${decimal})\s*(${units})(?=nanite|lod|[^a-z]|$)(?:\s*(以上|以下|以内|左右|上下|(?:${compareWords})(?!\s*${decimal})))?(?:\s*之间)?`,
   'gi'
@@ -188,11 +184,9 @@ function amount(raw: string, unit = ''): number {
   return Math.round(n * factor * 1e6) / 1e6
 }
 
-/** 条件里写明了「高」「面数」这类字段。资产名自带的数字（LOD1、10m、4k）不算。 */
+/** 条件里写明了「高」「面数」这类字段。资产名自带的数字（10m、4k）不算。 */
 export function namesField({ field, raw }: AssetConstraint): boolean {
-  if (field === 'nanite') return false
   if (field === 'pixels') return raw.includes('分辨率')
-  if (field === 'lods') return /lod数|lods/i.test(raw)
   return field.endsWith('Cm') ? new RegExp(distance, 'i').test(raw) : true
 }
 
@@ -221,7 +215,7 @@ export function removeAssetConstraint(query: string, index: number): string {
   if (!span) return query
   const input = query.normalize('NFKC')
   let { start, end } = span
-  // 尺寸按原文顺序解析。删掉中间的面数、Nanite 等，也可能让两个尺寸相邻。
+  // 尺寸按原文顺序解析。删掉中间的面数等，也可能让两个尺寸相邻。
   const left = spans.findLastIndex((s, i) => s.end <= start && constraints[i].field.endsWith('Cm'))
   const right = spans.findIndex((s, i) => s.start >= end && constraints[i].field.endsWith('Cm'))
   const before = spans[left]
@@ -271,6 +265,8 @@ function parseQuery(query: string, spans?: FilterSpan[]): DiscoveryQuery {
     offset: number,
     implicit?: string
   ): string => {
+    const key = fields[field.toLowerCase()]
+    if (!key) return raw
     const value = amount(a || b, a ? u || v : v)
     const said = comparison(word)
     const op = not && said ? negated[said] : said
@@ -280,7 +276,6 @@ function parseQuery(query: string, spans?: FilterSpan[]): DiscoveryQuery {
     if (!Number.isFinite(value) || !Number.isFinite(end)) return raw
     // 「一面墙」「地面2」里的「面」不是面数；「5000面」「低于一万面」才是
     if (field === '面' && !op && end < 100) return raw
-    const key = fields[field.toLowerCase()]
     constraints.push({
       field: key,
       raw: raw.trim(),
@@ -352,18 +347,6 @@ function parseQuery(query: string, spans?: FilterSpan[]): DiscoveryQuery {
     }
   )
   text = text
-    .replace(
-      /(?:(?:未|没有?|不(?:要|是|能|带|用)?|非|无|排除|去掉|(?<![a-z])(?:non-?|(?:not?|without)(?![a-z])))\s*(?:开启|启用|支持|使用|开|带|用)?了?|关闭了?|禁用了?|开启了?|启用了?|支持)?\s*nanite(?:(?:已|未|没有?)?(?:开启|启用|关闭|禁用))?/gi,
-      (raw, offset: number) => {
-        constraints.push({
-          field: 'nanite',
-          raw: raw.trim(),
-          op: '=',
-          value: /未|没|不|非|无|关闭|禁用|排除|去掉|no|without/i.test(raw) ? 0 : 1
-        })
-        return consume(raw, offset)
-      }
-    )
     .replace(pixelPattern, (raw, before, not, word, k, offset: number) => {
       const said = comparison(word)
       const op = before || not ? said && negated[said] : (said ?? '=')
@@ -372,7 +355,8 @@ function parseQuery(query: string, spans?: FilterSpan[]): DiscoveryQuery {
       return consume(raw, offset)
     })
     .replace(/(?:不要|排除|去掉|without\s+)(?:单独的?|独立的?)?([^,，。;；]+)/gi, (_, s) => {
-      exclude.push(s.trim())
+      // 「不要」后面还没打字：空词会把所有资产都排除掉
+      if (s.trim()) exclude.push(s.trim())
       return ' '
     })
   text = text

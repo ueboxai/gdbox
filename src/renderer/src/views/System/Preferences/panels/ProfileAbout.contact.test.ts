@@ -59,6 +59,6 @@ it('opens the issue chooser', async () => {
   const open = vi.spyOn(window, 'open').mockReturnValue(null)
   const wrapper = mountAbout()
   await clickButton(wrapper, 'profile.about.reportIssue')
-  expect(open).toHaveBeenCalledWith('https://github.com/ueboxai/uebox/issues/new/choose', '_blank')
+  expect(open).toHaveBeenCalledWith('https://github.com/ueboxai/gdbox/issues/new/choose', '_blank')
   wrapper.unmount()
 })

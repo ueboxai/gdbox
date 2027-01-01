@@ -521,7 +521,7 @@
               :list-generation="listGeneration"
               :ensure-files-loaded="ensureFilesLoaded"
               :selection-scope="selectionScope"
-              :has-query="!!filterForm.keyword?.trim() || activeFilterCount > 0"
+              :has-query="!!filterForm.keyword?.trim() || activeFilterCount > 0 || activeSmart"
               @similar="findSimilar"
               @import-files="handleUploadFiles"
               @import-folder="handleUploadFolder"
@@ -3531,6 +3531,8 @@ function dropPicture(event: DragEvent): void {
   if (!canFindByImage.value || !file) return
   event.preventDefault()
   event.stopPropagation()
+  // 事件不再往上走，`handleDrop` 收不到，遮罩在这里收
+  hideDragOverlay()
   pickImage(file)
 }
 
@@ -3940,7 +3942,8 @@ const performSearchWithPagination = async (isLoadMore = false): Promise<void> =>
 async function queryDiscovery(criteria: ListCriteria): Promise<SearchedAssetRow[]> {
   const token = browseListRequestToken
   try {
-    const result = await discoveryAPI.find(criteria, reference.value)
+    // 收藏视图不带 limit，要的是全部；不写明的话主进程只回 100 条
+    const result = await discoveryAPI.find({ limit: 10000, ...criteria }, reference.value)
     if (!isStaleListRequest(token)) {
       searchSummary.value =
         t('assetDiscovery.found', { n: result.total }) +
@@ -3950,11 +3953,12 @@ async function queryDiscovery(criteria: ListCriteria): Promise<SearchedAssetRow[
     }
     return result.rows
   } catch (error) {
-    if (!isStaleListRequest(token) && !isCancelledQuery(error)) {
+    // 「加载更多」失败也往外抛：回空数组会被当成已经到底，剩下的结果再也翻不到
+    if (isCancelledQuery(error) || criteria.offset) throw error
+    if (!isStaleListRequest(token)) {
       searchSummary.value = t(discoveryError(error))
       void discoveryBar.value?.update()
     }
-    if (isCancelledQuery(error)) throw error
     return []
   }
 }
@@ -6866,6 +6870,11 @@ const handleBaiduyunDragLeave = (): void => {
 
 const isDragOver = ref(false)
 const dragLeaveTimer = ref<NodeJS.Timeout | null>(null)
+function hideDragOverlay(): void {
+  if (dragLeaveTimer.value) clearTimeout(dragLeaveTimer.value)
+  dragLeaveTimer.value = null
+  isDragOver.value = false
+}
 
 // 拖拽事件处理
 const handleDragEnter = (e: DragEvent) => {
@@ -6939,11 +6948,7 @@ const handleDrop = async (e: DragEvent) => {
   e.stopPropagation()
 
   // 清除定时器并立即关闭遮罩
-  if (dragLeaveTimer.value) {
-    clearTimeout(dragLeaveTimer.value)
-    dragLeaveTimer.value = null
-  }
-  isDragOver.value = false
+  hideDragOverlay()
 
   // 仅在本地资产模式下处理拖拽导入，百度网盘/WebDAV等模式不处理
   if (assetViewStore.mode !== 'assets') {

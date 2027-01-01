@@ -56,10 +56,12 @@ it('never opens network databases when searching local assets only', async () =>
   vaultManager.getAllVaults.mockReturnValue([
     DEFAULT_VAULT,
     { ...AIGC_VAULT, vaultType: 'network' },
-    { id: 'unc', path: '//nas/media' }
+    { id: 'unc', name: 'NAS', path: '//nas/media' }
   ])
-  await runAcrossVaults('all', () => [], { localOnly: true })
+  const { notLocal } = await runAcrossVaults('all', () => [], { localOnly: true })
   expect(vaultManager.withVaultDatabase.mock.calls.map((call) => call[0])).toEqual(['v_default'])
+  // 没搜的要报出来，不然「没搜」会被说成「没有」
+  expect(notLocal).toEqual(['AIGC 资产库', 'NAS'])
 })
 
 describe('runAcrossVaults：跨库搜索关着（默认）', () => {

@@ -49,6 +49,8 @@ export interface VaultScopeResult<T> {
    * 而用户的东西可能好好待在另一个库里。
    */
   skippedVaults?: string[]
+  /** 只搜本地时跳过的网络库。同样要回给模型 */
+  notLocal?: string[]
 }
 
 /** `vault` 参数的两个保留字 */
@@ -155,13 +157,16 @@ export async function runAcrossVaults<T>(
   if (error) return { runs: [], error }
 
   const runs: VaultRun<T>[] = []
+  const notLocal: string[] = []
   for (const vault of targets) {
     // Local-only searches must not even open a network vault's database.
     if (
       options.localOnly &&
       (vault.vaultType === 'network' || /^(?:\\\\|\/\/|https?:)/i.test(vault.path))
-    )
+    ) {
+      notLocal.push(vault.name)
       continue
+    }
     try {
       runs.push({
         vault,
@@ -171,7 +176,11 @@ export async function runAcrossVaults<T>(
       runs.push({ vault, error: err instanceof Error ? err.message : String(err) })
     }
   }
-  return skippedVaults ? { runs, skippedVaults } : { runs }
+  return {
+    runs,
+    ...(skippedVaults ? { skippedVaults } : {}),
+    ...(notLocal.length ? { notLocal } : {})
+  }
 }
 
 /**

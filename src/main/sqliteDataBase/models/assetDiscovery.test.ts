@@ -47,8 +47,6 @@ describe('local asset discovery', () => {
     'width > 1m, under 2m door',
     '高度大于1米，宽度大于1米，小于2米的门',
     '宽度1米的窗，宽度大于2米，小于3米的门',
-    '宽3米Nanite的门',
-    '2mNanite的门',
     '宽度1米 5000面 小于3米的门',
     '宽度大于1米，小于3米 Nanite 小于3米，低于1米的门',
     'width > 1m 4k less than 3m door',
@@ -62,7 +60,6 @@ describe('local asset discovery', () => {
     '4K材质槽2个 LOD 3的门',
     '1个材质槽 5000面以下的门',
     '4k4K贴图 LOD3的门',
-    '4K 不要Nanite LOD3的门',
     '高3米宽2米LOD 3的门',
     '宽度大于1米，小于2米，长度大于1米，小于2米的门',
     '宽度大于1米，小于2米 5000面 4K贴图 Nanite'
@@ -96,14 +93,33 @@ describe('local asset discovery', () => {
     expect(parseAssetQuery(removeAssetConstraint(query, 2)).constraints).toMatchObject(first)
   })
 
-  it.each(['LOD3', 'LOD 3', 'LOD数量3', 'lods 3'])('4K 和 %s 是独立条件', (lod) => {
+  it.each(['LOD3', 'LOD 3', 'LOD数量3', 'lods 3'])('4K 和 %s 互不干扰，LOD 留在搜索词里', (lod) => {
     const query = parseAssetQuery(`4K ${lod}的门`)
-    expect(query.text).toBe('门')
-    expect(query.constraints).toMatchObject([
-      { field: 'lods', op: '=', value: 3 },
-      { field: 'pixels', op: '=', value: 4096 }
-    ])
+    expect(query.text).toBe(`${lod}的门`)
+    expect(query.constraints).toMatchObject([{ field: 'pixels', op: '=', value: 4096 }])
   })
+
+  // glTF 里没有这几样，当成条件就永远没有结果
+  it.each(['Tree_LOD1', 'nanite rock', 'LOD数量3', '碰撞体2个', 'collisions 2', '宽3米Nanite的门'])(
+    '「%s」里量不出来的词不当条件',
+    (query) => {
+      const fields = parseAssetQuery(query).constraints.map((c) => c.field)
+      expect(fields.filter((f) => f !== 'xCm')).toEqual([])
+      expect(parseAssetQuery(query).text).toMatch(/lod|nanite|碰撞体|collisions/i)
+    }
+  )
+  it('LOD 的数字不会被后面的字段抢走', () => {
+    expect(parseAssetQuery('LOD 3 材质槽2个').constraints).not.toContainEqual(
+      expect.objectContaining({ value: 3 })
+    )
+  })
+
+  it.each(['椅子 不要 ', '椅子，不要 ，木头', '椅子 不要单独 高度超过3米'])(
+    '「%s」还没写完排除什么，不排除任何东西',
+    (query) => {
+      expect(parseAssetQuery(query).exclude).toEqual([])
+    }
+  )
 
   it.each([
     ['3米以上 5000面以内的树', 'zCm', '>=', 300, 'triangles', '<=', 5000],
@@ -156,8 +172,7 @@ describe('local asset discovery', () => {
     ['3个材质槽', '', 'materials', '=', 3],
     ['4K贴图', '贴图', 'pixels', '=', 4096],
     ['面数小于5千的树', '树', 'triangles', '<', 5000],
-    ['分辨率不低于4K的贴图', '贴图', 'pixels', '>=', 4096],
-    ['未开启Nanite的石头', '石头', 'nanite', '=', 0]
+    ['分辨率不低于4K的贴图', '贴图', 'pixels', '>=', 4096]
   ])('parses %s', (query, text, field, op, value) => {
     expect(parseAssetQuery(String(query))).toMatchObject({
       text,
@@ -213,13 +228,7 @@ describe('local asset discovery', () => {
     ['lamp not over 3m', 'lamp', 'zCm', '<=', 300],
     ['volcano over 3m', 'volcano', 'zCm', '>', 300],
     ['别高于3米的路灯', '路灯', 'zCm', '<=', 300],
-    ['特别高超过5米的塔', '特别 塔', 'zCm', '>', 500],
-    ['非Nanite的石头', '石头', 'nanite', '=', 0],
-    ['没开Nanite的石头', '石头', 'nanite', '=', 0],
-    ['Nanite未开启的石头', '石头', 'nanite', '=', 0],
-    ['rock without nanite', 'rock', 'nanite', '=', 0],
-    ['non-nanite rock', 'rock', 'nanite', '=', 0],
-    ['piano nanite', 'piano', 'nanite', '=', 1]
+    ['特别高超过5米的塔', '特别 塔', 'zCm', '>', 500]
   ])('「%s」里的否定词把条件反过来', (query, text, field, op, value) => {
     expect(parseAssetQuery(query)).toMatchObject({
       text,
@@ -240,7 +249,7 @@ describe('local asset discovery', () => {
     ['SM_NaniteRock', false],
     ['3米高的路灯', true],
     ['面数低于一万的椅子', true],
-    ['LOD数量3的房子', true],
+    ['LOD数量3的房子', false],
     ['分辨率4k的贴图', true]
   ])('%s 是否写明字段：%s', (query, expected) => {
     expect(parseAssetQuery(query).constraints.some(namesField)).toBe(expected)

@@ -264,6 +264,17 @@ describe('reference board page', () => {
     expect(JSON.parse(raw).picks).toMatchObject([{ id: 'V2', start: 14.34, end: 18.1 }])
   })
 
+  it('视频信息没读出来时不记起点，收藏的内容能传给主进程', async () => {
+    const w = render()
+    await w.findAll('.expand')[2].trigger('click')
+    const media = detail().get('.movie video')
+    Object.defineProperty(media.element, 'duration', { value: NaN, configurable: true })
+    await button(detail(), '设为起点').trigger('click')
+    expect(w.emitted('edit')).toBeUndefined()
+    await button(detail(), '收藏到资产库').trigger('click')
+    expect(structuredClone(w.emitted('collect')![0][0])).toMatchObject([{ id: 'V3' }])
+  })
+
   it('keeps selections across filters and supports changing your mind without opening the editor', async () => {
     const w = render()
     await w.get('.surface').trigger('click')

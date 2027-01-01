@@ -170,6 +170,32 @@ it.each(['button', 'contextmenu', 'dblclick', 'keydown.enter'])(
   }
 )
 
+it('回车按在试玩按钮上不打开编辑器，按住回车也只打开一个', async () => {
+  getProjects.mockResolvedValue({
+    success: true,
+    data: [{ projectKey: 'one', projectName: 'Demo', originPath: 'D:/Demo/project.godot' }]
+  } as ProjectsResult)
+  const originalInvoke = window.api.invoke
+  const invoke = vi.fn().mockResolvedValue({ success: true })
+  window.api.invoke = invoke as typeof window.api.invoke
+  const opened = (): number => invoke.mock.calls.filter(([c]) => c === 'shell:openProject').length
+  try {
+    mount()
+    await flushPromises()
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    wrapper.get('.play-game-btn').element.dispatchEvent(event)
+    await flushPromises()
+    expect(event.defaultPrevented).toBe(false)
+    expect(opened()).toBe(0)
+
+    for (let i = 0; i < 3; i++) await wrapper.get('.project-card').trigger('keydown.enter')
+    await flushPromises()
+    expect(opened()).toBe(1)
+  } finally {
+    window.api.invoke = originalInvoke
+  }
+})
+
 it('offers an import button when the library is empty', async () => {
   getProjects.mockResolvedValue({ success: true, data: [] })
   mount()

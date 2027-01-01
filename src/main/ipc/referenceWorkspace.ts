@@ -14,8 +14,10 @@ import {
 import { basename, extname, isAbsolute, join, resolve } from 'node:path'
 import { z } from 'zod'
 import {
+  referenceFileKind as kindOf,
   referenceUses,
   type ReferenceCandidate,
+  type ReferenceWorkspace,
   type WorkspaceResult
 } from '../../shared/referenceBoard'
 import { referenceMedia } from '../../shared/referencePlayback'
@@ -26,6 +28,7 @@ import {
 } from '../../shared/aigcReferenceLibrary'
 import { checkNavigationUrl } from '../services/agentBrowser/urlPolicy'
 import { searchReferences } from '../services/referenceSearch'
+import { logger } from '../services/logger'
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/)
 const text = z.string().max(4096)
@@ -69,9 +72,11 @@ const board = z.object({
     .optional()
 })
 const workspace = z.object({ current: id, boards: z.array(board).min(1).max(100) })
+/** 每一项先不验，由 usable 逐项判断，坏一项不连累别的 */
+const stored = z.looseObject({ boards: z.array(z.looseObject({ items: z.array(z.unknown()) })) })
 const request = z.discriminatedUnion('action', [
   z.object({ action: z.literal('load') }),
-  z.object({ action: z.literal('save'), workspace }),
+  z.object({ action: z.literal('save'), workspace: stored }),
   z.object({ action: z.literal('import'), paths: z.array(text).min(1).max(300) }),
   z.object({
     action: z.literal('search'),
@@ -91,11 +96,6 @@ function publicLink(source: string): boolean {
     !/[\r\n]/.test(source)
   )
 }
-function kindOf(file: string): ReferenceCandidate['kind'] | undefined {
-  if (/\.(jpg|jpeg|png|bmp|webp|gif|avif)$/i.test(file)) return 'image'
-  if (/\.(mp4|m4v|webm|mov|ogv)$/i.test(file)) return 'video'
-  return undefined
-}
 function allowedFile(file: string): boolean {
   return isAbsolute(file) && !/^[\\/]{2}/.test(file) && !file.slice(2).includes(':')
 }
@@ -109,6 +109,58 @@ function validItem(entry: ReferenceCandidate, root: string): boolean {
       (/^[a-f0-9]{64}\.jpg$/.test(basename(entry.preview)) &&
         resolve(entry.preview) === join(root, 'previews', basename(entry.preview))))
   )
+}
+
+/** 预览图挪了位置（换电脑、换用户）就认现在的目录，路径里只有文件名算数 */
+function relocate(entry: ReferenceCandidate, root: string): ReferenceCandidate {
+  const [folder, name] = entry.preview?.split(/[\\/]/).slice(-2) ?? []
+  if (entry.origin !== 'web' || folder !== 'previews' || !name) return entry
+  return { ...entry, preview: join(root, 'previews', name) }
+}
+function usable(
+  raw: z.infer<typeof stored>,
+  root: string
+): { state: ReferenceWorkspace; skipped: number } {
+  let skipped = 0
+  const boards = raw.boards.map((entry) => ({
+    ...entry,
+    items: entry.items.flatMap((value) => {
+      const parsed = item.safeParse(value)
+      const found = parsed.success ? relocate(parsed.data, root) : undefined
+      if (found && validItem(found, root)) return [found]
+      skipped++
+      return []
+    })
+  }))
+  const state = workspace.parse({ ...raw, boards })
+  if (!state.boards.some((b) => b.id === state.current)) throw new Error('Invalid workspace')
+  return { state, skipped }
+}
+async function writeWorkspace(
+  root: string,
+  file: string,
+  state: ReferenceWorkspace
+): Promise<void> {
+  await mkdir(root, { recursive: true })
+  const temp = file + '.' + randomUUID() + '.tmp'
+  try {
+    await writeFile(temp, JSON.stringify(state), { flag: 'wx' })
+    await rename(temp, file)
+  } finally {
+    await unlink(temp).catch(() => undefined)
+  }
+}
+/** 坏掉的那几项跳过，别的照常打开。跳过之前先留一份原件 */
+async function readWorkspace(root: string, file: string, json: string): Promise<WorkspaceResult> {
+  const { state, skipped } = usable(stored.parse(JSON.parse(json)), root)
+  if (!skipped) return { workspace: state }
+  await copyFile(file, `${file}.${Date.now()}.bak`)
+  logger.warn(`[ReferenceWorkspace] ${skipped} 项读不出来，原件已备份`)
+  // 写回去，不然每次打开都再备份、再提示一遍
+  await writeWorkspace(root, file, state).catch((error: unknown) =>
+    logger.warn(`[ReferenceWorkspace] 去掉坏项后没能存回去：${String(error)}`)
+  )
+  return { workspace: state, skipped }
 }
 
 async function localCandidate(file: string): Promise<ReferenceCandidate> {
@@ -218,31 +270,17 @@ async function collect(entry: ReferenceCandidate, root: string): Promise<boolean
 export async function referenceWorkspace(root: string, raw: unknown): Promise<WorkspaceResult> {
   const data = request.parse(raw)
   const file = join(root, 'workspace.json')
-  if (data.action === 'load' || data.action === 'save') {
-    let state
-    if (data.action === 'load') {
-      const json = await readFile(file, 'utf8').catch((e: NodeJS.ErrnoException) => {
-        if (e.code === 'ENOENT') return undefined
-        throw e
-      })
-      if (json === undefined) return {}
-      state = workspace.parse(JSON.parse(json))
-    } else state = data.workspace
-    if (
-      !state.boards.some((b) => b.id === state.current) ||
-      state.boards.some((b) => b.items.some((entry) => !validItem(entry, root)))
-    )
-      throw new Error('Invalid workspace')
-    if (data.action === 'load') return { workspace: state }
-    await mkdir(root, { recursive: true })
-    const temp = file + '.' + randomUUID() + '.tmp'
-    try {
-      await writeFile(temp, JSON.stringify(state), { flag: 'wx' })
-      await rename(temp, file)
-    } finally {
-      await unlink(temp).catch(() => undefined)
-    }
-    return {}
+  if (data.action === 'load') {
+    const json = await readFile(file, 'utf8').catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT') return undefined
+      throw e
+    })
+    return json === undefined ? {} : readWorkspace(root, file, json)
+  }
+  if (data.action === 'save') {
+    const { state, skipped } = usable(data.workspace, root)
+    await writeWorkspace(root, file, state)
+    return skipped ? { skipped } : {}
   }
   if (data.action === 'search') {
     const explicit = /^https?:\/\//i.test(data.query)

@@ -13,10 +13,13 @@ function handlers(file: string, names: string[], context: Record<string, unknown
   const source = parse(readFileSync(`src/renderer/src/${file}`, 'utf8')).descriptor.scriptSetup!
     .content
   const ast = ts.createSourceFile('handlers.ts', source, ts.ScriptTarget.Latest, true)
-  const declarations = ast.statements.filter(
-    (statement) =>
-      ts.isVariableStatement(statement) &&
-      statement.declarationList.declarations.some((item) => names.includes(item.name.getText(ast)))
+  const declarations = ast.statements.filter((statement) =>
+    ts.isFunctionDeclaration(statement)
+      ? names.includes(statement.name?.text ?? '')
+      : ts.isVariableStatement(statement) &&
+        statement.declarationList.declarations.some((item) =>
+          names.includes(item.name.getText(ast))
+        )
   )
   const code = ts.transpileModule(declarations.map((item) => item.getText(ast)).join('\n;\n'), {
     compilerOptions: { target: ts.ScriptTarget.ES2022 }
@@ -137,5 +140,61 @@ describe('头脑风暴卡片底色', () => {
       {}
     )
     expect(STUDIO_TOOL_TINTS.brainstorm).toMatch(/var\(--color-/)
+  })
+})
+
+describe('智能搜索', () => {
+  const find = vi.fn()
+  const { queryDiscovery } = handlers('views/AssetManagement/index.vue', ['queryDiscovery'], {
+    browseListRequestToken: 1,
+    discoveryAPI: { find },
+    reference: ref(),
+    searchSummary: ref(''),
+    discoveryBar: ref(),
+    isStaleListRequest: () => false,
+    isCancelledQuery: () => false,
+    discoveryError: () => 'error',
+    t: (key: string) => key
+  })
+
+  it('收藏视图不分页，要取全部结果', async () => {
+    find.mockResolvedValue({ rows: [], total: 230, status: {} })
+    await queryDiscovery({ favoriteStatus: 'favorite' })
+    expect(find.mock.calls[0][0].limit).toBeGreaterThan(230)
+    await queryDiscovery({ limit: 50, offset: 0 })
+    expect(find.mock.calls[1][0].limit).toBe(50)
+  })
+
+  it('加载更多失败不能当成已经到底', async () => {
+    find.mockRejectedValue(new Error('busy'))
+    await expect(queryDiscovery({ limit: 50, offset: 50 })).rejects.toThrow('busy')
+    await expect(queryDiscovery({ limit: 50, offset: 0 })).resolves.toEqual([])
+  })
+
+  it('把图片拖到搜索框后，导入遮罩收起来', () => {
+    const isDragOver = ref(true)
+    const pickImage = vi.fn()
+    const { dropPicture } = handlers(
+      'views/AssetManagement/index.vue',
+      ['dropPicture', 'hideDragOverlay'],
+      { isDragOver, pickImage, dragLeaveTimer: ref(null), canFindByImage: ref(true) }
+    )
+    const file = new File([''], 'a.png')
+    dropPicture({
+      dataTransfer: { files: [file] },
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn()
+    })
+    expect(pickImage).toHaveBeenCalledWith(file)
+    expect(isDragOver.value).toBe(false)
+  })
+
+  it('高度不显示浮点误差', () => {
+    const { factsLabel } = handlers(
+      'views/AssetManagement/components/AssetFileList.vue',
+      ['factsLabel'],
+      { t: (key: string) => key }
+    )
+    expect(factsLabel({ facts: { zCm: 100.7 } })).toBe('≈ 1.007 m')
   })
 })

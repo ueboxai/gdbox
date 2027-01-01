@@ -33,6 +33,13 @@ export interface ReferenceBoard {
   unavailable?: number
 }
 
+/** Files every board accepts. Anything else would make the whole workspace unsavable. */
+export function referenceFileKind(file: string): ReferenceKind | undefined {
+  if (/\.(jpe?g|png|bmp|webp|gif|avif)$/i.test(file)) return 'image'
+  if (/\.(mp4|m4v|webm|mov|ogv|mkv)$/i.test(file)) return 'video'
+  return undefined
+}
+
 /** Personal boards are separate from project-specific, immutable Agent decisions. */
 export interface ReferenceWorkspace {
   current: string
