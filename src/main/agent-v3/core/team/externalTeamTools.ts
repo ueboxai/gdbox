@@ -70,7 +70,6 @@ import { createBoardTool, createSnapshotTool, formatMail, renderBoard } from './
 import { carryOverTasks, formatBoardCarryOver } from './boardRecap'
 import { startTeamRound } from './teamSession'
 
-
 /** 调用方不能发 `_meta` 时，把通行证放进参数用的那个键 */
 export const TEAM_SEAT_ARG = 'team_seat'
 
