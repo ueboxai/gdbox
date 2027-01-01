@@ -576,7 +576,7 @@
     "warnings": 0
   },
   "src/renderer/src/views/Assistant/composables/agentCompletionHandlers.ts": {
-    "errors": 11,
+    "errors": 10,
     "warnings": 0
   },
   "src/renderer/src/views/Assistant/composables/agentControlHandlers.ts": {
