@@ -11,6 +11,7 @@ import {
   PhHardDrives,
   PhSphere,
   PhHouse,
+  PhImages,
   PhFolders,
   PhPlus,
   PhPushPin,
@@ -109,6 +110,10 @@ const getTabIcon = (path: string): Component => {
     return PhStorefront
   }
   // 资产库 (与 routeUtils.ts 保持一致)
+  if (path.includes('reference-board')) {
+    return PhImages
+  }
+
   if (path.includes('asset-management')) {
     return PhCube
   }
