@@ -420,6 +420,17 @@ describe('僵尸连接', () => {
     await waitForConnections(0)
   })
 
+  it('读不到就算了的短请求一起超时：编辑器只是卡住了，不断开', async () => {
+    await connectPlugin()
+    await waitForConnections(1)
+    await Promise.allSettled(
+      Array.from({ length: 7 }, () =>
+        service.callRequest('editor.get_focus_context', {}, undefined, 30, undefined, true)
+      )
+    )
+    expect(service.getConnectionCount()).toBe(1)
+  })
+
   it('还有请求在路上（长操作占着游戏线程）时超时不算，不断开', async () => {
     await connectPlugin()
     await waitForConnections(1)

@@ -352,6 +352,23 @@ describe('Sky 认控件', () => {
       expect(await finder().at({ x: -880, y: 210 })).toMatchObject({ name: '保存', role: 'button' })
     })
 
+    it('一排菜单读成一行：位置是指着的那一处，不是整行的中间，过一会儿重读也不变', async () => {
+      vi.useFakeTimers()
+      rows = [EDITOR]
+      ueReply = { code: 404 }
+      // 整行占 x 0~400
+      ocrLines = '200,20,400,24 场景项目调试编辑器帮助'
+      const it = finder()
+      const hit = (await it.at({ x: 30, y: 16 }))!
+      expect(hit).toMatchObject({ source: 'ocr', name: '场景项目调试编辑器帮助' })
+      expect(hit.rect.x + hit.rect.width / 2).toBe(30)
+      vi.advanceTimersByTime(3500)
+      expect(await it.track(hit)).toMatchObject({ rect: hit.rect })
+      vi.advanceTimersByTime(3500)
+      ocrLines = ''
+      expect(await it.track(hit)).toBeUndefined()
+    })
+
     it('空白处、桌面上什么都没有，回 undefined', async () => {
       expect(await finder().at({ x: -500, y: 300 })).toBeUndefined()
       expect(await finder().at({ x: 5000, y: 300 })).toBeUndefined()

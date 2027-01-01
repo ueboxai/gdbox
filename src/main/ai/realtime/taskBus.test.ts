@@ -930,6 +930,59 @@ describe('createVoiceTaskBus', () => {
     expect(bus.pendingApproval(id)?.toolCallId).toBe('call-approve')
   })
 
+  it('Sky 开着时审批只能点卡片：不问同不同意，口头同意也转不过去', () => {
+    bus = createVoiceTaskBus({
+      announce: (notice) => {
+        announced.push(notice)
+        spoken.push(notice.speech)
+      },
+      startRun: () => true,
+      floor: () => floor,
+      toolRisk,
+      now: () => clock,
+      approveOnScreen: () => true
+    })
+    const id = register()
+    expect(bus.waitingOnScreen(id)).toBeUndefined()
+    const approval = { sessionId: SESSION, toolCallId: 'call-approve' }
+    bus.onSignal({
+      type: 'approval',
+      ...approval,
+      toolName: 'delete_file',
+      risk: 'high',
+      allowAlways: true
+    })
+    expect(spoken.at(-1)).toContain('delete_file')
+    expect(spoken.at(-1)).toContain('确认卡片')
+    expect(spoken.at(-1)).not.toContain('同意还是不做')
+    expect(announced.at(-1)?.context).not.toContain(APPROVE_TASK)
+    expect(bus.waitingOnScreen(id)).toContain('转不过去')
+    bus.onSignal({ type: 'approval-settled', ...approval })
+    expect(bus.waitingOnScreen(id)).toBeUndefined()
+  })
+
+  it('参考板只能在屏幕上选：念的是去哪选，不让模型把下一句当答案', () => {
+    const id = register()
+    bus.onSignal({
+      type: 'question',
+      sessionId: SESSION,
+      toolCallId: 'call-board',
+      questions: [
+        {
+          header: '参考',
+          question: '森林色调',
+          multiSelect: true,
+          options: [],
+          referenceBoard: { title: '森林色调', items: [] }
+        }
+      ]
+    })
+    expect(spoken.at(-1)).toContain('请在主窗口的参考板上选')
+    expect(announced.at(-1)?.context).not.toContain('answer_question')
+    expect(bus.waitingOnScreen(id)).toContain('参考板')
+    expect(describeTask(bus.find(id))).toContain('参考板')
+  })
+
   it('审批在界面上被点掉之后，语音这边不再认为有人在等', () => {
     const id = register()
     bus.onSignal({

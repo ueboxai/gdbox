@@ -12,6 +12,7 @@ import { z } from 'zod'
 
 import { defineTool, type UnrealAgentTool } from '../defineTool'
 import { callEditor } from '../editorRpc'
+import { withPartialHeadline } from '../partialResult'
 
 interface EditorNode {
   path: string
@@ -124,8 +125,15 @@ export function createEditorSelectTool(): UnrealAgentTool<unknown> {
         paths: args.paths
       })
       const missing = args.paths.filter((p) => !selected.includes(p))
+      if (!selected.length) {
+        throw new Error(`Nothing was selected; not found in the open scene: ${missing.join(', ')}.`)
+      }
       return {
-        text: `Selected ${selected.join(', ') || 'nothing'}${missing.length ? `; not found: ${missing.join(', ')}` : ''}.`
+        text: withPartialHeadline(
+          `Selected ${selected.join(', ')}.`,
+          { succeeded: selected.length, failed: missing.length, unit: '个节点' },
+          missing.map((item) => ({ item, reason: 'not found in the open scene' }))
+        )
       }
     }
   })

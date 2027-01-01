@@ -4,7 +4,7 @@ extends EditorPlugin
 ## GDBox Link：把 Godot 编辑器连到 GDBox。
 ##
 ## GDBox 是服务端（本机 17870 端口，被占用时换一个并写进 ~/.gdbox/bridge.json），
-## 插件主动连过去、断了每 3 秒重连。
+## 插件主动连过去、断了每 3 秒重连。连着别的端口时发现登记的端口能连上，就换过去。
 ## 连上先报一次工程信息（project.info），之后每 10 秒一次心跳。
 ## 只回答 GDBox 的请求，不会自己改工程。
 ##
@@ -24,20 +24,25 @@ var _ws := WebSocketPeer.new()
 var _last_state := WebSocketPeer.STATE_CLOSED
 var _retry_in := 0.0
 var _heartbeat_in := 0.0
-## 上次照着连过的登记端口，0 是没有
-var _tried_port := 0
-## 上次连接时登记的端口
-var _seen_port := 0
+## 这次连的端口
+var _port := 0
+## 上次照着登记的端口连、没连上，0 是没有
+var _failed_port := 0
+## 连着别的端口时，另开一路去试登记的端口。试通了才换，所以登记作废时不会断线
+var _probe: WebSocketPeer = null
+var _probe_port := 0
+var _probe_left := 0.0
 var _context_menu: EditorContextMenuPlugin = null
+var _edit_log: RefCounted = null
 
 
 func _enter_tree() -> void:
-	_ws.inbound_buffer_size = 4 * 1024 * 1024
-	_ws.outbound_buffer_size = 4 * 1024 * 1024
 	# 文件系统面板右键「添加到 GDBox 资产库」（4.4 起才有右键菜单扩展点）
 	if ClassDB.class_exists("EditorContextMenuPlugin"):
 		_context_menu = load(get_script().resource_path.get_base_dir() + "/gdbox_context_menu.gd").new(self)
 		add_context_menu_plugin(EditorContextMenuPlugin.CONTEXT_SLOT_FILESYSTEM, _context_menu)
+	_edit_log = load(get_script().resource_path.get_base_dir() + "/gdbox_edit_log.gd").new(get_undo_redo(), _scene_history)
+	scene_changed.connect(_edit_log.scene_changed)
 	_open()
 
 
@@ -45,19 +50,54 @@ func _exit_tree() -> void:
 	if _context_menu:
 		remove_context_menu_plugin(_context_menu)
 		_context_menu = null
+	scene_changed.disconnect(_edit_log.scene_changed)
+	_edit_log = null
+	_probe = null
 	_send_event("project.closed", {"projectPath": _project_path()})
 	_ws.close()
 
 
+func _dial(port: int) -> WebSocketPeer:
+	var ws := WebSocketPeer.new()
+	ws.inbound_buffer_size = 4 * 1024 * 1024
+	ws.outbound_buffer_size = 4 * 1024 * 1024
+	ws.connect_to_url("ws://127.0.0.1:%d" % port)
+	return ws
+
+
 func _open() -> void:
-	_ws = WebSocketPeer.new()
-	_ws.inbound_buffer_size = 4 * 1024 * 1024
-	_ws.outbound_buffer_size = 4 * 1024 * 1024
-	# GDBox 崩溃时来不及删登记文件，所以登记的端口和默认端口轮着试
+	# 端口没人听时 Windows 上要等 30 秒才算失败，所以每次连都只给这么久，到点就换一个
+	_retry_in = RETRY_SECONDS
+	_probe = null
+	# GDBox 崩溃时来不及删登记文件，所以登记的端口没连上就试一次默认端口，再轮回来
 	var announced := _announced_port()
-	_seen_port = announced
-	_tried_port = announced if announced != _tried_port else 0
-	_ws.connect_to_url("ws://127.0.0.1:%d" % (_tried_port if _tried_port else DEFAULT_PORT))
+	_failed_port = announced if announced != _failed_port else 0
+	_port = _failed_port if _failed_port else DEFAULT_PORT
+	_ws = _dial(_port)
+
+
+## 默认端口上可能是别的系统账号的 GDBox，登记的端口才是自己的
+func _look_for_own_box() -> void:
+	var announced := _announced_port()
+	if _probe == null and announced and announced != _port:
+		_probe = _dial(announced)
+		_probe_port = announced
+		_probe_left = RETRY_SECONDS
+
+
+func _poll_probe(delta: float) -> void:
+	if _probe == null:
+		return
+	_probe.poll()
+	_probe_left -= delta
+	if _probe.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_ws.close()
+		_ws = _probe
+		_port = _probe_port
+		_last_state = WebSocketPeer.STATE_CLOSED
+		_probe = null
+	elif _probe_left <= 0.0 or _probe.get_ready_state() == WebSocketPeer.STATE_CLOSED:
+		_probe = null
 
 
 ## GDBox 登记的端口，没登记返回 0。写的一方是 src/main/services/websocket/bridgeAnnouncement.ts
@@ -72,27 +112,25 @@ func _announced_port() -> int:
 
 
 func _process(delta: float) -> void:
+	_poll_probe(delta)
 	_ws.poll()
 	var state := _ws.get_ready_state()
 	if state == WebSocketPeer.STATE_OPEN:
 		if _last_state != WebSocketPeer.STATE_OPEN:
 			_send_event("project.info", _project_info())
 			_heartbeat_in = HEARTBEAT_SECONDS
+			# 断开后重连还是先连登记的端口
+			_failed_port = 0
 		_heartbeat_in -= delta
 		if _heartbeat_in <= 0.0:
 			_heartbeat_in = HEARTBEAT_SECONDS
 			_send_event("system.heartbeat", {})
-			# 编辑器先开、GDBox 后开时，默认端口上可能是别的系统账号的 GDBox
-			var announced := _announced_port()
-			if announced and announced != _seen_port:
-				_ws.close()
+			_look_for_own_box()
 		while _ws.get_available_packet_count() > 0:
 			_handle(_ws.get_packet().get_string_from_utf8())
 	elif state != WebSocketPeer.STATE_CLOSING:
-		# 端口没人听时 Windows 上要等 30 秒才算失败，所以正在连的也到点就重来
 		_retry_in -= delta
 		if _retry_in <= 0.0:
-			_retry_in = RETRY_SECONDS
 			_open()
 	_last_state = state
 
@@ -216,8 +254,11 @@ func _dispatch(method: String, params: Dictionary) -> Dictionary:
 			return {"result": {"ok": true}}
 		"ui.process":
 			return {"result": {"pid": OS.get_process_id()}}
+		"ui.focused":
+			return {"result": _focused_field(int(params.get("hwnd", 0)))}
+		# Sky「看我做一遍」靠它知道用户改了什么
 		"ui.edits":
-			return {"result": {"entries": _edits(int(params.get("limit", 200)))}}
+			return {"result": {"entries": _edit_log.entries(int(params.get("limit", 200)))}}
 		_:
 			return {"code": 404, "error": "Unknown method: " + method}
 
@@ -235,22 +276,35 @@ func _open_asset(path: String) -> Dictionary:
 	return {"result": {"ok": true, "opened": not already}}
 
 
-## 撤销记录，从旧到新：当前场景的和全局的。Sky「看我做一遍」靠它知道用户改了什么
-func _edits(limit: int) -> Array:
-	var manager := get_undo_redo()
-	var histories := [EditorUndoRedoManager.GLOBAL_HISTORY]
+func _scene_history() -> int:
 	var root := EditorInterface.get_edited_scene_root()
-	if root:
-		histories.append(manager.get_object_history_id(root))
-	var entries := []
-	for history in histories:
-		var undo_redo := manager.get_history_undo_redo(history)
-		if undo_redo == null:
+	return get_undo_redo().get_object_history_id(root) if root else -1
+
+
+## 这个系统窗口里光标落在哪种输入框上。Sky 要全选换掉原值之前先问：
+## 脚本编辑器这类多行文本全选会抹掉用户的代码
+func _focused_field(hwnd: int) -> Dictionary:
+	var info := {"pid": OS.get_process_id(), "kind": "", "editable": false}
+	for id in DisplayServer.get_window_list():
+		if DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE, id) != hwnd:
 			continue
-		# 当前位置之后的是已经撤销掉的
-		for i in undo_redo.get_current_action() + 1:
-			entries.append({"id": "%d:%d" % [history, i], "title": undo_redo.get_action_name(i)})
-	return entries.slice(-limit)
+		var window := instance_from_id(DisplayServer.window_get_attached_instance_id(id)) as Window
+		if window == null:
+			break
+		# 单窗口模式下对话框画在主窗口里面，光标在它那边
+		if window.has_method("get_embedded_subwindows"):
+			for inner in window.call("get_embedded_subwindows"):
+				if inner.has_focus():
+					window = inner
+		var field := window.gui_get_focus_owner()
+		if field is LineEdit:
+			info["kind"] = "line"
+			info["editable"] = (field as LineEdit).editable
+		elif field is TextEdit:
+			info["kind"] = "text"
+			info["editable"] = (field as TextEdit).editable
+		break
+	return info
 
 
 func _status() -> Dictionary:

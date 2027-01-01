@@ -248,3 +248,20 @@ describe('等画面稳定', () => {
     ).rejects.toThrow('停')
   })
 })
+
+it('看不到的地方回「没看到」，马上回，不说没变：眼睛关着，或者动的是编辑器的对话框', async () => {
+  const eye = createSkyEye({
+    windowOnly: true,
+    display: () => 1,
+    capture: async () => ({ capture: { stop: () => undefined }, bounds: BOUNDS })
+  })
+  await eye.start()
+  const since = Date.now()
+  const dialog = { x: 900, y: 500, width: 300, height: 120 }
+  await expect(eye.settle({ since, within: dialog })).resolves.toMatchObject({ blind: true })
+  const main = eye.settle({ since, within: BOUNDS, timeoutMs: 500 })
+  await vi.advanceTimersByTimeAsync(600)
+  expect((await main).blind).toBeUndefined()
+  eye.stop()
+  await expect(eye.settle({ since })).resolves.toMatchObject({ changed: false, blind: true })
+})

@@ -1,9 +1,11 @@
 /** @vitest-environment node */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { SkyFrame } from '../../shared/sky'
+import { ViewRevoked } from './contracts'
+import { createSkyEye } from './eye'
 import { SkyMind, type MindCache } from './think'
 
-type Answer = { ms: number; later?: number; text?: string; error?: string }
+type Answer = { ms: number; later?: number; text?: string; error?: string; hang?: boolean }
 let answers: Record<string, Answer>
 const asked: { model: string; image: boolean; probe: boolean }[] = []
 
@@ -33,7 +35,7 @@ vi.mock('../ai/piCompletion', () => ({
         context: { systemPrompt: string; messages: { content: unknown }[] },
         { signal }: { signal: AbortSignal }
       ) => {
-        const { ms, text, error, later } = answers[id]
+        const { ms, text, error, later, hang } = answers[id]
         if (later !== undefined) answers[id] = { ms: later, text }
         const content = JSON.stringify(context.messages.at(-1)!.content)
         if (content.includes('在吗')) expect(context.systemPrompt).not.toContain('提示')
@@ -50,9 +52,12 @@ vi.mock('../ai/piCompletion', () => ({
           async *[Symbol.asyncIterator]() {
             await wait
             if (text && !signal.aborted) yield { type: 'text_delta', delta: text }
+            if (hang) {
+              await new Promise((resolve) => signal.addEventListener('abort', resolve))
+            }
           },
           result: async () => ({
-            stopReason: error ? 'error' : 'stop',
+            stopReason: error ? 'error' : signal.aborted ? 'aborted' : 'stop',
             errorMessage: error
           })
         }
@@ -62,6 +67,7 @@ vi.mock('../ai/piCompletion', () => ({
 }))
 
 const frame = { jpeg: new Uint8Array([1]) } as SkyFrame
+const screen = { x: 0, y: 0, width: 1, height: 1 }
 const say = 'say "在"\ndone\n'
 async function reply(mind: SkyMind, picture?: SkyFrame): Promise<string> {
   let text = ''
@@ -135,6 +141,26 @@ it('指定的模型这一次堵住了：同时再问一遍，谁先出字用谁'
   const lost = expect(reply(mind)).rejects.toThrow('没有回应')
   await vi.advanceTimersByTimeAsync(32_000)
   await lost
+})
+
+it('写到一半画面不许看了：抛错，不当成写完了，也不怪模型', async () => {
+  const last = { providerId: 'p', modelId: 'deepseek-flash', at: Date.now() }
+  const mind = await open({ load: async () => last, save: async () => undefined })
+  const eye = createSkyEye({
+    display: () => 1,
+    capture: async (_id, on) => {
+      on.change({ ratio: 1, area: screen, jpeg: new Uint8Array([1]), width: 1, height: 1 })
+      return { capture: { stop: () => undefined }, bounds: screen }
+    }
+  })
+  await eye.start()
+  answers['deepseek-flash'] = { ms: 1, text: 'say "在"\ntype "abc', hang: true }
+  const got = reply(mind, eye.latest())
+  setTimeout(() => eye.stop(), 30)
+  await expect(got).rejects.toBeInstanceOf(ViewRevoked)
+  answers['deepseek-flash'] = { ms: 1, text: say }
+  expect(await reply(mind)).toBe(say)
+  expect(asked.at(-1)).toMatchObject({ model: 'deepseek-flash' })
 })
 
 it('一个字没出就失败，换别的再问；都不行才报错', async () => {

@@ -56,7 +56,14 @@ it('聊天绑定 A 后，B 后连接也不能接管，断开只能重连 A', asy
   expect(new SkyTools().target()).toBeUndefined()
   expect(tools.target()?.connectionId).toBe('a')
   await tools.focus()
-  expect(callRequest).toHaveBeenLastCalledWith('editor.get_focus_context', {}, 'a', 1500)
+  expect(callRequest).toHaveBeenLastCalledWith(
+    'editor.get_focus_context',
+    {},
+    'a',
+    1500,
+    undefined,
+    true
+  )
   projects = [b]
   expect(tools.target()).toBeUndefined()
   expect(callRequest).toHaveBeenCalledOnce()

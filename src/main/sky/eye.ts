@@ -87,6 +87,9 @@ export function realChanges(seen: Seen[], since: number): Seen[] {
   )
 }
 
+const sameRect = (a: SkyRect, b: SkyRect | undefined): boolean =>
+  !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+
 const permissions = new WeakMap<SkyFrame, AbortSignal>()
 
 export function framePermission(frame: SkyFrame): AbortSignal | undefined {
@@ -103,7 +106,7 @@ export function createSkyEye(deps: EyeDeps): SkyEye {
   let running = false
   /** 每次开始、停止、换屏加一，旧的那路回来的东西一律不认 */
   let generation = 0
-  let current: { capture: EyeCapture; displayId: number } | undefined
+  let current: { capture: EyeCapture; displayId: number; bounds: SkyRect } | undefined
   let failures = 0
   let retry: ReturnType<typeof setTimeout> | undefined
   let follow: ReturnType<typeof setInterval> | undefined
@@ -191,7 +194,7 @@ export function createSkyEye(deps: EyeDeps): SkyEye {
         return
       }
       bounds = opened.bounds
-      current = { capture: opened.capture, displayId }
+      current = { capture: opened.capture, displayId, bounds }
       for (const change of early) onChange(displayId, bounds, change)
     } catch (error) {
       lost(error instanceof Error ? error.message : String(error))
@@ -251,11 +254,14 @@ export function createSkyEye(deps: EyeDeps): SkyEye {
       const deadline = now() + timeoutMs
       for (;;) {
         signal?.throwIfAborted()
+        // 只拍编辑器窗口时，它弹出来的对话框是另一个窗口，不在画面里
+        const elsewhere = deps.windowOnly && within && !sameRect(within, current?.bounds)
+        if (!running || elsewhere) return { changed: false, blind: true, frame: frames.at(-1) }
         const real = realChanges(seen, since).filter((item) => touches(item, within))
         const last = real.at(-1)?.at
         const at = now()
         const quietAt = last === undefined ? Infinity : last + quietMs
-        if (!running || at >= deadline || at >= quietAt) {
+        if (at >= deadline || at >= quietAt) {
           return { changed: last !== undefined, frame: frames.at(-1) }
         }
         await new Promise<void>((resolve) => {

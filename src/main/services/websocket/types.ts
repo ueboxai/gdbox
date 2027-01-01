@@ -145,13 +145,15 @@ export interface IWebSocketService {
    * @param clientId 目标客户端ID
    * @param timeout 超时时间（毫秒）
    * @param signal 中止信号。已中止就不发；发出后中止则当场作废这条请求
+   * @param optional 读不到也不要紧的短请求。它超时不算这条连接不答话
    */
   callRequest<T>(
     method: string,
     payload: unknown,
     clientId?: string,
     timeout?: number,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    optional?: boolean
   ): Promise<T>
 
   /**

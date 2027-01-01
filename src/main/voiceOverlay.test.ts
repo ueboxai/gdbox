@@ -186,7 +186,7 @@ it('只允许控制条拖动，收起再展开保留位置，退出不唤起聊�
     expect(captions.getBounds()).toMatchObject({ skipTaskbar: true, focusable: false })
     if (process.platform === 'win32') {
       expect(bar.setAppDetails).toHaveBeenCalledWith(
-        expect.objectContaining({ appId: 'com.unreal.agent.sky' })
+        expect.objectContaining({ appId: 'com.gdbox.app.sky' })
       )
     }
     expect(captions.setIgnoreMouseEvents).toHaveBeenCalledWith(true)

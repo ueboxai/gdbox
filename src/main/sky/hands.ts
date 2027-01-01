@@ -1,7 +1,7 @@
 import type { SkyRect, SkyTarget, SkyWindow } from '../../shared/sky'
 import type { DriverResult } from '../agent-v3/capabilities/computerUse/driver'
 import type { SkyActResult, SkyHands, SkyTakeover } from './contracts'
-import { front, inside, isBox, readWindows, topAt } from './windows'
+import { front, inside, isBox, readWindows, topAt, GODOT_APP } from './windows'
 
 /**
  * Sky 的手：在别的程序窗口里点、打字、按键、滚动、拖。
@@ -33,6 +33,12 @@ export interface SkyHandResult extends SkyActResult {
   state: 'done' | 'sent' | 'failed'
 }
 
+/** 光标落在哪种输入框里。`line` 单行，`text` 多行（脚本编辑器、多行属性），空串是没落进输入框 */
+export interface SkyField {
+  kind: 'line' | 'text' | ''
+  editable: boolean
+}
+
 export interface SkyHandsDeps {
   call: SkyDriverCall
   takeover: Pick<SkyTakeover, 'expect' | 'userActive' | 'guard' | 'idle'>
@@ -40,10 +46,15 @@ export interface SkyHandsDeps {
   self: { pid: number; exe: string }
   /** 哪些窗口不用先试后台。默认都先试 */
   foregroundFirst?: (window: SkyWindow) => boolean
+  /** 问 Godot 插件这个窗口里光标在哪。没连着、插件太旧、不是连着的那个编辑器，回 undefined */
+  field?: (window: SkyWindow) => Promise<SkyField | undefined>
 }
 
 /** 单独一个驱动会话：截图尺寸和假光标的设置都按会话记，不和 Agent 那边互相影响 */
 const SESSION = 'sky-hands'
+/** 数字框点一下要过一帧才变成输入框，多问几次 */
+const FIELD_TRIES = 4
+const FIELD_RETRY_MS = 100
 const MODIFIERS: Record<string, string> = {
   ctrl: 'ctrl',
   control: 'ctrl',
@@ -138,7 +149,7 @@ export function createSkyHands(deps: SkyHandsDeps): SkyHands {
   ): Promise<{ window: SkyWindow; all: SkyWindow[] } | SkyHandResult> {
     if (wanted?.pid === deps.self.pid) return failed('这是GDBox自己的窗口，不能操作。')
     const all = await windows(signal)
-    // Godot 的下拉菜单是没有标题的弹出窗口，清单里没有。点击按位置认，发给它底下那个窗口一样点得到
+    // 弹出菜单可能不在清单里，那就发给同一个程序在它底下的窗口。Godot 收不收得到还没有真机验证
     const window =
       all.find((item) => item.windowId === wanted?.windowId) ??
       top(
@@ -244,6 +255,78 @@ export function createSkyHands(deps: SkyHandsDeps): SkyHands {
 
   const named = (target: SkyTarget): string => `「${target.name || target.role}」`
 
+  async function focusedField(
+    window: SkyWindow,
+    signal?: AbortSignal
+  ): Promise<SkyField | undefined> {
+    let field: SkyField | undefined
+    for (let tries = 0; tries < FIELD_TRIES; tries++) {
+      if (tries) await new Promise((resolve) => setTimeout(resolve, FIELD_RETRY_MS))
+      signal?.throwIfAborted()
+      field = await deps.field?.(window)
+      if (!field || field.kind) break
+    }
+    signal?.throwIfAborted()
+    return field
+  }
+
+  /**
+   * 填 Godot 的输入框：点进去，全选换掉原值，回车确认。
+   *
+   * 全选之前一定要问清楚光标落在哪：在脚本编辑器里全选会抹掉整个脚本，点在属性名上时
+   * 光标还留在原来的地方。多行文本只插在光标处；问不出来就不打字，让模型看着画面自己来。
+   */
+  async function fill(
+    text: string,
+    target: SkyTarget,
+    spot: { screen: Point; local: Point },
+    found: { window: SkyWindow; all: SkyWindow[] },
+    signal?: AbortSignal
+  ): Promise<SkyHandResult> {
+    const name = named(target)
+    const send = (
+      action: string,
+      tool: string,
+      args: Record<string, unknown>,
+      more: { moves?: Point[]; foreground?: boolean } = {}
+    ): Promise<SkyHandResult> => act({ action, tool, args, ...found, ...more, signal })
+
+    const clicked = await send(`点了${name}`, 'click', { ...spot.local }, { moves: [spot.screen] })
+    if (clicked.state === 'failed') return clicked
+    const field = await focusedField(found.window, signal)
+    if (!field) {
+      return failed(
+        `点了${name}，但问不到它是单行输入框还是多行文本，没有输入。先 focus 这个窗口：` +
+          '单行的 press ctrl+a，再 type（不写 into），再 press enter；多行的直接 type，插在光标处。'
+      )
+    }
+    if (!field.kind) {
+      return failed(`点了${name}，光标没有落进输入框，没有输入。要指输入框本身，不是旁边的名称。`)
+    }
+    if (!field.editable) return failed(`${name}是只读的，没有输入。`)
+    const wrote = `输入了 ${text.length} 个字到${name}`
+    if (field.kind === 'text') {
+      return send(`${wrote}，插在光标处，原来的内容没有动`, 'type_text', { text })
+    }
+    const selected = await send(
+      `选中了${name}原来的值`,
+      'hotkey',
+      { keys: ['ctrl', 'a'] },
+      { foreground: true }
+    )
+    if (selected.state === 'failed') return failed(`${selected.detail}文字没有输入。`)
+    const typed = text
+      ? await send(wrote, 'type_text', { text })
+      : await send(`清空了${name}`, 'press_key', { key: 'delete' })
+    if (typed.state === 'failed') return typed
+    const confirmed = await send(`${wrote}，换掉了原来的值，按了回车`, 'press_key', {
+      key: 'return'
+    })
+    return confirmed.state === 'failed'
+      ? failed(`${wrote}，但回车没有按下去，还没确认。`)
+      : confirmed
+  }
+
   return {
     async click(target, options = {}, signal) {
       const point = center(target.rect)
@@ -273,6 +356,9 @@ export function createSkyHands(deps: SkyHandsDeps): SkyHands {
       if ('state' in found) return found
       const local = point && (await convert(found.window, [point], signal))
       if (local && 'state' in local) return local
+      if (target && point && local && GODOT_APP.test(found.window.app)) {
+        return fill(text, target, { screen: point, local: local[0] }, found, signal)
+      }
       return act({
         // 内容不写进结果：可能是密码，结果会进日志和模型上下文
         action: `输入了 ${text.length} 个字${target ? `到${named(target)}` : ''}`,

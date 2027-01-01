@@ -99,6 +99,8 @@ export type VoiceDispatchOutcome =
 
 export interface VoiceTaskBusDeps {
   captionsOnly?: () => boolean
+  /** 审批只能在屏幕上点。Sky 开着时是这样：它没有代人点头的指令 */
+  approveOnScreen?: () => boolean
   /**
    * 播报一条。`speech` 是说给用户听的原话，`context` 进模型上下文。
    * `kind`/`taskId` 让宿主认得出「这条是在替 Agent 问用户」—— 渲染层据此
@@ -156,6 +158,8 @@ export interface VoiceTaskBus {
   find: (taskId?: string) => VoiceTask | undefined
   pendingQuestion: (taskId?: string) => { task: VoiceTask; toolCallId: string } | undefined
   pendingApproval: (taskId?: string) => { task: VoiceTask; toolCallId: string } | undefined
+  /** 这件活正等用户在屏幕上点或选，嘴上说的转不过去。回说给模型听的原因，没有就是 undefined */
+  waitingOnScreen: (taskId: string) => string | undefined
   /**
    * 现在几个灶各在干什么，一句话。
    *
@@ -235,7 +239,9 @@ export function describeTask(task: VoiceTask | undefined): string {
     const doing = task.approval
       ? `正卡着等用户点头才能执行 ${task.approval.toolName}`
       : task.question
-        ? '正卡着等你问用户一个问题'
+        ? isBoard(task.question.questions)
+          ? '正等用户在主窗口的参考板上选'
+          : '正卡着等你问用户一个问题'
         : task.report?.message || task.stage || '还在跑'
     return `任务 ${task.id}${where}：${task.instruction} —— ${doing}。`
   }
@@ -288,6 +294,11 @@ export function describeQuestion(questions: AgentQuestion[]): string {
       return options.length > 0 ? `${item.question}（可选：${options.join('、')}）` : item.question
     })
     .join('；')
+}
+
+/** 参考板要看着图挑，念不出来，也没法用一句话回答 */
+function isBoard(questions: AgentQuestion[]): boolean {
+  return questions.some((item) => item.referenceBoard)
 }
 
 export function createVoiceTaskBus(deps: VoiceTaskBusDeps): VoiceTaskBus {
@@ -391,8 +402,35 @@ export function createVoiceTaskBus(deps: VoiceTaskBusDeps): VoiceTaskBus {
     missed = missed.filter((item) => !stale(item))
   }
 
+  function waitingOnScreen(task: VoiceTask): string | undefined {
+    if (task.question && isBoard(task.question.questions)) {
+      return (
+        `任务 ${task.id} 在等用户从参考板上选参考。只能他自己在主窗口的参考板上选，` +
+        `口头说的转不过去，别说已经替他选好了。请他去参考板上选。`
+      )
+    }
+    if (task.approval && deps.approveOnScreen?.()) {
+      return (
+        `任务 ${task.id} 要执行 ${task.approval.toolName}（风险等级 ${task.approval.risk}），` +
+        `在等用户点主窗口里的确认卡片。同意还是拒绝都只能他自己点，` +
+        `口头说的转不过去，别说已经同意了。请他去点那张卡片。`
+      )
+    }
+    return undefined
+  }
+
   /** 「Agent 在问你」那一条。接上时要能原样再念一遍，所以单独拎出来 */
   function questionNotice(task: VoiceTask, questions: AgentQuestion[]): VoiceNotice {
+    const onScreen = waitingOnScreen(task)
+    if (onScreen) {
+      return {
+        taskId: task.id,
+        speech: `参考板「${describeQuestion(questions)}」准备好了，请在主窗口的参考板上选。`,
+        context: onScreen,
+        priority: 'high',
+        kind: 'question'
+      }
+    }
     return {
       taskId: task.id,
       speech: `有个问题要问你：${describeQuestion(questions)}。`,
@@ -411,6 +449,16 @@ export function createVoiceTaskBus(deps: VoiceTaskBusDeps): VoiceTaskBus {
     approval: NonNullable<VoiceTask['approval']>
   ): VoiceNotice {
     const what = `要执行 ${approval.toolName}（风险等级 ${approval.risk}）`
+    const onScreen = waitingOnScreen(task)
+    if (onScreen) {
+      return {
+        taskId: task.id,
+        speech: `${what}，请在主窗口的确认卡片上点同意或拒绝。`,
+        context: onScreen,
+        priority: 'high',
+        kind: 'approval'
+      }
+    }
     return {
       taskId: task.id,
       speech: `${what}，需要你点头才能往下做。同意还是不做？`,
@@ -1032,6 +1080,11 @@ export function createVoiceTaskBus(deps: VoiceTaskBusDeps): VoiceTaskBus {
     pendingApproval(taskId?: string): { task: VoiceTask; toolCallId: string } | undefined {
       const task = findPending('approval', taskId)
       return task?.approval ? { task, toolCallId: task.approval.toolCallId } : undefined
+    },
+
+    waitingOnScreen(taskId: string): string | undefined {
+      const task = tasks.get(taskId)
+      return task && waitingOnScreen(task)
     },
 
     describeWorkers,

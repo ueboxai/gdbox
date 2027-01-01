@@ -169,14 +169,19 @@ function only<T>(items: T[]): T | undefined {
 }
 
 /**
- * 录制期间新增的改动：最后一条录之前就有的，它后面的全是。
+ * 录制期间新增的改动：编号在录之前没见过的都算。
  *
- * 只比「|」前面的事务编号。后面的数值是编辑器现读的，同一个东西演示时又改了一次，
- * 旧记录里的数值也跟着变，整条拿来比就对不上。撤销记录有上限，旧的会从头上掉出去，
- * 所以也不按长度截。
+ * 只比「|」前面的编号。后面的数值是编辑器现读的，同一个东西演示时又改了一次，
+ * 旧记录里的数值也跟着变，整条拿来比就对不上。编号由插件在每次改动时现编，不会重复
+ * （`gdbox_edit_log.gd`）。一次只拿最近两百条，撤销几步会让更早的又露出来，
+ * 所以从认得的最早一条看起。
  */
 export function added(before: string[], after: string[]): string[] {
   const id = (edit: string): string => edit.split('|', 1)[0]
   const known = new Set(before.map(id))
-  return after.slice(after.findLastIndex((edit) => known.has(id(edit))) + 1)
+  const from = Math.max(
+    0,
+    after.findIndex((edit) => known.has(id(edit)))
+  )
+  return after.slice(from).filter((edit) => !known.has(id(edit)))
 }

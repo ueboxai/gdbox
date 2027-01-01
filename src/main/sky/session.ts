@@ -37,6 +37,8 @@ export interface SkyPorts {
   hush: () => void
   /** 交出去的活还有几件在跑 */
   running: () => number
+  /** 喇叭里还在念 */
+  speaking: () => boolean
   pointer: () => { x: number; y: number }
 }
 
@@ -59,6 +61,19 @@ const MAX_ROUTINES = 40
 
 /** 数据没变就沿用上次的判断，最多这么久。读的那项万一不相干，过一阵还会重新看画面 */
 const SAME_DATA_MS = 45_000
+
+/**
+ * 盯着的时候能反复用的工具：读一下就回，不起进程。
+ *
+ * 风险等级不够用：`godot_check`、`godot_run` 不改项目，也算 safe，可每次都要导入、
+ * 试跑一遍游戏，几秒问一次就是一直在后台跑游戏。新加的工具默认不在这里。
+ */
+const WATCH_READS: ReadonlySet<string> = new Set([
+  'editor_scene_tree',
+  'find_local_files',
+  'grep_local_files',
+  'read_local_file'
+])
 
 interface Read {
   tool: string
@@ -153,14 +168,20 @@ export class SkySession {
     })
   }
 
-  /** 模型说完「开始演示」就回到空闲，画面采集此时还没有结束。 */
+  /** 模型说完「开始演示」就回到空闲，画面采集此时还没有结束；最后那句也还在念。 */
   get needsEscape(): boolean {
     return (
       !this.closing.signal.aborted &&
       (this.phase === 'thinking' ||
         this.phase === 'acting' ||
+        this.ports.speaking() ||
         this.routines.recordingName !== undefined)
     )
+  }
+
+  /** 开始念、念完了 */
+  voiceChanged(): void {
+    this.ports.armStop(this.needsEscape)
   }
 
   /** 给模型的系统提示词。工程连上、记忆变了才会变 */
@@ -245,10 +266,12 @@ export class SkySession {
 
   /**
    * 按了停、按了 Esc：手上的、说着的、交出去的、教着的都停。盯着的留着；
-   * 本来就没在忙还按停，那要停的就是盯着的。
+   * 本来就没在忙、也没在说话还按停，那要停的就是盯着的。
    */
   stop(): void {
-    if (!this.brain.busy && !this.watcher.lesson && !this.ports.running()) this.watcher.clear()
+    const busy =
+      this.brain.busy || this.watcher.lesson || this.ports.running() || this.ports.speaking()
+    if (!busy) this.watcher.clear()
     this.watcher.endLesson()
     this.routines.cancel()
     this.brain.stop()
@@ -320,9 +343,11 @@ export class SkySession {
       const { ok, detail } = await tools.run(known.tool, known.args, signal)
       if (ok && detail === known.detail) return known.verdict
     }
+    const readable = (name: string, args: unknown): boolean =>
+      WATCH_READS.has(name) && tools.risk(name, args) === 'safe'
     const list = tools
       .usage()
-      .filter((tool) => tools.risk(tool.name, {}) === 'safe')
+      .filter((tool) => readable(tool.name, {}))
       .map((tool) => `${tool.name} ${tool.usage}`)
     const frame = mind.seesImages ? eye.latest() : undefined
     const messages: BrainMessage[] = [
@@ -343,7 +368,7 @@ export class SkySession {
     const stream = new LineStream()
     const [first] = [...stream.push(answer), ...stream.end()]
     const line = first?.ok ? first.line : undefined
-    if (line?.do === 'godot' && tools.risk(line.tool, line.args) === 'safe') {
+    if (line?.do === 'godot' && readable(line.tool, line.args)) {
       const result = await tools.run(line.tool, line.args, signal)
       read = { tool: line.tool, args: line.args, answer, detail: result.detail, at: Date.now() }
       messages.push(

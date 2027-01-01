@@ -99,6 +99,8 @@ const REMEMBER = 200
 /** 滚了这么多次还没露出来就算了 */
 const MAX_SCROLLS = 6
 const SCROLL_SETTLE_MS = 120
+/** 指着一长行字里的一处时，只取这么宽 */
+const SPOT_WIDTH = 44
 
 const ROLES: Record<string, string> = {
   button: 'button',
@@ -259,7 +261,16 @@ export function sliceLine(
 
 export function createSkyFinder(deps: SkyFinderDeps): SkyFinder {
   /** 读屏和看图认出来的目标：当时窗口在哪、读的是什么 */
-  const seen = new Map<string, { window: SkyWindow; checkedAt: number; name: string }>()
+  const seen = new Map<
+    string,
+    {
+      window: SkyWindow
+      checkedAt: number
+      name: string
+      /** 位置是那行字里的一处，不是整行 */
+      spot?: boolean
+    }
+  >()
   let counter = 0
 
   async function windows(signal?: AbortSignal): Promise<SkyWindow[]> {
@@ -712,7 +723,13 @@ export function createSkyFinder(deps: SkyFinderDeps): SkyFinder {
     if (best) return toTarget(best, rows, window)
 
     const line = (await readText(window, signal)).find((item) => inside(item.rect, point))
-    return line && fromLine(line.text, line.rect, window)
+    if (!line) return undefined
+    if (line.rect.width <= SPOT_WIDTH) return fromLine(line.text, line.rect, window)
+    // 一排菜单常被读成一行。名字给整行好认，位置只取指着的那一处：点整行的中间会点到别的菜单
+    const spot = { ...line.rect, x: Math.round(point.x - SPOT_WIDTH / 2), width: SPOT_WIDTH }
+    const target = fromLine(line.text, spot, window)
+    seen.get(target.id)!.spot = true
+    return target
   }
 
   async function track(target: SkyTarget, signal?: AbortSignal): Promise<SkyTarget | undefined> {
@@ -776,7 +793,7 @@ export function createSkyFinder(deps: SkyFinderDeps): SkyFinder {
       })
       const rect = rects.find((item) => inside(item, center))
       if (!rect) return undefined
-      next = { ...next, rect }
+      if (!memory.spot) next = { ...next, rect }
       memory.checkedAt = Date.now()
     }
     memory.window = window

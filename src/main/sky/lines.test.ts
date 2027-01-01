@@ -125,11 +125,20 @@ describe('短指令', () => {
   it.each([
     ['帮我保存一下吧', { do: 'press', chord: 'ctrl+s' }],
     ['往下滚', { do: 'scroll', direction: 'down', pages: 1 }],
-    ['撤回刚才那步', { do: 'press', chord: 'ctrl+z' }],
     ['全部保存', { do: 'godot', tool: 'editor_save_all', args: {} }],
     ['把标记擦掉', { do: 'erase' }]
   ])('%s', (text, line) => {
     expect(instant(text)).toEqual({ kind: 'lines', lines: [line] })
+  })
+
+  it('撤回先切到 Godot，不按给最前面的别的程序', () => {
+    expect(instant('撤回刚才那步')).toEqual({
+      kind: 'lines',
+      lines: [
+        { do: 'focus', app: 'Godot' },
+        { do: 'press', chord: 'ctrl+z' }
+      ]
+    })
   })
 
   it.each([

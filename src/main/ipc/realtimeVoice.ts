@@ -235,6 +235,7 @@ function markTalked(): void {
  */
 const taskBus = createVoiceTaskBus({
   captionsOnly: desktopVoiceMuted,
+  approveOnScreen: () => !!currentSky(),
   summarize: condenseForSpeech,
   /**
    * 走 `announce`，**不是** `sendText`。
@@ -256,8 +257,9 @@ const taskBus = createVoiceTaskBus({
     markTalked()
     // 反问念出去了。渲染层据此把用户的下一句直接当答案交回去 ——
     // 真机上模型嘴上说「记下了」却不调 answer_question，Agent 就一直卡着。
-    // Sky 开着时下一句是说给 Sky 听的，不能拿去当答案
-    if (kind === 'question' && !sky && active && !active.sender.isDestroyed()) {
+    // Sky 开着时下一句是说给 Sky 听的，不能拿去当答案；参考板只能在屏幕上选，也不能
+    const answerable = kind === 'question' && !sky && !taskBus.waitingOnScreen(taskId)
+    if (answerable && active && !active.sender.isDestroyed()) {
       active.sender.send('realtime-voice:event', { type: 'question-announced', taskId })
     }
   },
@@ -451,6 +453,7 @@ function stop(): void {
   // 攒着没播的丢掉。任务本身不动 —— 它还在跑，下次开语音 check_task 照样查得到。
   // 但那几条旧进度不能等到下次开口时才念出来，那是惊吓不是提醒
   taskBus.clearQueue()
+  currentSky()?.voiceChanged()
 }
 
 /**
@@ -700,8 +703,18 @@ export function registerRealtimeVoiceIPC(yieldDictation?: () => void): void {
       markTalked()
       return true
     },
-    hush: () => active?.handle.cancelResponse(),
-    running: () => taskBus.running().length
+    hush: () => {
+      if (!active) return
+      active.handle.cancelResponse()
+      const { sender } = active
+      if (sender.isDestroyed() || !desktopVoiceActive(sender)) return
+      // 合成停了，渲染层手上还排着几秒音频，得叫它掐掉。取消之后不会再有这一轮的音频，
+      // 所以紧跟一句「说完了」，不然后面的播报会被当残片丢掉
+      sender.send('realtime-voice:event', { type: 'interrupted' })
+      sender.send('realtime-voice:event', { type: 'user-speech-done' })
+    },
+    running: () => taskBus.running().length,
+    speaking: () => !!active && desktopVoiceActive(active.sender) && floor.assistantSpeaking
   })
   // 通话有自己的定时器；这一个管 Sky 没开麦的时候
   setInterval(() => {
@@ -748,7 +761,11 @@ export function registerRealtimeVoiceIPC(yieldDictation?: () => void): void {
             )
         : undefined
     taskBus.onSignal(signal)
-    if (signal.type === 'approval' && taskBus.isVoiceTask(signal.sessionId)) showSkyOwner()
+    // 要在主窗口里点或选的，把主窗口叫回来
+    const onScreen =
+      signal.type === 'approval' ||
+      (signal.type === 'question' && signal.questions.some((item) => item.referenceBoard))
+    if (onScreen && taskBus.isVoiceTask(signal.sessionId)) showSkyOwner()
     if (answeredTask && active && !active.sender.isDestroyed()) {
       active.sender.send('realtime-voice:event', {
         type: 'question-settled',
@@ -1106,6 +1123,7 @@ export function registerRealtimeVoiceIPC(yieldDictation?: () => void): void {
         userSpeaking: !!args?.userSpeaking,
         assistantSpeaking: !!args?.assistantSpeaking
       }
+      currentSky()?.voiceChanged()
       taskBus.flush()
     }
   )
@@ -1170,6 +1188,9 @@ export function registerRealtimeVoiceIPC(yieldDictation?: () => void): void {
       }
 
       if (result.action === 'steer') {
+        // 它停在那儿等人点，这句插进去也没人读；「同意」更不能算替他点过了
+        const onScreen = taskBus.waitingOnScreen(result.task.id)
+        if (onScreen) return { ok: false as const, ack: `这句没有转过去。${onScreen}` }
         // 渲染层拿着这个去 `agentV3API.steer`。主进程只回答「插给谁」
         return {
           ok: true as const,
@@ -1300,6 +1321,8 @@ export function registerRealtimeVoiceIPC(yieldDictation?: () => void): void {
     if (!pending) {
       return { found: false as const, text: '现在没有 Agent 在等回答，不用调这个。' }
     }
+    const onScreen = taskBus.waitingOnScreen(pending.task.id)
+    if (onScreen) return { found: false as const, text: onScreen }
     return {
       found: true as const,
       taskId: pending.task.id,

@@ -353,13 +353,17 @@ export class WebSocketService implements IWebSocketService {
    *
    * **作废的只是这一侧的等待**，引擎那边已经在做的事撤不回来 —— 所以错误
    * 码是 `E_ABORTED`（结局不明），不是「没执行」。
+   *
+   * `optional` 给「一两秒读不到就算了」的请求用：编辑器加载大场景时本来就答不上，
+   * 它们超时不算进僵尸连接的次数，不然几条并发的短读会把好好的连接断掉。
    */
   async callRequest<T>(
     method: string,
     payload: unknown,
     clientId?: string,
     timeout?: number,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    optional = false
   ): Promise<T> {
     if (signal?.aborted) {
       throw new WebSocketServiceError(WebSocketErrorCode.E_ABORTED, `已停止，${method} 没有发出去`)
@@ -428,7 +432,8 @@ export class WebSocketService implements IWebSocketService {
     const tracked = this.trackLiveness(
       this.withDisconnectExplanation(promise, targetId),
       targetId,
-      method
+      method,
+      optional
     )
     if (!signal) return tracked
 
@@ -463,14 +468,23 @@ export class WebSocketService implements IWebSocketService {
    * 断开之后：编辑器真死了，看护会重开工程（工作室模式）；只是卡了一阵的话，
    * 插件缓过来会自己重连。两种结局都比一直抱着一条死连接强。
    */
-  private trackLiveness<T>(promise: Promise<T>, connectionId: string, method: string): Promise<T> {
+  private trackLiveness<T>(
+    promise: Promise<T>,
+    connectionId: string,
+    method: string,
+    optional: boolean
+  ): Promise<T> {
     return promise.then(
       (value) => {
         this.timeoutStreaks.delete(connectionId)
         return value
       },
       (error: unknown) => {
-        if (error instanceof WebSocketServiceError && error.code === WebSocketErrorCode.E_TIMEOUT) {
+        if (
+          !optional &&
+          error instanceof WebSocketServiceError &&
+          error.code === WebSocketErrorCode.E_TIMEOUT
+        ) {
           const streak = (this.timeoutStreaks.get(connectionId) ?? 0) + 1
           this.timeoutStreaks.set(connectionId, streak)
           // 还有别的请求在路上（比如一次长导入正占着游戏线程）：短请求超时是因为它忙，

@@ -4,7 +4,8 @@ import type { SkyEvent, SkyFrame } from '../../shared/sky'
 import type { AiProviderSettings } from '../ai/types'
 
 import { SkySession, userEdits, type SkyParts } from './session'
-import { candidates, quietest } from './think'
+import { quietest } from '../ai/quietThinking'
+import { candidates } from './think'
 
 vi.mock('../ai/piCompletion', () => ({ resolveModel: vi.fn(), assistantMessage: vi.fn() }))
 vi.mock('../ai/store', () => ({ readSettings: vi.fn() }))
@@ -22,9 +23,17 @@ function setup(replies: string[]) {
   const sent: SkyEvent[] = []
   const tools = {
     load: vi.fn(),
-    usage: () => [{ name: 'fps', usage: '{}' }],
+    usage: () => [
+      { name: 'editor_scene_tree', usage: '{}' },
+      { name: 'godot_check', usage: '{}' }
+    ],
     target: () => ({ connectionId: 'c', projectPath: 'H:/A', name: 'A' }),
-    risk: (name: string) => (name === 'set' ? 'mutating' : name === 'fps' ? 'safe' : undefined),
+    risk: (name: string) =>
+      name === 'set'
+        ? 'mutating'
+        : ['editor_scene_tree', 'godot_check', 'godot_run'].includes(name)
+          ? 'safe'
+          : undefined,
     run: vi.fn<SkyParts['tools']['run']>(async () => ({
       ok: true,
       detail: '帧率 60'
@@ -91,6 +100,7 @@ function setup(replies: string[]) {
     speak: vi.fn<(text: string) => boolean>(() => false),
     hush: vi.fn(),
     running: () => 0,
+    speaking: vi.fn(() => false),
     pointer: () => ({ x: 0, y: 0 })
   }
   return {
@@ -138,7 +148,7 @@ describe('SkySession', () => {
     const s = setup(['say "在呢"\ndone', 'say "好"\ndone'])
     await s.sky.open({ disabledTools: [] })
     expect(s.sky.system()).toContain('单位用米')
-    expect(s.sky.system()).toContain('fps {}')
+    expect(s.sky.system()).toContain('editor_scene_tree {}')
     s.sky.hear('在吗')
     await vi.advanceTimersByTimeAsync(10)
     expect(s.sent).toContainEqual({ type: 'say', text: '在呢' })
@@ -168,6 +178,23 @@ describe('SkySession', () => {
     expect(s.sky.system()).toContain('「灯光规范」')
   })
 
+  it('还在念的时候留着停止快捷键；这时按停只让它闭嘴，盯着的留着', async () => {
+    const s = setup(['watch "编译完成" then "叫我"\ndone'])
+    await s.sky.brain.hear('编译完叫我')
+    expect(s.ports.armStop).toHaveBeenLastCalledWith(false)
+    s.ports.speaking.mockReturnValue(true)
+    s.sky.voiceChanged()
+    expect(s.ports.armStop).toHaveBeenLastCalledWith(true)
+    s.sky.stop()
+    expect(s.ports.hush).toHaveBeenCalled()
+    s.ports.speaking.mockReturnValue(false)
+    s.sky.voiceChanged()
+    expect(s.ports.armStop).toHaveBeenLastCalledWith(false)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(s.asked.length).toBeGreaterThan(0)
+    s.sky.close()
+  })
+
   it('没在忙的时候按停，盯着的也放掉', async () => {
     const s = setup(['watch "编译完成" then "叫我"\ndone', 'no', 'no'])
     s.sky.hear('编译完叫我')
@@ -192,7 +219,7 @@ describe('SkySession', () => {
   })
 
   it('读对过一次就一直读它，数据没变不再问模型', async () => {
-    const s = setup(['watch "帧率到 60" then "叫我"\ndone', 'godot fps {}', 'no'])
+    const s = setup(['watch "帧率到 60" then "叫我"\ndone', 'godot editor_scene_tree {}', 'no'])
     s.sky.hear('帧率到 60 叫我')
     await vi.advanceTimersByTimeAsync(45_000)
     expect(s.asked).toHaveLength(2)
@@ -203,18 +230,38 @@ describe('SkySession', () => {
     s.sky.close()
   })
 
+  it('盯着的时候不给试跑游戏的工具，模型自己写了也不执行', async () => {
+    const s = setup([
+      'watch "没有报错" then "叫我"\ndone',
+      'godot godot_check {}',
+      'godot godot_run {"seconds":3}'
+    ])
+    s.sky.hear('没有报错了叫我')
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(s.asked.length).toBeGreaterThanOrEqual(2)
+    expect(s.asked[0]).toContain('editor_scene_tree')
+    expect(s.asked[0]).not.toContain('godot_check')
+    expect(s.tools.run).not.toHaveBeenCalled()
+    s.sky.close()
+  })
+
   it('读了看不出来，下次告诉它换一个', async () => {
-    const s = setup(['watch "帧率到 60" then "叫我"\ndone', 'godot fps {}', 'unsure', 'no'])
+    const s = setup([
+      'watch "帧率到 60" then "叫我"\ndone',
+      'godot editor_scene_tree {}',
+      'unsure',
+      'no'
+    ])
     s.sky.hear('帧率到 60 叫我')
     await vi.advanceTimersByTimeAsync(30_000)
-    expect(s.asked[2]).toContain('换一个：godot fps {}')
+    expect(s.asked[2]).toContain('换一个：godot editor_scene_tree {}')
     s.sky.close()
   })
 
   it('盯着的条件画面上看不出来，会先用只读工具查一次', async () => {
     const s = setup([
       'watch "帧率到 60" then "叫我"\ndone',
-      'godot fps {}',
+      'godot editor_scene_tree {}',
       'yes',
       'say "到了"\ndone'
     ])

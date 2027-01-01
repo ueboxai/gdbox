@@ -5,6 +5,9 @@ import type { SkyFrame, SkyInk, SkyRect, SkyTarget, SkyWindow } from '../../shar
  * 快脑能在没有 Electron、没有 Godot 的测试里整套跑起来，靠的就是这一层。
  */
 
+/** 模型正看着的画面中途不许看了：眼睛关了，或者编辑器窗口换了位置。它没写完的话不能当写完了用 */
+export class ViewRevoked extends Error {}
+
 /** 眼：持续看屏幕 */
 export interface SkyEye {
   start(): Promise<void>
@@ -18,6 +21,7 @@ export interface SkyEye {
   /**
    * 等画面稳定：从 `since` 起出现过变化且安静了 `quietMs`，或者到了 `timeoutMs`。
    * 回 `changed: false` 表示动作之后屏幕根本没动 —— 多半没点到。
+   * 眼睛关着、或者 `within` 那个窗口不在画面里时带 `blind`：没看到，不等于没变。
    */
   settle(options: {
     since: number
@@ -26,7 +30,7 @@ export interface SkyEye {
     quietMs?: number
     timeoutMs?: number
     signal?: AbortSignal
-  }): Promise<{ changed: boolean; frame?: SkyFrame }>
+  }): Promise<{ changed: boolean; blind?: boolean; frame?: SkyFrame }>
 }
 
 /** 认控件：名字 → 位置，位置 → 名字 */

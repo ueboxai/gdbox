@@ -18,12 +18,23 @@ const mock = vi.hoisted(() => ({
   cascadeMissing: vi.fn((): string[] => ['语音识别', '语音合成']),
   createCascadeDeps: vi.fn<(...args: unknown[]) => Promise<object>>(async () => ({})),
   cascadeOpened: [] as Array<{ instructions: string }>,
-  sky: undefined as undefined | { report: ReturnType<typeof vi.fn>; listener: object },
+  sky: undefined as
+    | undefined
+    | {
+        report: ReturnType<typeof vi.fn>
+        listener: object
+        voiceChanged: ReturnType<typeof vi.fn>
+      },
   skyOwner: undefined as undefined | object,
   builtin: null as null | object,
   voice: undefined as
     | undefined
-    | { speak: (text: string) => boolean; hush: () => void; running: () => number }
+    | {
+        speak: (text: string) => boolean
+        hush: () => void
+        running: () => number
+        speaking: () => boolean
+      }
 }))
 vi.mock('electron', () => ({
   ipcMain: {
@@ -360,11 +371,103 @@ describe('语音 IPC 生命周期', () => {
       return events.filter((event) => event.type === 'question-announced')
     }
     expect(await ask('q1')).toHaveLength(1)
-    mock.sky = { report: vi.fn(), listener: {} }
+    mock.sky = { report: vi.fn(), listener: {}, voiceChanged: vi.fn() }
     expect(await ask('q2')).toEqual([])
     expect(mock.sky.report).toHaveBeenCalled()
     mock.sky = undefined
     await invoke('stop')
+  })
+
+  it('参考板只能在屏幕上选：下一句不当答案，口头的回答和插话都不转', async () => {
+    const { sender, invoke, start, notifyAgentRun } = await harness()
+    const { showSkyOwner } = await import('../voiceOverlay')
+    vi.mocked(showSkyOwner).mockClear()
+    await start()
+    invoke('dispatch', { instruction: 'work', agentSessionId: 'worker' })
+    sender.send.mockClear()
+    notifyAgentRun({
+      type: 'question',
+      sessionId: 'worker',
+      toolCallId: 'board',
+      questions: [
+        {
+          header: '参考',
+          question: '森林',
+          multiSelect: true,
+          options: [],
+          referenceBoard: { title: '森林', items: [] }
+        }
+      ]
+    })
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(showSkyOwner).toHaveBeenCalledOnce()
+    expect(mock.connections[0].handle.announce).toHaveBeenCalledWith(
+      expect.objectContaining({ speech: expect.stringContaining('参考板') })
+    )
+    expect(sender.send).not.toHaveBeenCalledWith(
+      'realtime-voice:event',
+      expect.objectContaining({ type: 'question-announced' })
+    )
+    expect(invoke('answer-question', {})).toMatchObject({
+      found: false,
+      text: expect.stringContaining('参考板')
+    })
+    const steer = { instruction: '第二张', agentSessionId: 'worker', when: 'now' }
+    expect(invoke('dispatch', steer)).toMatchObject({
+      ok: false,
+      ack: expect.stringContaining('没有转过去')
+    })
+    await invoke('stop')
+  })
+
+  it('Sky 派的活等审批时，用户说「同意」不当成已经转过去', async () => {
+    const { invoke, start, notifyAgentRun } = await harness()
+    await start()
+    mock.sky = { report: vi.fn(), listener: {}, voiceChanged: vi.fn() }
+    invoke('dispatch', { instruction: 'job', agentSessionId: 'worker' })
+    const approval = { sessionId: 'worker', toolCallId: 'a1' }
+    notifyAgentRun({
+      type: 'approval',
+      ...approval,
+      toolName: 'delete_file',
+      risk: 'write',
+      allowAlways: false
+    })
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(mock.sky.report).toHaveBeenCalledWith(
+      expect.stringContaining('确认卡片'),
+      expect.stringContaining('转不过去')
+    )
+    const agree = { instruction: '同意', agentSessionId: 'worker', when: 'now' }
+    expect(invoke('dispatch', agree)).toMatchObject({
+      ok: false,
+      ack: expect.stringContaining('确认卡片')
+    })
+    notifyAgentRun({ type: 'approval-settled', ...approval })
+    expect(invoke('dispatch', agree)).toMatchObject({ ok: true, action: 'steer' })
+    mock.sky = undefined
+    await invoke('stop')
+  })
+
+  it('Sky 叫停时渲染层排着的音频也掐掉，念没念完随时告诉 Sky', async () => {
+    const { sender, invoke, start } = await harness()
+    await start()
+    mock.sky = { report: vi.fn(), listener: {}, voiceChanged: vi.fn() }
+    mock.skyOwner = sender
+    invoke('floor', { assistantSpeaking: true })
+    expect(mock.voice!.speaking()).toBe(true)
+    expect(mock.sky.voiceChanged).toHaveBeenCalledOnce()
+    sender.send.mockClear()
+    mock.voice!.hush()
+    expect(sender.send.mock.calls).toEqual([
+      ['realtime-voice:event', { type: 'interrupted' }],
+      ['realtime-voice:event', { type: 'user-speech-done' }]
+    ])
+    await invoke('stop')
+    expect(mock.voice!.speaking()).toBe(false)
+    expect(mock.sky.voiceChanged).toHaveBeenCalledTimes(2)
+    mock.sky = undefined
+    mock.skyOwner = undefined
   })
 
   it('语音任务等审批时叫回主窗口，别的对话不管', async () => {
@@ -550,7 +653,7 @@ describe('没绑实时语音时的拼装通话', () => {
       models: [{ id: `seed-${kind}` }]
     })
     beforeEach(() => {
-      mock.sky = { report: vi.fn(), listener: {} }
+      mock.sky = { report: vi.fn(), listener: {}, voiceChanged: vi.fn() }
       mock.skyOwner = { id: 1, isDestroyed: () => false, send: vi.fn() }
       mock.createCascadeDeps.mockClear()
     })

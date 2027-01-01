@@ -10,9 +10,15 @@ export interface SkyVoicePort {
   speak: (text: string) => boolean
   hush: () => void
   running: () => number
+  speaking: () => boolean
 }
 
-let voice: SkyVoicePort = { speak: () => false, hush: () => undefined, running: () => 0 }
+let voice: SkyVoicePort = {
+  speak: () => false,
+  hush: () => undefined,
+  running: () => 0,
+  speaking: () => false
+}
 let current: { session: SkySession; close: () => void } | undefined
 let store: SkyStore | undefined
 

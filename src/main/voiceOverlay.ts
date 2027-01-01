@@ -203,7 +203,7 @@ async function openVoiceOverlay(
   const controls = create(bar, true)
   const text = create(sheet(display.workArea), false)
   if (process.platform === 'win32') {
-    controls.setAppDetails({ appId: 'com.unreal.agent.sky', appIconPath: skyIcon })
+    controls.setAppDetails({ appId: 'com.gdbox.app.sky', appIconPath: skyIcon })
   }
   skyOwner = owner
   readAloud = false

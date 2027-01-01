@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SkyTarget, SkyWindow } from '../../shared/sky'
 import type { DriverResult } from '../agent-v3/capabilities/computerUse/driver'
-import { createSkyHands, parseChord, toWindowPoint, type SkyDriverCall } from './hands'
+import {
+  createSkyHands,
+  parseChord,
+  toWindowPoint,
+  type SkyDriverCall,
+  type SkyField
+} from './hands'
 
 const SELF = { pid: 1, exe: 'Unreal Box.exe' }
 const APP = {
@@ -28,6 +34,8 @@ const target: SkyTarget = {
 describe('Sky 的手', () => {
   let rows: Record<string, unknown>[]
   let reply: (tool: string, args: Record<string, unknown>) => Partial<DriverResult> | undefined
+  /** 插件依次答的：光标落在哪种输入框里 */
+  let fields: (SkyField | undefined)[]
   const expectPoint = vi.fn()
   const takeover = {
     expect: expectPoint,
@@ -51,7 +59,7 @@ describe('Sky 的手', () => {
     return { content: [], structuredContent: { effect: 'unverifiable' } }
   })
   const hands = (): ReturnType<typeof createSkyHands> =>
-    createSkyHands({ call, takeover, self: SELF })
+    createSkyHands({ call, takeover, self: SELF, field: async () => fields.shift() })
   const sent = (tool: string): Record<string, unknown>[] =>
     call.mock.calls.filter(([name]) => name === tool).map(([, args]) => args)
 
@@ -60,6 +68,7 @@ describe('Sky 的手', () => {
     expectPoint.mockClear()
     takeover.userActive = false
     rows = [APP, OTHER]
+    fields = []
     reply = () => undefined
   })
 
@@ -157,6 +166,56 @@ describe('Sky 的手', () => {
     expect(sent('type_text')[0]).toMatchObject({ text: 'hunter2', x: 119, y: 109 })
     expect(result.detail).toContain('7 个字')
     expect(result.detail).not.toContain('hunter2')
+  })
+
+  describe('填 Godot 的输入框', () => {
+    const keys = (): unknown[] =>
+      call.mock.calls.flatMap(([tool, args]) =>
+        ['click', 'hotkey', 'type_text', 'press_key'].includes(tool)
+          ? [args.keys ?? args.text ?? args.key ?? tool]
+          : []
+      )
+    beforeEach(() => {
+      rows = [{ ...APP, app_name: 'Godot_v4.4-stable_win64.exe' }, OTHER]
+    })
+
+    it('单行的：点进去、全选、输入、回车。数字框晚一点才变成输入框，多问一次', async () => {
+      fields = [
+        { kind: '', editable: false },
+        { kind: 'line', editable: true }
+      ]
+      const result = await hands().type('Enemy', target)
+      expect(keys()).toEqual(['click', ['ctrl', 'a'], 'Enemy', 'return'])
+      expect(result).toMatchObject({ state: 'sent' })
+      expect(result.detail).toContain('换掉了原来的值')
+    })
+
+    it('脚本编辑器这类多行文本：只插在光标处，不全选、不回车', async () => {
+      fields = [{ kind: 'text', editable: true }]
+      const result = await hands().type('x = 1', target)
+      expect(keys()).toEqual(['click', 'x = 1'])
+      expect(result.detail).toContain('原来的内容没有动')
+    })
+
+    it.each<[string, SkyField[]]>([
+      ['插件答不上，分不清是不是脚本', []],
+      ['点在属性名上，光标还在别处', Array(4).fill({ kind: '', editable: false })],
+      ['只读', [{ kind: 'line', editable: false }]]
+    ])('%s：一个字都不打，说没成', async (_, answers) => {
+      fields = answers
+      await expect(hands().type('Enemy', target)).resolves.toMatchObject({
+        ok: false,
+        state: 'failed'
+      })
+      expect(keys()).toEqual(['click'])
+    })
+
+    it('没能全选就不输入，免得和原来的值混在一起', async () => {
+      fields = [{ kind: 'line', editable: true }]
+      reply = (tool) => (tool === 'hotkey' ? { isError: true } : undefined)
+      await expect(hands().type('Enemy', target)).resolves.toMatchObject({ state: 'failed' })
+      expect(sent('type_text')).toEqual([])
+    })
   })
 
   it('切窗口以系统报的顺序为准，不信「已切换」', async () => {

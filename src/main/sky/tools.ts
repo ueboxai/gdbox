@@ -137,19 +137,32 @@ export class SkyTools {
     }
   }
 
-  async call<T>(command: string, params: object, timeoutMs = 5_000): Promise<T | undefined> {
+  /** @param optional 读不到就算了的短请求，超时不算编辑器没响应 */
+  async call<T>(
+    command: string,
+    params: object,
+    timeoutMs = 5_000,
+    optional = false
+  ): Promise<T | undefined> {
     const target = this.target()
     if (!target) return undefined
     return serviceManager
       .getWebSocketService()
-      .callRequest<T>(command, params as Record<string, unknown>, target.connectionId, timeoutMs)
+      .callRequest<T>(
+        command,
+        params as Record<string, unknown>,
+        target.connectionId,
+        timeoutMs,
+        undefined,
+        optional
+      )
   }
 
   /** 现场信息里 Godot 那一行：开着什么、选中了什么。带路径，好让「这个」直接能用 */
   async focus(): Promise<string> {
     const target = this.target()
     if (!target) return this.missing()
-    const focus = await this.call<FocusContext>('editor.get_focus_context', {}, 1_500)
+    const focus = await this.call<FocusContext>('editor.get_focus_context', {}, 1_500, true)
     return [
       `项目 ${target.name}（${target.projectPath}）`,
       ...(focus ? describeFocus(focus) : [])

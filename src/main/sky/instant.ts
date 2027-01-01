@@ -23,6 +23,8 @@ function normalize(text: string): string {
 }
 
 const press = (chord: string): SkyLine[] => [{ do: 'press', chord }]
+/** 撤的是 Godot 里的操作。最前面的可能是别的程序，切不过去就不按 */
+const undo = (): SkyLine[] => [{ do: 'focus', app: 'Godot' }, ...press('ctrl+z')]
 const scroll = (direction: 'up' | 'down', pages: number): SkyLine[] => [
   { do: 'scroll', direction, pages }
 ]
@@ -32,7 +34,7 @@ const LINES: [RegExp, () => SkyLine[]][] = [
   [/^(?:往|向)?上(?:滚动?|翻)(?:一?页|点|一点)?$|^scrollup$/, () => scroll('up', 1)],
   [/^保存$|^存盘$|^save$/, () => press('ctrl+s')],
   [/^全部保存$|^保存全部$|^saveall$/, () => [{ do: 'godot', tool: 'editor_save_all', args: {} }]],
-  [/^撤销$|^撤回$|^撤回刚才(?:那|这)一?步$|^undo$/, () => press('ctrl+z')],
+  [/^撤销$|^撤回$|^撤回刚才(?:那|这)一?步$|^undo$/, undo],
   [/^擦掉$|^清掉$|^清除标记$|^把?(?:标记|圈)(?:都)?(?:擦|清)掉$|^clear$/, () => [{ do: 'erase' }]]
 ]
 

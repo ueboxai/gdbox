@@ -1,14 +1,16 @@
 import { mt } from '../i18n'
 import { randomUUID } from 'node:crypto'
-import type { Api, Message, Model, ThinkingLevel } from '@earendil-works/pi-ai'
+import type { Message } from '@earendil-works/pi-ai'
 import { bindingSeesImages } from '../../shared/aiProvider'
 import type { SkyFrame } from '../../shared/sky'
 import { thinkingOffFields } from '../agent-v3/core/piModel'
 import { assistantMessage, resolveModel } from '../ai/piCompletion'
+import { quietest } from '../ai/quietThinking'
 import { readSettings } from '../ai/store'
 import type { AiProviderSettings, ModelBinding } from '../ai/types'
 import { findCatalogModelById } from '../ai/catalog'
 import type { BrainMessage } from './brain'
+import { ViewRevoked } from './contracts'
 import { LineStream } from './lines'
 import { framePermission } from './eye'
 
@@ -152,7 +154,14 @@ export class SkyMind {
         }
         return
       } catch (error) {
-        if (started || signal.aborted || this.minds.length < 2 || switches >= MAX_SWITCHES) {
+        // 画面不许看了不是这个模型的错，由调用方带着新画面重问
+        if (
+          started ||
+          signal.aborted ||
+          error instanceof ViewRevoked ||
+          this.minds.length < 2 ||
+          switches >= MAX_SWITCHES
+        ) {
           throw error
         }
         if (this.mind === mind) this.mind = undefined
@@ -281,22 +290,13 @@ export class SkyMind {
       const message = await stream.result()
       signal.throwIfAborted()
       if (slow.signal.aborted) throw new Error(mt('sky.noReply'))
+      // 上面两种都排除了，还是被掐断的，只剩画面不许看了
+      if (message.stopReason === 'aborted') throw new ViewRevoked(mt('sky.noReply'))
       if (message.stopReason === 'error') throw new Error(message.errorMessage || '模型调用失败')
     } finally {
       clearTimeout(timer)
     }
   }
-}
-
-/**
- * 尽量不思考时该传的档位。Claude 那条路把 `off` 当成一个认不出的档位，反而按最高档思考；
- * 不传才是关。关不掉的模型（有的 Claude、直连 OpenAI 的 GPT-6）用最低档。
- */
-export function quietest(
-  model: Pick<Model<Api>, 'api' | 'thinkingLevelMap'>
-): ThinkingLevel | undefined {
-  if (model.thinkingLevelMap?.off === null) return 'low'
-  return model.api === 'anthropic-messages' ? undefined : ('off' as unknown as ThinkingLevel)
 }
 
 function toPi(message: BrainMessage): Message {

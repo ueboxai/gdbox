@@ -1,6 +1,14 @@
 import { mt } from '../i18n'
 import type { SkyFrame, SkyPhase, SkyRect, SkyTarget, SkyWindow } from '../../shared/sky'
-import type { SkyActResult, SkyEye, SkyFinder, SkyHands, SkyPen, SkyTakeover } from './contracts'
+import {
+  ViewRevoked,
+  type SkyActResult,
+  type SkyEye,
+  type SkyFinder,
+  type SkyHands,
+  type SkyPen,
+  type SkyTakeover
+} from './contracts'
 import { instant } from './instant'
 import { front, listed, GODOT_APP } from './windows'
 import { LineStream, acts, type LineTarget, type ParsedLine, type SkyLine } from './lines'
@@ -74,6 +82,9 @@ const SENT_WAIT_MS = 1_800
 /** 认鼠标指着什么最多等这么久。认不出来画面里也看得到指针 */
 const POINTED_MS = 700
 
+/** Godot 编辑器的窗口标题都带这个，不随界面语言变 */
+const EDITOR_TITLE = /Godot Engine/i
+
 const TOUCHES = new Set<SkyLine['do']>(['click', 'type', 'press', 'scroll', 'drag', 'focus'])
 
 /** 办成了就完了，没有下一步要看的。其余的动作要看过结果再说 */
@@ -98,6 +109,10 @@ interface Run {
   cancelled?: boolean
   messages: BrainMessage[]
   counted: boolean
+  /** 刚切到前面的窗口。紧接着的按键、滚动给它，不再猜哪个最靠前 */
+  focused?: SkyWindow
+  /** 最近一轮做到哪了。中途被打断，历史里要留下已经做过的 */
+  progress?: { script: string[]; notes: StepNote[]; doing?: string }
   finished: Promise<void>
 }
 
@@ -105,6 +120,8 @@ interface StepNote {
   line: string
   result: string
   ok: boolean
+  /** 发出去了但没看到结果：`still` 画面没变，`blind` 眼睛看不到那个窗口 */
+  unseen?: 'still' | 'blind'
 }
 
 const same = (a: string, b: string): boolean => {
@@ -336,10 +353,20 @@ export class SkyBrain {
     const unfinished = run.controller.signal.aborted
     const kept = run.messages.map(({ role, text }) => ({ role, text }))
     if (unfinished) {
+      const { script = [], notes = [], doing } = run.progress ?? {}
+      if (kept.at(-1)?.role === 'user' && script.length) {
+        kept.push({ role: 'assistant', text: script.join('\n') })
+      }
+      // 不写清做过什么，接着做的时候会把交出去的活、按过的键再来一遍
+      const done = report(
+        doing
+          ? [...notes, { line: doing, result: '做到一半被打断，不知道做成没有', ok: false }]
+          : notes
+      )
       const why = run.cancelled
         ? '用户叫停了，这件事到此为止，别再接着做，也别再接着说'
         : '这件事被打断了，还没做完。新的话是补充就接着做，是别的事就只管新的'
-      kept.push({ role: 'user', text: `（${why}）` })
+      kept.push({ role: 'user', text: [done, `（${why}）`].filter(Boolean).join('\n') })
     }
     this.history.push(...kept)
     this.history = this.history.slice(-KEEP_MESSAGES)
@@ -364,7 +391,7 @@ export class SkyBrain {
       const note = await this.step(run, line, undefined, run.controller.signal)
       notes.push(note)
       if (!note.ok) {
-        this.deps.say(note.result)
+        this.deps.say(mt(complaint(line, note)))
         break
       }
     }
@@ -414,22 +441,30 @@ export class SkyBrain {
 
       // 连着两轮只看不动，是在干等用户，等的事该用 watch。不占着，也不算没做成
       const onlyLooked =
-        outcome.again && !outcome.acted && !outcome.took && outcome.notes.every((note) => note.ok)
+        outcome.again &&
+        !outcome.acted &&
+        !outcome.took &&
+        !outcome.lost &&
+        outcome.notes.every((note) => note.ok)
       if (onlyLooked && waiting) return
       waiting = onlyLooked
 
-      const settled = outcome.acted
+      const settled: Awaited<ReturnType<SkyEye['settle']>> = outcome.acted
         ? await this.deps.eye.settle({ since: startedAt, signal })
         : { changed: true }
-      if (outcome.done && settled.changed) return
+      // 眼睛关着就等不到变化，等也没用
+      if (outcome.done && (settled.changed || settled.blind)) return
       stuck =
-        !outcome.took && outcome.script === lastScript && !(worked && settled.changed)
+        !outcome.took &&
+        !outcome.lost &&
+        outcome.script === lastScript &&
+        !(worked && settled.changed)
           ? stuck + 1
           : 0
       lastScript = outcome.script
       if (stuck >= MAX_STUCK) {
         const failed = outcome.notes.find((note) => !note.ok)
-        this.deps.say(failed ? mt('sky.failed', { reason: failed.result }) : mt('sky.stuck'))
+        this.deps.say(mt(failed ? 'sky.failed' : 'sky.stuck'))
         return
       }
       const idle =
@@ -441,7 +476,8 @@ export class SkyBrain {
           : '',
         idle ? '画面已经是最新的，这一轮直接动手或者回答，不用再 focus、look。' : '',
         outcome.took ? '用户刚才自己动了鼠标，剩下的没有执行。按现在的画面重新判断。' : '',
-        outcome.acted && !settled.changed ? '动作之后画面没有变化。' : ''
+        outcome.lost ? '话还没写完画面就变了，写到一半的那行没有执行。按现在的情况接着做。' : '',
+        outcome.acted && !settled.changed && !settled.blind ? '动作之后画面没有变化。' : ''
       ]
         .filter(Boolean)
         .join('\n')
@@ -465,18 +501,22 @@ export class SkyBrain {
     /** 动了界面（不算 godot 工具和交出去的活） */
     touched: boolean
     took: boolean
+    /** 写到一半画面不许看了，没写完 */
+    lost: boolean
   }> {
     const stream = new LineStream()
     const cut = new AbortController()
     const signal = AbortSignal.any([run.controller.signal, cut.signal])
     const notes: StepNote[] = []
     const script: string[] = []
+    const progress: NonNullable<Run['progress']> = (run.progress = { script, notes })
     let done = false
     let again = false
     let acted = false
     let pending = false
     let touched = false
     let took = false
+    let lost = false
     let broken = false
     let queue = Promise.resolve()
 
@@ -518,8 +558,10 @@ export class SkyBrain {
           acted = true
           touched ||= TOUCHES.has(line.do)
           this.deps.phase('acting')
+          progress.doing = render(line)
         }
         const note = await this.step(run, line, frame, signal)
+        progress.doing = undefined
         notes.push(note)
         pending ||= !settles(line)
         // 读回来的数据模型还没看到，得再来一轮
@@ -542,8 +584,12 @@ export class SkyBrain {
         }
         if (!signal.aborted) for (const parsed of stream.end()) enqueue(parsed)
       } catch (error) {
-        // 自己掐断的流会抛，那不是模型出错
-        if (!cut.signal.aborted) {
+        if (error instanceof ViewRevoked && !signal.aborted) {
+          // 写完的行照做，写到一半的不做，带着新画面再想
+          lost = true
+          again = true
+        } else if (!cut.signal.aborted) {
+          // 自己掐断的流会抛，那不是模型出错
           await queue
           throw error
         }
@@ -563,7 +609,8 @@ export class SkyBrain {
       acted,
       pending,
       touched,
-      took
+      took,
+      lost
     }
   }
 
@@ -607,15 +654,22 @@ export class SkyBrain {
       const result = await this.perform(run, line, frame, signal)
       if (result.state === 'sent') {
         // Godot 的控件系统查不到，点没点中只能看画面。变了就接着做下一行，不用再问一次模型
-        const { changed } = await this.deps.eye.settle({
+        const { changed, blind } = await this.deps.eye.settle({
           since,
           timeoutMs: SENT_WAIT_MS,
           signal,
           ...(result.area ? { within: result.area } : {})
         })
-        return changed
-          ? { line: text, result: '做了，画面有变化', ok: true }
-          : { line: text, result: result.detail, ok: false }
+        if (changed) return { line: text, result: '做了，画面有变化', ok: true }
+        // 看不到不等于没做成：停在这里的话，眼睛一关就什么都做不下去
+        return blind
+          ? {
+              line: text,
+              result: '已经发出，看不到那个窗口的画面，不知道生效没有',
+              ok: true,
+              unseen: 'blind'
+            }
+          : { line: text, result: result.detail, ok: false, unseen: 'still' }
       }
       return { line: text, result: result.detail, ok: result.ok }
     } catch (error) {
@@ -628,6 +682,7 @@ export class SkyBrain {
     } finally {
       // 倒数只管紧接着的那一个动作，不能留给后面的删除用
       if (acts(line) && line.do !== 'countdown') run.counted = false
+      if (acts(line) && line.do !== 'focus') run.focused = undefined
     }
   }
 
@@ -642,7 +697,7 @@ export class SkyBrain {
       const found = await this.resolve(target, frame, signal, true, true)
       return found.covered ? this.uncover(found, signal) : found
     }
-    // 点和输入由插件在编辑器里面做，被别的窗口挡着也不用抢到前面来
+    // 点和输入发给窗口就行，不用先抢到前面来
     const reach = (target: LineTarget): Promise<SkyTarget> =>
       this.resolve(target, frame, signal, true)
 
@@ -673,6 +728,8 @@ export class SkyBrain {
         const target = await find(line.target)
         // 找的工夫里喊了停，标记已经清掉，不能再画上去
         signal.throwIfAborted()
+        // 画面上随手指的一个点没有东西可跟，跟了就会当成「不见了」马上擦掉
+        const loose = line.target.by === 'point' && target.source === 'vision'
         await deps.pen.draw(
           {
             id: line.id ?? `ink-${++this.refCount}`,
@@ -682,7 +739,7 @@ export class SkyBrain {
             ...(line.text ? { text: line.text } : {}),
             ...(line.step ? { step: line.step } : {})
           },
-          target
+          loose ? undefined : target
         )
         return ok(`已标出 ${describe(target)}`)
       }
@@ -713,9 +770,9 @@ export class SkyBrain {
         return deps.hands.type(line.text, target, signal)
       }
       case 'press':
-        return deps.hands.press(line.chord, await this.front(signal), signal)
+        return deps.hands.press(line.chord, run.focused ?? (await this.front(signal)), signal)
       case 'scroll':
-        return deps.hands.scroll(await this.front(signal), line, signal)
+        return deps.hands.scroll(run.focused ?? (await this.front(signal)), line, signal)
       case 'drag': {
         const from = await reach(line.from)
         const to = await reach(line.to)
@@ -727,9 +784,18 @@ export class SkyBrain {
           `${window.app}\n${window.title}`.toLowerCase().includes(wanted)
         )
         signal.throwIfAborted()
-        const [window] = matches
+        // 程序名对上的优先：标题里带「Godot」的可能是网页
+        const named = matches.filter((window) => window.app.toLowerCase().includes(wanted))
+        const pool = named.length ? named : matches
+        // 编辑器跑起来的游戏和编辑器是同一个程序，要的是编辑器
+        const window =
+          (GODOT_APP.test(wanted) &&
+            pool.find((item) => GODOT_APP.test(item.app) && EDITOR_TITLE.test(item.title))) ||
+          pool[0]
         if (!window) return no(`没有找到「${line.app}」的窗口`)
-        return deps.hands.focus(window, signal)
+        const result = await deps.hands.focus(window, signal)
+        if (result.ok) run.focused = window
+        return result
       }
       case 'godot': {
         const risk = deps.tools.risk(line.tool, line.args)
@@ -913,6 +979,9 @@ export class SkyBrain {
       '【现场】',
       pointed ? `鼠标指着：${this.ref(pointed)} ${describe(pointed)}` : '',
       focus ? `Godot：${focus}` : '',
+      this.deps.eye.running
+        ? ''
+        : '画面：用户关了看屏幕，你看不到界面。动手之后不知道生效没有，要照实告诉他。',
       shown.length
         ? `窗口（从前到后）：${shown
             .map(
@@ -1051,8 +1120,17 @@ function report(notes: StepNote[]): string {
   if (!notes.length) return ''
   return [
     '【上一轮的结果】',
-    ...notes.map((note) => `${note.ok ? '成' : '没成'}｜${note.line}｜${note.result}`)
+    ...notes.map(
+      (note) =>
+        `${note.unseen === 'blind' ? '不确定' : note.ok ? '成' : '没成'}｜${note.line}｜${note.result}`
+    )
   ].join('\n')
+}
+
+/** 短指令没办成时对用户说哪一句。步骤结果是写给模型看的，不能念出来 */
+function complaint(line: SkyLine, note: StepNote): string {
+  if (note.unseen) return 'sky.noChange'
+  return line.do === 'focus' ? 'sky.noGodot' : 'sky.notDone'
 }
 
 /** 只给最后一张画面：旧画面会让模型去点已经不在的东西，也白花钱 */

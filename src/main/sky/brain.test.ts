@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SkyFrame, SkyInk, SkyTarget } from '../../shared/sky'
 import { SkyBrain, type BrainDeps, type BrainMessage } from './brain'
+import { ViewRevoked, type SkyActResult, type SkyEye } from './contracts'
 
 const target = (name: string, extra: Partial<SkyTarget> = {}): SkyTarget => ({
   id: name,
@@ -40,7 +41,7 @@ function setup(replies: Reply[]) {
       running: true,
       latest: () => frame,
       recent: () => [],
-      settle: vi.fn(async () => ({ changed: true, frame }))
+      settle: vi.fn(async (): ReturnType<SkyEye['settle']> => ({ changed: true, frame }))
     },
     finder: {
       windows: vi.fn(async () => []),
@@ -64,7 +65,7 @@ function setup(replies: Reply[]) {
         return { ok: true, detail: '点了' }
       }),
       type: vi.fn(async () => ({ ok: true, detail: '输入了' })),
-      press: vi.fn(async (chord: string) => {
+      press: vi.fn(async (chord: string): Promise<SkyActResult> => {
         log.push(`press ${chord}`)
         return { ok: true, detail: '按了' }
       }),
@@ -318,6 +319,15 @@ describe('边想边动手', () => {
     expect(t.deps.finder.at).toHaveBeenLastCalledWith({ x: -960, y: 540 }, expect.anything())
   })
 
+  it('圈没有名字的一个点：不让标记去跟，跟不到会马上被擦掉；认得出的照样跟', async () => {
+    const t = setup(['circle @500,500\ndone', 'circle @500,500\ndone'])
+    await t.brain.hear('圈中间那个图标')
+    t.deps.finder.at.mockResolvedValue(target('场景', { source: 'ocr' }))
+    await t.brain.hear('再圈一次')
+    const followed = t.deps.pen.draw.mock.calls.map((call) => (call as unknown[])[1])
+    expect(followed).toEqual([undefined, expect.objectContaining({ name: '场景' })])
+  })
+
   it('同名的有几个：鼠标指着谁就是谁，没指就让模型用编号挑', async () => {
     const t = setup(['click "可见"\ndone', 'click #u1\ndone'])
     const far = target('可见', { id: 'b', rect: { x: 0, y: 900, width: 50, height: 20 } })
@@ -393,6 +403,38 @@ describe('打断和接手', () => {
     await run
     expect(t.deps.hands.press).toHaveBeenCalledOnce()
     expect(t.seen[1].at(-1)?.text).toContain('用户刚才自己动了鼠标')
+  })
+
+  it('插话后历史里留着已经做过的和正在做的，不会再交出去一遍', async () => {
+    const t = setup(['task "门" "做一个门"\npress f7\ndone', 'done'])
+    t.deps.hands.press.mockImplementationOnce(
+      (...args: unknown[]) =>
+        new Promise((_, reject) => {
+          const signal = args[2] as AbortSignal
+          signal.addEventListener('abort', () => reject(signal.reason))
+        })
+    )
+    void t.brain.hear('做个门再编译')
+    await tick()
+    await t.brain.hear('窗户也要')
+    const told = t.seen[1].map((message) => message.text)
+    expect(told).toContain('task "门" "做一个门"\npress f7')
+    expect(told.join('\n')).toContain('成｜task "门" "做一个门"｜派出去了')
+    expect(told.join('\n')).toContain('press f7｜做到一半被打断')
+  })
+
+  it('写到一半画面不许看了：写完的行照做，半行不做，带着新画面再想', async () => {
+    const t = setup([
+      async function* () {
+        yield 'say "在填"\ntype "abc"'
+        throw new ViewRevoked('画面没了')
+      },
+      'say "好"\ndone'
+    ])
+    await t.brain.hear('把名字改成 abc')
+    expect(t.deps.hands.type).not.toHaveBeenCalled()
+    expect(t.log).toEqual(['say 在填', 'say 好'])
+    expect(t.seen[1].at(-1)?.text).toContain('写到一半的那行没有执行')
   })
 
   it('插话后模型看得到前一件事没做完', async () => {
@@ -597,6 +639,51 @@ describe('兜底', () => {
     await t.brain.hear('保存一下')
     expect(t.log).toEqual(['press ctrl+s'])
     expect(t.deps.think).not.toHaveBeenCalled()
+  })
+
+  it('撤回：先切到 Godot 编辑器再按，不按给最前面的别的程序，也不按给跑着的游戏', async () => {
+    const t = setup([])
+    const at = { visible: true, bounds: frame.bounds }
+    t.deps.finder.windows.mockResolvedValue([
+      { ...at, z: 9, windowId: 1, app: 'chrome.exe', title: 'Godot Engine 文档' },
+      { ...at, z: 8, windowId: 2, app: 'Godot_v4.4.exe', title: '跳跃 (DEBUG)' },
+      { ...at, z: 7, windowId: 3, app: 'Godot_v4.4.exe', title: 'main.tscn - 跳跃 - Godot Engine' }
+    ] as never)
+    await t.brain.hear('撤回')
+    expect(t.deps.hands.focus.mock.calls).toEqual([
+      [expect.objectContaining({ windowId: 3 }), expect.anything()]
+    ])
+    expect(t.deps.hands.press.mock.calls).toEqual([
+      ['ctrl+z', expect.objectContaining({ windowId: 3 }), expect.anything()]
+    ])
+  })
+
+  it('撤回时切不到 Godot：不按键，告诉用户没有执行', async () => {
+    const t = setup([])
+    await t.brain.hear('撤回')
+    expect(t.deps.hands.press).not.toHaveBeenCalled()
+    expect(t.log).toEqual(['say 没能切到 Godot，这一步没有执行。'])
+  })
+
+  it('短指令没看到变化：说给用户听的话，不念写给模型的结果', async () => {
+    const t = setup([])
+    t.deps.hands.press.mockResolvedValueOnce({ ok: false, state: 'sent', detail: '不要直接重做' })
+    t.deps.eye.settle.mockResolvedValueOnce({ changed: false })
+    await t.brain.hear('保存')
+    expect(t.log).toEqual(['say 操作已发出，但画面没有变化，请确认结果。'])
+  })
+
+  it('眼睛关着：发出去的动作不算失败，后面接着做，也告诉模型不知道生效没有', async () => {
+    const t = setup(['press f7\npress f8', 'done'])
+    t.deps.eye.running = false
+    t.deps.eye.settle.mockResolvedValue({ changed: false, blind: true })
+    t.deps.hands.press.mockResolvedValue({ ok: false, state: 'sent', detail: '' })
+    await t.brain.hear('编译再运行')
+    expect(t.deps.hands.press).toHaveBeenCalledTimes(2)
+    expect(t.seen[0].at(-1)?.text).toContain('用户关了看屏幕')
+    const told = t.seen[1].at(-1)!.text
+    expect(told).toContain('不确定｜press f7')
+    expect(told).not.toContain('画面没有变化')
   })
 
   it('面板名写得不准：只按名字再找一遍', async () => {
