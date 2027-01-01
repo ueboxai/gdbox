@@ -2758,9 +2758,611 @@
     "4935e635b791077928d7fedf6f3bc9a826c0673a": {
       "status": "ported",
       "local": "8dcad0f602a1f763ea7a5f592197124c62d6b062",
-      "snapshot": "4935e635b791077928d7fedf6f3bc9a826c0673a",
-      "note": "Codex 请求的 instructions 挪成 input 第一条 developer 消息，原样迁入；生图自拼的 Codex 请求未改（固定短提示，缓存不到）",
-      "verification": "新增 4 条测试断言实际发出的请求体；VERIFY_BASE=HEAD pnpm verify:changed 全绿（相关单测 1061 条）。未用 ChatGPT 登录在 GPT-6.2 上真机验证"
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "此前已单独移植",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。"
+    },
+    "308fb7459f82d387038863186153d8cb31956225": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "2a409bd51c07be261d7d3e87fcc34f51da9ad054": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "fce89f3c0c3801aaff8a59c713018ae19ce114a8": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "ffd83fc229631229a85ad74adbddb0140bf55157": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "127040f9543a3bacef39daadb8d0571d50b7b402": {
+      "status": "skip",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "识别 Epic 启动器安装的虚幻引擎，Godot 不适用",
+      "verification": "not-run"
+    },
+    "51250a2d6577c7ef9b50a8a44e303be10e894842": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "迁入本机 Codex 对话和手机端操作，工具服务名改为 gdbox；依赖 UE 插件的编辑器内 Codex 入口不迁",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "d1001617bd30394c583b94815e4f50f7d7e772c0": {
+      "status": "ported",
+      "local": "7f202bb2bab5a7679952445778ecfbd72387f4d4",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "此前已单独移植",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。"
+    },
+    "ebe8cd2af715d7622c410f953f88be0d03d7c3f0": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "44f223fffe8285b1e394cb93df4c71cf000cc7a4": {
+      "status": "ported",
+      "local": "3f84c200a52a66efab67c768fb4d0af81dd46dd8",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "此前已单独移植",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。"
+    },
+    "f093bdeb854fa2c4ed4979fffdc62dec1dae4e5d": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "即时插话迁入；等待规则按 Godot 工具和试玩发布任务判断",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "7da3ecb13277557b08d13a9c76ecb8ee8d72038a": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "8ad0f9932fa9432a5ce1c66fc71ca5a06dcffbb0": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "b7e28c9ab7e1e54b3a7a3d961b34e82c4bd7c987": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "72ae0f81d676e486f4b3e9b29db5e4f3ac7edfc0": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "406e994874d60b8ceec88421116889fe1af25dcf": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "纠错词表换成 Godot 术语，设置项为 speechGodotTerms",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "66e102e973e98467dfc1adc4d2c1b4a0663c4216": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "b3734662fa054c65c8f9bcc5268cf949bd5ff771": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "a5a9220e904c6fe367fbf326fad499a213baaadd": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "e629098c633a759448632a5b385352e47a552372": {
+      "status": "ported",
+      "local": "02efe0db9843f0eff0d3befcf60ed603e29eab10",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "此前已单独移植",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。"
+    },
+    "435ad9d083e42fe83c71a1a36f096bf68d3f3fbb": {
+      "status": "ported",
+      "local": "491f7ccff147a133ca06c302b9a7c6ed4b73838a",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "此前已单独移植",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。"
+    },
+    "f78a0972619f6a7099fd0fd31f6920416883229e": {
+      "status": "ported",
+      "local": "d620fdd82a6f18897c4b65ac3b99dcd462eb7aa9",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "此前已单独移植",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。"
+    },
+    "eb277569d59609fdae666dc9c6964e479bd30171": {
+      "status": "partial",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "迁入 Lore 0.16 的资产传输；团队工程同步依赖挂起的团队工程功能，未迁",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "ef5676fda0a6ac8503236b5e6789f5bc4b79586a": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "尺寸、外观和参考图搜索迁入；尺寸改为测量 glb/gltf，图像模型目录为 ~/.gdbox/asset-search",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "9f259861cb6b29eadc3da0f8bfc2009c2cf1c6a9": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "170deb3f36e6e539b027655d3d70153f733f53bf": {
+      "status": "skip",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "UE 插件编译修复，不适用",
+      "verification": "not-run"
+    },
+    "ccfd7005e92c8dbbbbb75f56ef72ac301d347513": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "cb8ee2b7d1d524f1d9c39458b2aa0760e71ddc4c": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "5894c94f6add41d3b5b1272c4aa8e1cbe48d1311": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "2edb9e64c19f2fde660503ed51d905eefe9cb787": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "80db97247f461bd0f2d2d277d1797b0f6edaec01": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "b7939c2fd30b60da2b2a0f8198344974a5cb0b31": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "图文搜索安装包下载、续传和卸载迁入；发布安装包的脚本不迁，沿用 UEBox 发布的包",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "19bd469a8cfb41118efe207d764c558d7f034fbd": {
+      "status": "ported",
+      "local": "0e12c02937c29bdbb0473f6d68c8e73de1c26cee",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。未用真实模型、麦克风和手机验收"
+    },
+    "e15862c65fab3b8c3b62c09a733e7b3fc804545b": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "Sky 改为面向 Godot：快脑工具换成场景树、选中、打开场景、运行、检查和读文件，改项目的事交给后台助手；控件靠无障碍接口、文字识别和看图定位",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "c42f89a412f9a92641ab3f7ae0d83a2418c0e248": {
+      "status": "skip",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "UE 插件分发包打包，不适用",
+      "verification": "not-run"
+    },
+    "1d5ba3972f284d21993a947f43bcfeb12f2cdcd8": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "改口处理迁入；切换关卡和 UE 撤销部分不适用",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "ddefb79b24406e2efab158a2eacfa154708c8756": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "502673546d6d02ee1020ddddaefbf3cd51d070d1": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "追问建议以输入框预览的形式恢复，设置里可关",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "d8a9067627a1c9d356619521b22470888ae4e5be": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "b9a81925152567ef9b209754dfdde52cbf507f01": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "9e4b87cd5fad9dcbe40ae92689284ac1d236ad19": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "59adbb4c4c990d66aa2445bdf34df3b4a80dd6a1": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "59ff39ccf1c66081f9b1e303abf4c2f2c9371e3e": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "e5ec0668e87b67e1ead45963fd230983c977cf4e": {
+      "status": "partial",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "右键菜单、双击和回车打开项目已迁入，保留 GDBox 卡片上的「打开」按钮；「用 Codex 开发」依赖 UE 插件，未迁",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "f8c94fcf4bc759eb19b10174962e8574f44c9c82": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "d0e7358b2bcacc31164a973e03ce9e81c020a2f0": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "5abb727973bb127343654a0b2b526573d88e89cd": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "e3778c5e6a0d406dc6699f378d13dc2611c08e14": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "13c41d5ed4f1d5f0300da44c1457af920f80a987": {
+      "status": "ported",
+      "local": "1c1f90f83cde529cec9fc069a9694f7a9d05251d",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "此前已单独移植",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。"
+    },
+    "4efe546bd08cc36131fe8f119faa71188781c460": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "d73e2b2ce1ec9134c330b8bae4aaaa842dcdd142": {
+      "status": "skip",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "UE 插件修复，不适用",
+      "verification": "not-run"
+    },
+    "ae53189c98df5e869a497d40800c47c75719ccec": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "995f709169d863e6468db6d89f0c85ade24307ba": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "65a2101268d8a55e4c68c0614eebe4763ca49ad2": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "名字确认和快捷键默认值迁入；撤回在 Godot 里为 Ctrl+Z",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "7bcea2c5fdf570a3bb9d5874ffccc66f932656a6": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "75273ee9a8041ed0093c6035e7e3d45c6e6f39fb": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "c5fda0055cb18e6548b0f6da21d4c5d99ec6212c": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "1930b9e4ea07b428b006a8dd9ca27a13bbcf462a": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "def8296ce170e0f88daa95c4707f527c1bd1971e": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "cc9c9fc2ff9db5bbf9f9f8f2a2a33f4655ffbd04": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "0795148bb6f8424fa942bf468422070082a8e406": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "ebce8fbd9be1b81171016f4a6a7c58a6ced1671a": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "4a2ae66d69c10afc8e451def49a7a7cbd75fa15c": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "00bc79c933856d341f20135d9dd7bf06b7d47094": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "5a2431c9cfe9f81846e6931a8cc2246724fe5472": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "0df9f5096a057ced5de2c8b012b64ccea51c1854": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "1d17bd7c2c96bc2110fdc47fcc1930cd6e5f1a3a": {
+      "status": "ported",
+      "local": "778099b81093f9a969b561ae4da88489db235bdd",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "此前已单独移植",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。"
+    },
+    "354688474fb2e282fca7c13985df786c455685ee": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "363339d92e89196e2e61612dac33157a48cd54f1": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "736157833817f61ddf30ecc86eb1accd2b9c9d7e": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "6025e9d37be6e4737f64c7eace2691d26024a38b": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "3febcd6daf54fb06c98a5a0dcfdba93f27bd00c2": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "迁入 Codex、附件授权和资产搜索修复；Sky 的 UE 撤销部分不适用",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "0fc9056ca1da33702a2ec6ab727dc54ffbe84c30": {
+      "status": "ported",
+      "local": "54bc8885e478821b35eb41a3999f1569f7464ada",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "迁入两处修复，不带 UEBox 版本号",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。Godot 4.7.1 无头编辑器里验证了 ui.process 和 ui.edits；Sky 未用真实语音和模型验收"
+    },
+    "1eb1137c8af17307c99bf308a5b1a5f0d90277eb": {
+      "status": "skip",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "UEBox 1.2.2 更新日志，不搬到 GDBox",
+      "verification": "not-run"
+    },
+    "c07075dd58ad476a65bff5d1765ed65e2c5b1996": {
+      "status": "skip",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "UEBox 1.2.2 更新日志，不搬到 GDBox",
+      "verification": "not-run"
+    },
+    "63afb96c4affe5d8bd51618a691e64cd473148d7": {
+      "status": "ported",
+      "local": "b18c265a579c08c6a5e8081b0c249aac28c10123",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。参考板搜索、生图和生视频未用真实服务验收"
+    },
+    "19ff961cd9c9d68605d8b34de4014376ad705fcc": {
+      "status": "ported",
+      "local": "b18c265a579c08c6a5e8081b0c249aac28c10123",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "服务端迁入，登记文件改为 ~/.gdbox/bridge.json；GDBox Link 用 GDScript 实现跟随，并把单次连接限制在 3 秒。Godot 4.7.1 真机验证退回默认端口和跟随新端口",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。参考板搜索、生图和生视频未用真实服务验收"
+    },
+    "39afe3107e743382e4bdfe5532909b4b4aa90569": {
+      "status": "ported",
+      "local": "b18c265a579c08c6a5e8081b0c249aac28c10123",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。参考板搜索、生图和生视频未用真实服务验收"
+    },
+    "3920e5726536ffb684ec8267d60760f53f41a78d": {
+      "status": "ported",
+      "local": "b18c265a579c08c6a5e8081b0c249aac28c10123",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。参考板搜索、生图和生视频未用真实服务验收"
+    },
+    "ac6d5a871aba80425bc0b49823e9ea70ef081431": {
+      "status": "ported",
+      "local": "b18c265a579c08c6a5e8081b0c249aac28c10123",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。参考板搜索、生图和生视频未用真实服务验收"
+    },
+    "1384bbfb83fbd08f40b2a09d5bb8298d6ea96010": {
+      "status": "ported",
+      "local": "b18c265a579c08c6a5e8081b0c249aac28c10123",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "参考板迁入，技能里的验证工具换成 godot_screenshot 和 godot_run；上游正在改写画布界面，提交后再跟进",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。参考板搜索、生图和生视频未用真实服务验收"
+    },
+    "aa2a341e7d33465b82e87d8221b2bb07db042c74": {
+      "status": "ported",
+      "local": "b18c265a579c08c6a5e8081b0c249aac28c10123",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。参考板搜索、生图和生视频未用真实服务验收"
+    },
+    "e625f8be393743ba0e06d2c7397a69207ea24af5": {
+      "status": "ported",
+      "local": "b18c265a579c08c6a5e8081b0c249aac28c10123",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。参考板搜索、生图和生视频未用真实服务验收"
+    },
+    "f649dd1711f8f0101544ff94e2d35ab89fd1255b": {
+      "status": "ported",
+      "local": "b18c265a579c08c6a5e8081b0c249aac28c10123",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。参考板搜索、生图和生视频未用真实服务验收"
+    },
+    "49d029073f37769afde27a4f806665806460c518": {
+      "status": "ported",
+      "local": "b18c265a579c08c6a5e8081b0c249aac28c10123",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。参考板搜索、生图和生视频未用真实服务验收"
+    },
+    "edf754d30dee089fa4a9e0ab1142867618d6690e": {
+      "status": "skip",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "UEBox 参考板内部接手文档，不搬到 GDBox",
+      "verification": "not-run"
+    },
+    "a877efd00592a660eef4606c57f98511ba5a027c": {
+      "status": "ported",
+      "local": "b18c265a579c08c6a5e8081b0c249aac28c10123",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。参考板搜索、生图和生视频未用真实服务验收"
+    },
+    "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac": {
+      "status": "ported",
+      "local": "b18c265a579c08c6a5e8081b0c249aac28c10123",
+      "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
+      "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
+      "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。参考板搜索、生图和生视频未用真实服务验收"
     }
   }
 }
