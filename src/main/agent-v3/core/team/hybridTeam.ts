@@ -29,6 +29,7 @@ import type { AgentToolResult } from '@earendil-works/pi-agent-core'
 import type { UnrealAgentTool } from '../../tools/defineTool'
 import type { ApprovalDeps, ApprovalVerdict } from '../approval'
 import type { SessionContext } from '../createAgent'
+import { laterRequestsOf } from '../goalLoop'
 import { projectPathKey } from '../projectPathKey'
 import type { RuntimeEnvelope } from '../runtimeEnvelope'
 import { buildCrashNotice, type EditorWatchEvent } from './editorWatch'
@@ -347,7 +348,7 @@ export async function createHybridTeamHost(
     pacedRequests: true,
     team: {
       objective: record.objective,
-      ...(record.latestRequest ? { latestRequest: record.latestRequest } : {}),
+      ...(laterRequestsOf(record).length ? { requests: laterRequestsOf(record) } : {}),
       store,
       live,
       ...(deps.snapshots ? { snapshots: deps.snapshots } : {})

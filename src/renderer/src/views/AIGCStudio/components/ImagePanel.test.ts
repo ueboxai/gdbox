@@ -82,6 +82,70 @@ async function studio(delayed = false): Promise<{
 }
 
 describe('ImagePanel cached model list', () => {
+  it('按来源区分同名图片模型，切换档位、质量、长图和历史参数', async ({ onTestFinished }) => {
+    // jsdom 没有原生撤销栈，让填回流程走组件的 InputEvent 兼容路径。
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: () => false })
+    onTestFinished(() => {
+      Reflect.deleteProperty(document, 'execCommand')
+    })
+    const config = settings()
+    const direct = config.providers[0]
+    direct.models = [{ id: 'gpt-image-2', imageApi: 'gpt-images' }]
+    config.providers.push({
+      ...direct,
+      id: 'relay',
+      displayName: 'Relay',
+      models: [
+        'gpt-image-2',
+        'doubao-seedream-5-5',
+        'kling-image-4.0-long',
+        'grok-image-2.0',
+        'muse-image',
+        'gemini-nano-banana-3'
+      ].map((id) => ({ id, imageApi: 'relay-images' as const }))
+    })
+    config.roles.image = { providerId: 'relay', modelId: 'gpt-image-2' }
+    vi.mocked(aiProviderAPI.getSettings).mockResolvedValue(config)
+    const { wrapper } = await studio()
+    const panel = wrapper.findComponent(ImagePanel)
+    const select = wrapper.findComponent({ name: 'ModelSelect' })
+    const tiers = (): string[] => wrapper.findAll('.size-tier-btn').map((b) => b.text())
+    async function choose(model: string): Promise<void> {
+      select.vm.$emit('change', JSON.stringify(['relay', model]))
+      await flushPromises()
+    }
+    expect(select.text()).toContain('Relay · gpt-image-2')
+    expect(select.text()).toContain('Images · gpt-image-2')
+    expect(tiers()).toEqual(['1K', '2K', '4K'])
+    expect(wrapper.find('.advanced-toggle').exists()).toBe(false)
+    await choose('doubao-seedream-5-5')
+    expect(tiers()).toEqual(['1K', '1.5K', '2K', '3K'])
+    await choose('kling-image-4.0-long')
+    expect(tiers()).toEqual(['1K', '2K'])
+    expect(wrapper.find('.ratio-btn').exists()).toBe(false)
+    await choose('grok-image-2.0')
+    await wrapper.get('.advanced-toggle').trigger('click')
+    expect(wrapper.findAll('.resolution-title').map((btn) => btn.text())).toEqual([
+      'Auto',
+      'Low',
+      'Medium'
+    ])
+    await choose('muse-image')
+    expect(tiers()).toEqual([])
+    panel.vm.fillForm({
+      provider: 'relay',
+      model: 'gemini-nano-banana-3',
+      resolution: '8K',
+      ratio: '16:9'
+    })
+    await flushPromises()
+    expect(wrapper.get('.size-tier-btn.active').text()).toBe('8K')
+    expect(wrapper.get('.ratio-btn.active').text()).toBe('16:9')
+    panel.vm.fillForm({ provider: 'images', model: 'gpt-image-2', resolution: '1024x1024' })
+    await flushPromises()
+    expect(select.props('value')).toBe(JSON.stringify(['images', 'gpt-image-2']))
+    expect(tiers()).toContain('Auto')
+  })
   it('loads on first entry when the parent finishes its async check after activation', async () => {
     vi.mocked(aiProviderAPI.getSettings).mockResolvedValue(settings())
     const { wrapper } = await studio(true)

@@ -26,6 +26,7 @@ import {
   assignMemberModel,
   assignMemberThinking,
   describeCandidates,
+  describeTrackRecords,
   loadTeamModels,
   pickModel,
   recordReopen,
@@ -653,19 +654,35 @@ describe('二期：简历、体检、履历', () => {
     )
   })
 
-  it('简历里写上履历和体检没过的原因', async () => {
+  it('履历和体检没过的原因另列一份，每次现读', async () => {
     const record = createTrackRecord(join(paths.dir, 'track-record.jsonl'))
     await record.add({ kind: 'task', at: 1, model: DEEPSEEK, roleType: '搭建', outcome: 'done' })
     await record.add({ kind: 'reopened', at: 2, model: DEEPSEEK, roleType: '搭建' })
     checkupChatModel.mockResolvedValue({ at: 3, reachable: true, tools: 'fail' })
     const first = (await loadTeamModels(CLAUDE))!
     await first.checkup!(GPT)
-    const lines = describeCandidates((await loadTeamModels(CLAUDE))!).split('\n')
-    expect(lines).toContain('    在用户项目里：搭建 1 件（被用户打回 1）')
-    expect(lines).toContain('    体检没过：让它调一个工具，两次都没调')
-    expect(lines.indexOf('    体检没过：让它调一个工具，两次都没调')).toBe(
-      lines.findIndex((line) => line.startsWith('- openai/gpt-6')) + 1
-    )
+    const models = (await loadTeamModels(CLAUDE))!
+    // 两样都没有的（制作人自己那个）不列
+    expect((await describeTrackRecords(models)).split('\n')).toEqual([
+      '- deepseek/deepseek-chat：在用户项目里：搭建 1 件（被用户打回 1）',
+      '- openai/gpt-6：体检没过：让它调一个工具，两次都没调'
+    ])
+    // 同一轮里又交回一件：不用重建 agent 就看得到
+    await models.record!({ kind: 'task', model: DEEPSEEK, roleType: '搭建', outcome: 'done' })
+    expect(await describeTrackRecords(models)).toContain('搭建 2 件（被用户打回 1）')
+  })
+
+  it('履历读不出来：照样列体检问题，不报错', async () => {
+    const text = await describeTrackRecords({
+      candidates: teamModelCandidates(PROVIDERS),
+      isAvailable: async () => true,
+      knownCheckup: (m) =>
+        m.providerId === 'openai' ? { at: 1, reachable: true, tools: 'fail' } : undefined,
+      records: async () => {
+        throw new Error('EBUSY')
+      }
+    })
+    expect(text).toBe('- openai/gpt-6：体检没过：让它调一个工具，两次都没调')
   })
 
   it('招人挑了体检没过的模型：拒掉、说清原因，名册不动；挑制作人自己那个不体检', async () => {

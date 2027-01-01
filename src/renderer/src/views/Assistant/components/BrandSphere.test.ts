@@ -86,6 +86,10 @@ describe('BrandSphere', () => {
     expect(wrapper.attributes('style')).toContain('--sphere-level: 0')
   })
 
+  it('外辉光不接收点击：它伸出球外，会盖住首页状态条上的「打开模型设置」', () => {
+    expect(readStyle()).toMatch(/\.sphere-halo \{[^}]*pointer-events: none/)
+  })
+
   it('最小尺寸兜底：语音指示器给得比默认下限小也不会被拉大', () => {
     expect(
       mount(BrandSphere, { props: { size: 72, minimumSize: 72 } }).attributes('style')

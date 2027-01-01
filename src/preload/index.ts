@@ -1,3 +1,5 @@
+import type { SpeechTerm } from '../shared/speechTerms'
+import type { ThinkingLevelChoice } from '../shared/thinkingLevels'
 import type {
   BrowserGroupState,
   BrowserCommand,
@@ -61,7 +63,7 @@ const RAW_REQUEST_CHANNELS = new Set(
   `agent-v3:approval-reply agent-v3:question-reply agent-v3:mcp:get-settings
 aigc:importLocalModel aigc:save3DModelFromUrls aigc:update3DModelFolderName app:show-input-context-menu asset:confirmOverwriteResponse asset:resolveImportError
 backup:create backup:delete backup:getConfig backup:list backup:restore backup:setConfig backup:stats
-clouddrive:downloadFile db:assetFolder:search db:assetSearch:engineFacet db:assetSearch:search db:settings:get db:settings:set db:shortcut:getAll db:shortcut:resetAll db:shortcut:update
+clouddrive:downloadFile db:assetFolder:search db:assetSearch:engineFacet db:assetSearch:search db:settings:get db:settings:set db:shortcut:getAll db:shortcut:getRegistrationStatus db:shortcut:resetAll db:shortcut:update
 diagnostics:abandon-import diagnostics:dismiss-import-recovery diagnostics:list-import-recovery diagnostics:resume-import dialog:saveFile dialog:savePdfFromHtml dialog:showSaveDialog file:execute fs:writeFile
 image:deleteTask image:getActiveTasks image:getHistory image:startGeneration legacy:import-blueprints legacy:scan-db legacy:select-db
 assetNote:create assetNote:delete assetNote:getById assetNote:saveImage assetNote:saveVideo assetNote:search assetNote:update
@@ -636,6 +638,18 @@ const api = {
     },
     // 统一资产搜索
     assetSearch: {
+      discoveryIndex: (vaultId: string, action: string, key?: string) =>
+        ipcRenderer.invoke('db:assetSearch:discoveryIndex', vaultId, action, key),
+      visualInstalled: () => ipcRenderer.invoke('db:assetSearch:visualInstalled'),
+      visualPack: (vaultId: string, action: string) =>
+        ipcRenderer.invoke('db:assetSearch:visualPack', vaultId, action),
+      onVisualPackChanged: (handler: (status: unknown) => void) => {
+        const listener = (_event: unknown, status: unknown): void => handler(status)
+        ipcRenderer.on('visual-pack:changed', listener)
+        return () => ipcRenderer.removeListener('visual-pack:changed', listener)
+      },
+      discover: (criteria: unknown, reference?: unknown) =>
+        ipcRenderer.invoke('db:assetSearch:discover', criteria, reference),
       search: (criteria: any) => ipcRenderer.invoke('db:assetSearch:search', criteria)
     },
     // 资产库语义搜索（默认关闭，用户在设置里自己开）
@@ -1285,7 +1299,7 @@ const api = {
       mode?: 'agent' | 'ask'
       approvalMode?: 'ask' | 'auto-edit' | 'yolo'
       /** 思考程度。auto=不指定，随模型自己的默认；其余档位由模型自己声明 */
-      thinkingLevel?: 'auto' | 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+      thinkingLevel?: ThinkingLevelChoice
       /** 「快速」：Codex 订阅走 priority 档，别的模型忽略 */
       fastMode?: boolean
       /** 技能沉淀档位。不传等于 ask（想沉淀时先问用户） */
@@ -1481,6 +1495,12 @@ const api = {
     /** 当前绑定的模型支持哪几档思考。档位各家不同，输入框那个下拉据此列清单 */
     thinkingLevels: (args?: { model?: { providerId: string; modelId: string } }) =>
       ipcRenderer.invoke('agent-v3:thinking-levels', args),
+    /** 本机 Codex 能用的模型。没装或没登录是空的 */
+    codexModels: () => ipcRenderer.invoke('agent-v3:codex-models'),
+    /** 用户就要在 Codex 上开新对话了，让它先把对话开好 */
+    prepareCodex: (args: {
+      sessionProject?: { projectName: string; projectPath?: string } | null
+    }): Promise<void> => ipcRenderer.invoke('agent-v3:codex-prepare', args),
     /** 这条对话绑定的模型（执行记录里那份）。没绑过为 null */
     sessionModel: (args: { sessionId: string }) =>
       ipcRenderer.invoke('agent-v3:session-model', args),
@@ -1930,6 +1950,8 @@ const api = {
     checkup: (providerId: string, modelId: string, force?: boolean) =>
       ipcRenderer.invoke('ai-provider:checkup', providerId, modelId, force),
     checkups: () => ipcRenderer.invoke('ai-provider:checkups'),
+    /** 本机服务起没起来，按服务商 id 回；不在本机的不出现 */
+    localStatus: () => ipcRenderer.invoke('ai-provider:local-status'),
     revealConfig: () => ipcRenderer.invoke('ai-provider:reveal-config'),
     /**
      * 用系统浏览器走一次 OAuth。
@@ -2399,6 +2421,37 @@ const api = {
       return () => ipcRenderer.removeListener('stt:event', listener)
     }
   },
+  /** 内置语音识别的模型：下载、复用已有的、看状态（主进程 `ipc/builtinStt.ts`） */
+  builtinStt: {
+    status: () => ipcRenderer.invoke('builtin-stt:status'),
+    download: () => ipcRenderer.invoke('builtin-stt:download'),
+    cancel: () => ipcRenderer.invoke('builtin-stt:cancel'),
+    useFolder: () => ipcRenderer.invoke('builtin-stt:use-folder'),
+    remove: () => ipcRenderer.invoke('builtin-stt:remove'),
+    onChanged: (handler: (status: unknown) => void) => {
+      const listener = (_event: unknown, status: unknown): void => handler(status)
+      ipcRenderer.on('builtin-stt:changed', listener)
+      return () => ipcRenderer.removeListener('builtin-stt:changed', listener)
+    }
+  },
+  /** 语音热键在盒子窗口里按下时，字写进眼前的对话草稿（主进程 `composerDictation.ts`） */
+  composerDictation: {
+    /** 这个窗口现在有没有能接听写的输入框 */
+    setReady: (ready: boolean) => ipcRenderer.send('composer-dictation:ready', ready),
+    /** 收到了 keyup，这次按住结束 */
+    released: () => ipcRenderer.send('composer-dictation:released'),
+    onToggle: (handler: () => void) => {
+      const listener = (): void => handler()
+      ipcRenderer.on('composer-dictation:toggle', listener)
+      return () => ipcRenderer.removeListener('composer-dictation:toggle', listener)
+    },
+    /** 热键还按着，约 31ms 一次 */
+    onHold: (handler: () => void) => {
+      const listener = (): void => handler()
+      ipcRenderer.on('composer-dictation:hold', listener)
+      return () => ipcRenderer.removeListener('composer-dictation:hold', listener)
+    }
+  },
   /**
    * 视觉识别 API
    * 使用 Gemini 3 Flash Preview 进行图片、视频和音频内容识别
@@ -2814,6 +2867,8 @@ const api = {
       assetCrossVaultSearch: boolean
       agentBrowserAllowLocalNetwork: boolean
       agentComputerUseEnabled: boolean
+      speechTerms: SpeechTerm[]
+      speechGodotTerms: boolean
     }> => ipcRenderer.invoke('app-settings:get'),
     /**
      * 更新应用设置
@@ -2838,6 +2893,8 @@ const api = {
       assetCrossVaultSearch?: boolean
       agentBrowserAllowLocalNetwork?: boolean
       agentComputerUseEnabled?: boolean
+      speechTerms?: SpeechTerm[]
+      speechGodotTerms?: boolean
     }): Promise<{ success: boolean }> => ipcRenderer.invoke('app-settings:set', settings),
     /**
      * 设置开机自启

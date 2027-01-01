@@ -45,6 +45,16 @@ describe('agentPermissionMode', () => {
   })
 })
 
+it('默认即时插话，保留排队偏好，重置后恢复插话', () => {
+  setActivePinia(createPinia())
+  const store = useAIConfigStore()
+  expect(store.followUpBehavior).toBe('steer')
+  store.setFollowUpBehavior('queue')
+  expect(store.followUpBehavior).toBe('queue')
+  store.resetConfig()
+  expect(store.followUpBehavior).toBe('steer')
+})
+
 describe('autoRetitleEnabled', () => {
   function store(): ReturnType<typeof useAIConfigStore> {
     setActivePinia(createPinia())

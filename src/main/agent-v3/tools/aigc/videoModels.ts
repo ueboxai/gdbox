@@ -31,23 +31,35 @@ export function listVideoModels(settings: AiProviderSettings): VideoModelChoice[
 /**
  * 按用户给的字符串挑一个模型。
  *
- * 三级：完全相同 → 忽略大小写相同 → 子串命中。子串这一级对视频尤其有用 ——
+ * 可以带服务商前缀。同名型号优先采用已绑定的服务商，无法消歧时不发请求。
+ * 型号匹配顺序：完全相同 → 忽略大小写相同 → 子串命中。子串这一级对视频尤其有用 ——
  * 用户嘴上说的是「Seedance 2.5」，实际型号是 `doubao-seedance-2-5-260628`，
  * 那串日期后缀谁也记不住。
  */
 export function pickVideoModel(
   models: VideoModelChoice[],
-  requested: string
+  requested: string,
+  boundProviderId?: string
 ): VideoModelChoice | undefined {
   const wanted = requested.trim()
   if (!wanted) return undefined
 
   const lower = wanted.toLowerCase()
-  return (
-    models.find((model) => model.modelId === wanted) ??
-    models.find((model) => model.modelId.toLowerCase() === lower) ??
-    models.find((model) => model.modelId.toLowerCase().includes(lower))
+  const explicit = models.find(
+    (model) => `${model.providerId}:${model.modelId}`.toLowerCase() === lower
   )
+  if (explicit) return explicit
+  const named = models.filter((model) => model.label.toLowerCase() === lower)
+  if (named.length) return named.length === 1 ? named[0] : undefined
+  const exact = models.filter((model) => model.modelId.toLowerCase() === lower)
+  const matches = exact.length
+    ? exact
+    : models.filter((model) => model.modelId.toLowerCase().includes(lower))
+  // 多个速度档、版本或官方版可能价格不同，不能按服务商列表的顺序替用户选择。
+  if (new Set(matches.map((model) => model.modelId.toLowerCase())).size !== 1) return undefined
+  return matches.length === 1
+    ? matches[0]
+    : matches.find((model) => model.providerId === boundProviderId)
 }
 
 /** 挑不到时给模型看的话。带上清单，它下一次才填得对 */
@@ -56,13 +68,14 @@ export function describeMissingVideoModel(models: VideoModelChoice[], requested:
     return (
       `没有找到叫「${requested}」的视频模型，而且当前一个视频模型都没有配置。` +
       '请用户到 设置 → 模型 添加一个用途为「视频生成」的服务商' +
-      '（目录里有火山方舟 Seedance、MiniMax 海螺和可灵）。'
+      '（目录里有火山方舟 Seedance、MiniMax 海螺和可灵），' +
+      '或通过「中转站」连接用户自己的服务，在「其他用途 → 视频生成」中选择模型。'
     )
   }
 
   return (
-    `没有找到叫「${requested}」的视频模型。已配置的是：` +
-    `${models.map((model) => model.label).join('、')}。` +
-    '照着填一个，或者不填 model 用用户绑定的那个。'
+    `无法唯一确定「${requested}」使用的视频服务商和模型。可选的 model 值有 ` +
+    `${models.map((model) => `${model.providerId}:${model.modelId}`).join('、')}。` +
+    '多家提供相同型号时先请用户选择服务商。省略 model 会使用绑定的型号。'
   )
 }

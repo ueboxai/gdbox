@@ -29,11 +29,14 @@ const { runRemoteCommand, plainData } = await import('./remoteCommands')
 const { reactive } = await import('vue')
 type Deps = Parameters<typeof runRemoteCommand>[1]
 
-function deps(overrides: { busy?: boolean; queued?: string[] } = {}): Deps {
+function deps(
+  overrides: { busy?: boolean; queued?: string[]; model?: { providerId: string } } = {}
+): Deps {
   return {
     chatStore: {
       sessionById: (id: string) => (id === 'chat1' ? { id } : null),
-      getAgentSessionId: () => 'agent-1'
+      getAgentSessionId: () => 'agent-1',
+      getModel: () => overrides.model
     },
     chatMsgStore: { pushUser: vi.fn() },
     streamStore: { isBusy: () => overrides.busy === true },
@@ -120,6 +123,15 @@ describe('runRemoteCommand', () => {
       deps()
     )
     expect(mocks.answerAgentQuestion).toHaveBeenCalledWith('agent-1', 'q1', 'accept', ['A'])
+  })
+
+  it('Codex 的对话倒不回去：重新生成和编辑回 unsupported，什么都不动', async () => {
+    const d = deps({ model: { providerId: 'codex-cli' } })
+    const target = { chatId: 'chat1', messageId: 'm1' }
+    expect(await runRemoteCommand({ type: 'regenerate', ...target }, d)).toBe('unsupported')
+    expect(await runRemoteCommand({ type: 'edit', ...target, text: '改' }, d)).toBe('unsupported')
+    expect(d.rewind.regenerate).not.toHaveBeenCalled()
+    expect(d.rewind.edit).not.toHaveBeenCalled()
   })
 
   it('查选项、查设置回 data', async () => {

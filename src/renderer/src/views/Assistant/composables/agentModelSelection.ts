@@ -6,6 +6,12 @@ import {
   type ProviderView,
   type SettingsView
 } from '@core/shared/aiProvider'
+import {
+  CODEX_HARNESS_NAME,
+  CODEX_HARNESS_PROVIDER_ID,
+  isCodexHarness,
+  type CodexHarnessModel
+} from '@core/shared/codexHarness'
 import { isPlanProvider } from '@core/shared/creatorPlan'
 import {
   hostOf,
@@ -41,6 +47,56 @@ export interface AgentModelCatalog {
   selected: AgentModelOption | null
 }
 
+/** 本机 Codex 那一组从哪来、这条对话还换不换得了 */
+export interface CodexModelSource {
+  models: CodexHarnessModel[]
+  /**
+   * 对话里已经有消息。历史存在跑它的那一边（盒子或 Codex），换到另一边就全丢了，
+   * 所以这时只列同一边的模型。
+   */
+  started: boolean
+}
+
+function codexGroup(
+  models: CodexHarnessModel[],
+  binding: ModelBinding | null | undefined
+): AgentModelGroup | null {
+  // 清单要等 Codex 起来才有。绑着的那个先按 id 显示，不能因为清单没到就当成没选模型
+  const listed =
+    binding && isCodexHarness(binding) && !models.some((model) => model.id === binding.modelId)
+      ? [{ id: binding.modelId, name: binding.modelId }, ...models]
+      : models
+  if (listed.length === 0) return null
+  return {
+    providerId: CODEX_HARNESS_PROVIDER_ID,
+    providerName: CODEX_HARNESS_NAME,
+    options: listed.map((model: Pick<CodexHarnessModel, 'id' | 'name' | 'description'>) => ({
+      key: agentModelOptionKey(CODEX_HARNESS_PROVIDER_ID, model.id),
+      providerId: CODEX_HARNESS_PROVIDER_ID,
+      providerName: CODEX_HARNESS_NAME,
+      modelId: model.id,
+      modelName: model.name,
+      fullLabel: modelFullLabel(CODEX_HARNESS_NAME, model.name),
+      ...(model.description ? { description: model.description } : {})
+    }))
+  }
+}
+
+/** 按名字、id、来源搜。空格隔开的词都要命中，先后不论 */
+export function filterModelGroups(groups: AgentModelGroup[], query: string): AgentModelGroup[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return groups
+  return groups
+    .map((group) => ({
+      ...group,
+      options: group.options.filter((option) => {
+        const text = `${option.modelName} ${option.modelId} ${option.providerName}`.toLowerCase()
+        return words.every((word) => text.includes(word))
+      })
+    }))
+    .filter((group) => group.options.length > 0)
+}
+
 /** Provider / model id 都可能含分隔符，JSON 数组键不会出现拆错位置的问题。 */
 export function agentModelOptionKey(providerId: string, modelId: string): string {
   return JSON.stringify([providerId, modelId])
@@ -62,9 +118,10 @@ function modelFullLabel(providerName: string, name: string): string {
  */
 export function buildAgentModelCatalog(
   settings: SettingsView,
-  sessionBinding?: ModelBinding | null
+  sessionBinding?: ModelBinding | null,
+  codex: CodexModelSource = { models: [], started: false }
 ): AgentModelCatalog {
-  const groups = settings.providers
+  const boxGroups = settings.providers
     .filter((provider) => provider.kind === ROLE_KIND.agent && provider.models.length > 0)
     .map((provider): AgentModelGroup & { mergeKey: string } => {
       const relay = isRelayProvider(provider)
@@ -114,6 +171,9 @@ export function buildAgentModelCatalog(
       })
     )
 
+  const onCodex = isCodexHarness(sessionBinding)
+  const local = codex.started && !onCodex ? null : codexGroup(codex.models, sessionBinding)
+  const groups = [...(codex.started && onCodex ? [] : boxGroups), ...(local ? [local] : [])]
   const options = groups.flatMap((group) => group.options)
   const globalBinding = settings.roles.agent ?? settings.roles.chat ?? null
   const find = (binding: ModelBinding | null): AgentModelOption | null =>

@@ -430,7 +430,8 @@ describe('混合团队的制作人连接', () => {
     })
     expect(second.text).toContain('<team_board_carryover>')
     expect(second.text).toContain('t1')
-    expect((await registry.get(id))?.latestRequest).toBe('Boss 要会飞')
+    // 两轮的话按先后都留着，不是后一句冲掉前一句
+    expect((await registry.get(id))?.requests).toEqual(['加一个 Boss', 'Boss 要会飞'])
 
     const joined = await conn.plain('team_join', {
       team_id: id,
@@ -541,8 +542,8 @@ describe('招人的候选名单', () => {
     }).filter((t) => t.name === 'team_hire')
     expect(hire!.description).not.toContain('b/m2')
     expect(hire!.description).toContain('team_open')
-    expect(hybridHireCatalog(models)).toContain('b/m2')
-    expect(hybridHireCatalog(undefined)).toBe('')
+    expect(await hybridHireCatalog(models)).toContain('b/m2')
+    expect(await hybridHireCatalog(undefined)).toBe('')
   })
 })
 

@@ -13,6 +13,7 @@
  * 用法：
  *   node scripts/sync-provider-catalog.mjs          生成
  *   node scripts/sync-provider-catalog.mjs --check  只校验快照是否还能生成（CI 用）
+ *   node scripts/sync-provider-catalog.mjs --only=<id> --skip-logos  只刷新一家，其余原样保留
  *   node scripts/sync-provider-catalog.mjs --data=<api.json> --skip-logos  从保存的上游快照复现
  */
 
@@ -724,6 +725,14 @@ export const CURATED = [
     displayName: '硅基流动 SenseVoice'
   },
   {
+    id: 'builtin-stt',
+    group: 'stt',
+    // 盒子自带的引擎，不访问任何地址。值和 src/shared/builtinStt.ts 的 BUILTIN_STT_BASE_URL 一致
+    baseUrl: 'builtin:stt',
+    displayName: '内置语音识别',
+    requiresApiKey: false
+  },
+  {
     id: 'local-stt',
     group: 'stt',
     // Gradio 网页界面的默认地址：SenseVoice 官方 webui.py、各种一键包都是它，
@@ -949,7 +958,7 @@ const rerankModel = (id, name) => ({ id, name, modalities: { output: ['rerank'] 
  * 一串 404，看上去像 Base URL 填错了。所以这里的 `api` 是必填参数，不给默认。
  *
  * 这里的 `id` 就是各家的档位名（Rodin 的 `Gen-2`、Tripo 的 `v2.5-20250123`、
- * Meshy 的 `meshy-5`），不是「模型文件名」。
+ * Meshy 的 `meshy-7.5`），不是「模型文件名」。
  */
 const model3d = (id, name, api) => ({
   id,
@@ -1239,14 +1248,13 @@ const MANUAL_ENTRIES = {
   meshy: {
     name: 'Meshy',
     env: ['MESHY_API_KEY'],
-    doc: 'https://docs.meshy.ai/en/api/image-to-3d',
-    // 发在 `ai_model` 字段。`latest` 目前指向 meshy-7，但它是**会漂的**别名 ——
-    // 想要可复现的结果就选具体版本号
+    doc: 'https://docs.meshy.ai/en/api/v2/image-to-3d',
+    // 只列单图和多图都支持的几何模型；贴图模型由适配器单独指定。
     models: {
       latest: model3d('latest', 'Meshy 最新版（随官方更新）', 'meshy'),
-      'meshy-7': model3d('meshy-7', 'Meshy 7', 'meshy'),
-      'meshy-6': model3d('meshy-6', 'Meshy 6', 'meshy'),
-      'meshy-5': model3d('meshy-5', 'Meshy 5', 'meshy')
+      'meshy-7.5': model3d('meshy-7.5', 'Meshy 7.5', 'meshy'),
+      'meshy-7.1': model3d('meshy-7.1', 'Meshy 7.1', 'meshy'),
+      'meshy-6-lite': model3d('meshy-6-lite', 'Meshy 6 Lite', 'meshy')
     }
   },
 
@@ -1396,6 +1404,16 @@ const MANUAL_ENTRIES = {
       'FunAudioLLM/SenseVoiceSmall': {
         id: 'FunAudioLLM/SenseVoiceSmall',
         name: 'SenseVoice Small'
+      }
+    }
+  },
+  'builtin-stt': {
+    name: '内置语音识别',
+    doc: 'https://github.com/k2-fsa/sherpa-onnx',
+    models: {
+      'zipformer-sensevoice': {
+        id: 'zipformer-sensevoice',
+        name: 'SenseVoice'
       }
     }
   },
@@ -2260,6 +2278,7 @@ const NO_LOGO = new Set([
   'sunoapi-music',
   'builtin-browser',
   'searxng',
+  'builtin-stt',
   'local-stt',
   'local-tts'
 ])
@@ -2280,13 +2299,11 @@ async function downloadLogo(id, aliasOf) {
 }
 
 async function main() {
-  // Update a manual adapter without refreshing unrelated provider snapshots.
+  // Update one provider without refreshing unrelated provider snapshots.
   const only = process.argv.find((arg) => arg.startsWith('--only='))?.slice(7)
-  if (only && CURATED.some((item) => item.id === only) && !MANUAL_ENTRIES[only]) {
-    throw new Error('--only requires a curated manual provider ID')
-  }
+  const needsUpstream = !only || (CURATED.some((item) => item.id === only) && !MANUAL_ENTRIES[only])
   const dataFile = process.argv.find((arg) => arg.startsWith('--data='))?.slice(7)
-  const upstream = only
+  const upstream = !needsUpstream
     ? {}
     : dataFile
       ? JSON.parse(readFileSync(dataFile, 'utf-8'))

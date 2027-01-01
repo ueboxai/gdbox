@@ -6,6 +6,10 @@ import { openQwenAudioSttSession } from './qwenAudioStt'
 import { openUeboxSttSession } from './ueboxStt'
 import { openTranscriptionSttSession, probeTranscription } from './transcriptionStt'
 import { isPlanProvider } from '../../../shared/creatorPlan'
+import { isBuiltinBinding } from '../../../shared/aiProvider'
+import { BUILTIN_STT_BASE_URL } from '../../../shared/builtinStt'
+import { builtinSttEngine } from './builtin'
+import { correctSpeech } from './speechCorrection'
 import {
   STT_INPUT_SAMPLE_RATE,
   STT_PACKET_MS,
@@ -20,7 +24,7 @@ export type { SttEvent, SttSessionHandle } from './types'
 /**
  * 语音识别的统一入口。
  *
- * 三个适配器各自处理自己的协议：豆包 sauc、阿里百炼 ASR（这两家是流式的），
+ * 盒子自带的引擎在 `builtin/`，其余适配器各自处理自己的协议：豆包 sauc、阿里百炼 ASR（这两家是流式的），
  * 以及 OpenAI 兼容的整段转写（本机 SenseVoice / Whisper、硅基流动等，见
  * `transcriptionStt.ts`）。这里只做三件事：**认出连哪一家**、**攒包**、**把凭据取出来**。
  *
@@ -69,11 +73,12 @@ function isTranscriptionUrl(baseUrl: string): boolean {
   return /^https?:\/\//i.test(baseUrl.trim())
 }
 
-type SttAdapter = 'plan' | 'doubao' | 'qwen' | 'transcription'
+type SttAdapter = 'builtin' | 'plan' | 'doubao' | 'qwen' | 'transcription'
 
 /** 这个地址走哪个适配器。开会话、测试连接、开会话前的预检都按它，不各判一遍 */
 function sttAdapterOf(baseUrl: string, plan: boolean): SttAdapter | null {
   if (plan) return 'plan'
+  if (baseUrl === BUILTIN_STT_BASE_URL) return 'builtin'
   if (isDoubaoSpeechUrl(baseUrl)) return 'doubao'
   if (isDashScopeUrl(baseUrl)) return 'qwen'
   if (isTranscriptionUrl(baseUrl)) return 'transcription'
@@ -95,6 +100,9 @@ export async function resolveSttBinding(): Promise<SttBinding | null> {
   const settings = await readSettings()
   const binding = settings.roles.stt
   if (!binding) return null
+  if (isBuiltinBinding('stt', binding.providerId)) {
+    return { apiKey: '', baseUrl: BUILTIN_STT_BASE_URL, model: binding.modelId }
+  }
 
   const provider = settings.providers.find((item) => item.id === binding.providerId)
   if (!provider) {
@@ -124,8 +132,11 @@ export function hasSttAdapter(baseUrl: string, plan = false): boolean {
  */
 export function openSttSession(
   binding: SttBinding,
-  onEvent: (event: SttEvent) => void
+  emit: (event: SttEvent) => void
 ): SttSessionHandle {
+  // 不管哪一家识别的，都按纠错词表改一遍。中间结果也改，免得定稿时同一个词又跳一下
+  const onEvent = (event: SttEvent): void =>
+    emit(event.type === 'user-text' ? { ...event, text: correctSpeech(event.text) } : event)
   const config: SttSessionConfig = {
     apiKey: binding.apiKey,
     baseUrl: binding.baseUrl,
@@ -135,13 +146,15 @@ export function openSttSession(
   }
   const adapter = sttAdapterOf(binding.baseUrl, binding.plan === true)
   const session =
-    adapter === 'plan'
-      ? openUeboxSttSession(config)
-      : adapter === 'doubao'
-        ? openDoubaoSttSession(config)
-        : adapter === 'qwen'
-          ? openQwenAudioSttSession(config)
-          : openTranscriptionSttSession(config)
+    adapter === 'builtin'
+      ? builtinSttEngine.open(onEvent)
+      : adapter === 'plan'
+        ? openUeboxSttSession(config)
+        : adapter === 'doubao'
+          ? openDoubaoSttSession(config)
+          : adapter === 'qwen'
+            ? openQwenAudioSttSession(config)
+            : openTranscriptionSttSession(config)
 
   let buffered: Buffer[] = []
   let bufferedBytes = 0

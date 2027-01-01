@@ -91,6 +91,7 @@
         <ChatLog
           ref="chatLogRef"
           :messages="messages"
+          :history-fixed="onCodex"
           @retry="handleBubbleRetry"
           @stop="handleBubbleStop"
           @suggest="handleBubbleSuggest"
@@ -246,9 +247,11 @@
       :empty="messages.length === 0"
       :messages="messages"
       :floating="activityFloating"
+      :embedded-width="embeddedWidth"
       :style="activityFloating ? { right: `${embeddedWidth + 10}px` } : undefined"
       @side-question="handleSideQuestion"
       @fresh-context="handleFreshContext"
+      @resizing="activityResizing = $event"
     />
 
     <AgentBrowserPane
@@ -273,7 +276,7 @@
       :navigation="browserNavigation"
       :group="browserGroup"
       :find="browserFind"
-      :visible="paneActive"
+      :visible="paneActive && !activityResizing"
       @select-review="selectReviewTab"
       @close-review="closeFileReview"
       @select-team="teamTab.show"
@@ -442,6 +445,7 @@ import { generateChatSessionId, isSessionTab } from '@renderer/common/chatRoute'
 import { askDiscardLaterTurns, countLaterTurns } from './composables/discardLaterTurns'
 import { countUserTurnsBefore, rewindTranscript } from './composables/transcriptRewind'
 import { openSideQuestion } from './composables/sideQuestion'
+import { isCodexHarness } from '@core/shared/codexHarness'
 import {
   buildReviewFixPrompt,
   buildSelfCheckPrompt,
@@ -525,6 +529,7 @@ const suggestions = computed<SuggestionItem[]>(() => {
 })
 
 const messages = computed<ChatMessage[]>(() => chatMsgStore.getMessages(sid.value))
+const onCodex = computed(() => isCodexHarness(chatStore.getModel(sid.value)))
 const boundNotebook = computed<BoundNotebook | null>(() => {
   if (props.notebookMode) {
     return null
@@ -918,6 +923,8 @@ const conversationMode = computed(() => isChatMode.value || voice.active.value)
 const shellRef = ref<HTMLElement | null>(null)
 const { open: activityOpen } = useActivityPanel()
 const { floating: activityFloating, embeddedWidth } = useActivityLayout(shellRef)
+/** 正在拖活动面板的边线：内嵌网页是原生视图，鼠标移上去会丢事件，先收起来 */
+const activityResizing = ref(false)
 const voiceStatusText = computed(() =>
   voice.muted.value && voice.active.value
     ? t('assistantInputComposer.voice.muted')

@@ -270,6 +270,7 @@ function handleFillForm(task: ImageGenerationTask): void {
     imagePanelRef.value.fillForm({
       prompt: task.prompt,
       referenceImages: task.referenceImages || [],
+      provider: task.provider,
       model: task.model,
       quality: task.quality,
       ratio: task.ratio as never,

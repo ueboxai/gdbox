@@ -1,4 +1,5 @@
 import { unwrapResult } from '@renderer/common/utils'
+import type { SpeechTerm } from '@core/shared/speechTerms'
 
 export type AppIconTheme = 'light' | 'dark'
 
@@ -54,6 +55,23 @@ export const appSettingsAPI = {
   /** 整份替换。设置页移除一项时用 */
   async setAlwaysAllowedTools(names: string[]): Promise<void> {
     const result = await window.api.appSettings.set({ agentAlwaysAllowedTools: names })
+    unwrapResult({ ...result, data: undefined })
+  },
+  /** 语音输入的纠错词表，和「自动纠正Godot 术语」开没开 */
+  async getSpeechCorrection(): Promise<{ terms: SpeechTerm[]; godotTerms: boolean }> {
+    const settings = await window.api.appSettings.get()
+    return {
+      terms: settings.speechTerms ?? [],
+      godotTerms: settings.speechGodotTerms !== false
+    }
+  },
+  /** 整份替换。空的、没写正确写法的由主进程去掉 */
+  async setSpeechTerms(terms: SpeechTerm[]): Promise<void> {
+    const result = await window.api.appSettings.set({ speechTerms: terms })
+    unwrapResult({ ...result, data: undefined })
+  },
+  async setSpeechGodotTerms(enabled: boolean): Promise<void> {
+    const result = await window.api.appSettings.set({ speechGodotTerms: enabled })
     unwrapResult({ ...result, data: undefined })
   },
   async setThemeIcon(theme: AppIconTheme): Promise<boolean> {

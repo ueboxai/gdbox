@@ -23,7 +23,7 @@ import { useI18n } from 'vue-i18n'
 import { message } from '@renderer/utils/messageManager'
 import { isPlanProvider } from '@core/shared/creatorPlan'
 import {
-  BUILTIN_BROWSER_PROVIDER_ID,
+  isBuiltinProvider,
   bindingSeesImages,
   findVisionCapableRole,
   missingForVoicePipeline,
@@ -34,6 +34,8 @@ import {
   type ProviderLinkPreview
 } from '@core/shared/aiProvider'
 import AppModal from '@renderer/components/AppModal.vue'
+import { BUILTIN_STT_PROVIDER_ID } from '@core/shared/builtinStt'
+import BuiltinSttModels from './BuiltinSttModels.vue'
 import CreatorPlanCard from './CreatorPlanCard.vue'
 import ProviderCatalogModal from './ProviderCatalogModal.vue'
 import ModelManagerModal from './ModelManagerModal.vue'
@@ -43,6 +45,7 @@ import {
   useAiProviders,
   type ModelOption
 } from './useAiProviders'
+import { useLocalServices } from './useLocalServices'
 import { describeProbeFailure } from './probeCopy'
 
 const { t } = useI18n()
@@ -66,6 +69,7 @@ const planCardEl = ref<HTMLElement | null>(null)
  * 只卡「settings 还没到」这一段：加载失败时 loading 复位、settings 仍为 null，
  * 页面退回普通空态让人能看见出了问题，而不是永远转骨架。
  */
+const localServices = useLocalServices(providers)
 const initialLoading = computed(() => state.loading.value && state.settings.value === null)
 
 /**
@@ -256,7 +260,13 @@ function keyStatus(provider: (typeof providers.value)[number]): {
   tone: 'ok' | 'warn' | 'none'
 } {
   const key = provider.apiKey
+  if (localServices.value[provider.id] === false) {
+    return { text: t('aiProvider.list.serviceDown'), tone: 'warn' }
+  }
   if (key.kind === 'none') {
+    if (localServices.value[provider.id]) {
+      return { text: t('aiProvider.list.serviceUp'), tone: 'ok' }
+    }
     // 「一把都没存」有两种截然相反的含义，光看 kind 分不出来：
     // 本机推理（Ollama / LMStudio）确实不需要，而厂商那边是**漏填了**。
     // 不问目录的话，后者会拿到一张绿卡写着「无需密钥」，然后在调用时 401 ——
@@ -296,36 +306,36 @@ interface RoleModelGroup {
   options: RoleModelOption[]
 }
 
-/** 内置浏览器免添加，不进「添加服务商」目录 */
-const addableCatalog = computed(() =>
-  catalog.value.filter((entry) => entry.id !== BUILTIN_BROWSER_PROVIDER_ID)
-)
+/** 盒子自带的免添加，不进「添加服务商」目录 */
+const addableCatalog = computed(() => catalog.value.filter((entry) => !isBuiltinProvider(entry.id)))
 
 /**
  * Provider 在菜单里只出现一次，模型名不再被一长串相同前缀挤掉。
- * 内置浏览器不在 providers 里，从目录补进来 —— 检索角色直接就能选。
+ * 盒子自带的不在 providers 里，从目录补进来 —— 对应的角色直接就能选。
  */
 const modelGroups = computed<RoleModelGroup[]>(() =>
-  [
-    ...providers.value,
-    ...catalog.value.filter((entry) => entry.id === BUILTIN_BROWSER_PROVIDER_ID)
-  ].map((provider) => ({
-    id: provider.id,
-    name: provider.displayName,
-    options: provider.models.map((model) => {
-      const modelName = model.displayName || model.id
-      return {
-        value: `${provider.id}::${model.id}`,
-        label: modelOptionLabel(provider.displayName, modelLabelWithBadge(modelName, model.badge)),
-        modelName,
-        badge: model.badge,
-        description: model.description,
-        kind: provider.kind,
-        supportsVision: model.supportsVision === true,
-        allowedRoles: model.allowedRoles
-      }
+  [...providers.value, ...catalog.value.filter((entry) => isBuiltinProvider(entry.id))].map(
+    (provider) => ({
+      id: provider.id,
+      name: provider.displayName,
+      options: provider.models.map((model) => {
+        const modelName = model.displayName || model.id
+        return {
+          value: `${provider.id}::${model.id}`,
+          label: modelOptionLabel(
+            provider.displayName,
+            modelLabelWithBadge(modelName, model.badge)
+          ),
+          modelName,
+          badge: model.badge,
+          description: model.description,
+          kind: provider.kind,
+          supportsVision: model.supportsVision === true,
+          allowedRoles: model.allowedRoles
+        }
+      })
     })
-  }))
+  )
 )
 
 /** 过滤规则连同它的理由都在 useAiProviders.ts 里，那边有测试守着 */
@@ -564,6 +574,9 @@ async function handleRoleChange(role: ModelRole, value: string | undefined): Pro
               </span>
             </div>
             <div class="setting-desc">{{ $t(`aiProvider.roles.${role}Desc`) }}</div>
+            <BuiltinSttModels
+              v-if="role === 'stt' && roles.stt?.providerId === BUILTIN_STT_PROVIDER_ID"
+            />
             <div v-if="role === 'realtime' && voiceViaPipeline" class="setting-desc">
               {{ $t('aiProvider.roles.realtimeViaPipeline') }}
             </div>

@@ -76,6 +76,7 @@ export async function createCascadeDeps(brain?: ModelBinding): Promise<CascadeDe
   const offFields = thinkingOffFields(provider.baseUrl)
 
   return {
+    directAgent: process.env.UEBOX_VOICE_DIRECT === '1',
     openStt: (onEvent) => openSttSession(sttBinding, onEvent),
     reply: ({ system, messages, tools, signal }) =>
       models.streamSimple(

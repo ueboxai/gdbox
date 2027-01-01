@@ -4,7 +4,7 @@
  * 导入 = 美术以本人身份提交推送；下载 / 拖进 UE = 在稀疏影子副本里按需物化。
  * 字节只走 Lore 自己的 QUIC/TLS 通道，目录服务不转一个字节（设计 2.4，ADR 0008）。
  *
- * 可执行文件不进 git（38 MB）：`node scripts/fetch-lore-cli.mjs` 按 lore-cli.json 里
+ * 可执行文件不进 git：`node scripts/fetch-lore-cli.mjs --download` 按 lore-cli.json 里
  * 固定的 SHA-256 放到 resources/lore/<平台>/，打包时 electron-builder 的 extraResources
  * 把它带进安装包的 resources/lore/。运行时按下面的顺序找，并且**每次启动都核对哈希**：
  * 一份被换过的 lore.exe 会拿着美术的身份令牌推送，必须拒绝。
@@ -93,7 +93,7 @@ export async function resolveLoreBinary(options: {
   return {
     binary: null,
     problem: expected
-      ? 'lore.exe is not installed; run `node scripts/fetch-lore-cli.mjs` (development) or reinstall'
+      ? 'lore.exe is not installed; run `node scripts/fetch-lore-cli.mjs --download` (development) or reinstall'
       : `No pinned lore CLI for ${key}`
   }
 }
@@ -126,26 +126,26 @@ export class LoreCommandError extends Error {
   }
 }
 
-/** 一次 lore 调用。身份令牌只放在参数里给子进程，不写日志 */
+/** 身份令牌只交给本次子进程，避免出现在进程命令行或沿用其他账号的授权。 */
 export async function runLore(
   binary: string,
   args: string[],
   options: LoreRunOptions
 ): Promise<LoreResult> {
   options.signal?.throwIfAborted()
+  if (!options.identityToken.trim()) throw new Error('Empty Lore identity token')
   const env: NodeJS.ProcessEnv = { ...process.env }
+  // Windows 环境变量名不区分大小写，但展开成普通对象后会区分。
+  for (const key of Object.keys(env)) {
+    if (/^LORE_(IDENTITY_TOKEN|ACCESS_TOKEN|AUTH_MODE)$/i.test(key)) delete env[key]
+  }
+  env.LORE_IDENTITY_TOKEN = options.identityToken
   if (options.caFile) env.SSL_CERT_FILE = options.caFile
   if (options.tempDir) {
     env.TEMP = options.tempDir
     env.TMP = options.tempDir
   }
-  const fullArgs = [
-    ...args,
-    '--non-interactive',
-    '--no-pager',
-    '--identity-token',
-    options.identityToken
-  ]
+  const fullArgs = [...args, '--non-interactive', '--no-pager']
   return await new Promise<LoreResult>((resolve, reject) => {
     const child = spawn(binary, fullArgs, {
       cwd: options.cwd,

@@ -891,6 +891,33 @@ describe('createAutoCompact —— 超长补救的当场压缩', () => {
     expect(generateSummary).toHaveBeenCalledTimes(1)
   })
 
+  it('队员接活：摘要外的原文没攒够两倍保留量就不重压，攒够了才压', async () => {
+    generateSummary.mockReset().mockResolvedValue({ ok: true, value: '前几件活' })
+    const saved = vi.fn(async () => undefined)
+    const compact = createAutoCompact({
+      ...deps(1_000_000),
+      hashMessages: (messages) => `${messages.length}`,
+      checkpoint: {
+        initial: {
+          contextEpoch: 1,
+          summary: '前几件活',
+          cutIndex: 2,
+          sourceHash: '2',
+          createdAt: 1
+        },
+        save: saved
+      }
+    })
+    // 一条 1 万 token。前两条已在摘要里，后面 4 万：超过保留的 2.4 万，不到 4.8 万
+    const messages = [0, 1, 2, 3, 4, 5].map((i) => bigMsg(i % 2 ? 'assistant' : 'user', 40_000))
+    expect(await compact.compactHistory(messages)).toBe(false)
+    expect(generateSummary).not.toHaveBeenCalled()
+
+    messages.push(bigMsg('user', 40_000))
+    expect(await compact.compactHistory(messages)).toBe(true)
+    expect(saved).toHaveBeenCalledWith(expect.objectContaining({ contextEpoch: 2 }))
+  })
+
   it('历史没超出保留的那段就不压', async () => {
     generateSummary.mockReset().mockResolvedValue({ ok: true, value: '摘要' })
     const compact = createAutoCompact(deps(10_000_000))

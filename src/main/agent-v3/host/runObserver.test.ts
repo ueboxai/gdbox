@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { notifyAgentRun, observeAgentRuns, toRunSignal } from './runObserver'
+import { describeApproval, notifyAgentRun, observeAgentRuns, toRunSignal } from './runObserver'
 
 describe('toRunSignal', () => {
   it('认出七种值得旁路知道的事', () => {
@@ -139,5 +139,29 @@ describe('observeAgentRuns', () => {
     offAngry()
     offGood()
     warn.mockRestore()
+  })
+})
+
+describe('describeApproval', () => {
+  it('命令给全文，多行也不截成一行', () => {
+    expect(describeApproval({ command: 'git add .\ngit push --force', cwd: 'H:\\Game' })).toEqual({
+      detail: 'git add .\ngit push --force',
+      cwd: 'H:\\Game'
+    })
+    expect(describeApproval({ path: '/Game/Foo' })).toEqual({ detail: '/Game/Foo' })
+    expect(describeApproval(undefined)).toEqual({})
+  })
+
+  it('没有命令和路径的工具给出全部参数，理由单独放', () => {
+    expect(describeApproval({ reason: '要写日志', permissions: { network: true } })).toEqual({
+      reason: '要写日志',
+      detail: JSON.stringify({ permissions: { network: true } }, null, 2)
+    })
+  })
+
+  it('太长时截断，并写明原来有多长', () => {
+    expect(describeApproval({ command: 'a'.repeat(3000) }).detail).toBe(
+      `${'a'.repeat(2000)}… (3000)`
+    )
   })
 })

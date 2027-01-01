@@ -79,7 +79,7 @@ const SETTINGS = {
 
 /** 跑一次 streamFn，把它实际传给 pi 的 options 还回来 */
 async function optionsPassedToPi(
-  thinkingLevel?: 'auto' | 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+  thinkingLevel?: Parameters<typeof resolveAgentModel>[1]
 ): Promise<Record<string, unknown>> {
   const runtime = await resolveAgentModel({ role: 'agent' }, thinkingLevel)
   runtime.streamFn(PI_MODEL as never, EMPTY_CONTEXT, undefined as never)
@@ -152,6 +152,10 @@ describe('listThinkingLevels', () => {
 })
 
 describe('思考程度 → pi 的 reasoning', () => {
+  it.each(['ultra', 'persistent'] as const)('切回盒子时不把 %s 当作 API 档位', async (mode) => {
+    expect((await optionsPassedToPi(mode)).reasoning).toBe('max')
+  })
+
   /**
    * 八档全都要原样传下去，由内核按模型夹。
    *

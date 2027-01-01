@@ -42,7 +42,7 @@ const PROTOCOLS: ProviderProtocol[] = [
  * 所以正常从目录添加的人根本不会看到需要动它。
  */
 const MODEL3D_APIS: Model3dApi[] = ['rodin', 'tripo', 'meshy']
-const VIDEO_APIS: VideoApi[] = ['ark-video', 'minimax-video', 'kling-video']
+const VIDEO_APIS: VideoApi[] = ['ark-video', 'minimax-video', 'kling-video', 'relay-video']
 
 /** 没填就按 Base URL 认厂商，与存盘时的归一化是同一份判定 */
 const model3dApi = computed({
@@ -156,7 +156,10 @@ defineEmits<{ import: [] }>()
           {{ $t(`aiProvider.field.videoApis.${item}`) }}
         </a-select-option>
       </a-select>
-      <p class="hint">{{ $t('aiProvider.field.vendorApiDesc') }}</p>
+      <p v-if="draft.videoApi === 'relay-video'" class="hint">
+        {{ $t('aiProvider.field.relayVideoHint') }}
+      </p>
+      <p v-else class="hint">{{ $t('aiProvider.field.vendorApiDesc') }}</p>
     </label>
 
     <label v-if="draft.kind === 'music'" class="field">

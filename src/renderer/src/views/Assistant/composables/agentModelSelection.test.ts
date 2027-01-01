@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { ProviderView, SettingsView } from '@core/shared/aiProvider'
-import { agentModelOptionKey, buildAgentModelCatalog } from './agentModelSelection'
+import {
+  agentModelOptionKey,
+  buildAgentModelCatalog,
+  filterModelGroups
+} from './agentModelSelection'
 
 function provider(overrides: Partial<ProviderView> = {}): ProviderView {
   return {
@@ -191,5 +195,48 @@ describe('buildAgentModelCatalog', () => {
       description: '更便宜的对话线路',
       fullLabel: 'Box-Chat Beta (Beta) · Box Plan'
     })
+  })
+})
+
+describe('filterModelGroups', () => {
+  const { groups } = buildAgentModelCatalog(settings(), null, {
+    models: [{ id: 'gpt-x', name: 'GPT X Sol', efforts: [], defaultEffort: 'low' }],
+    started: false
+  })
+  const ids = (query: string): string[] =>
+    filterModelGroups(groups, query).flatMap((group) => group.options.map((item) => item.modelId))
+
+  it('按名字、id、来源搜，几个词都要命中，先后不论；空组不留', () => {
+    expect(ids('sol gpt')).toEqual(['gpt-x'])
+    expect(ids('CODEX')).toEqual(['gpt-x'])
+    expect(filterModelGroups(groups, 'sol')).toHaveLength(1)
+    expect(ids('sol openai')).toEqual([])
+    expect(filterModelGroups(groups, '  ')).toBe(groups)
+  })
+})
+
+describe('buildAgentModelCatalog 的 Codex 组', () => {
+  const models = [{ id: 'gpt-x', name: 'GPT X', efforts: ['low'], defaultEffort: 'low' }]
+  const codex = { providerId: 'codex-cli', modelId: 'gpt-x' }
+  const box = { providerId: 'openai', modelId: 'gpt-5.4' }
+  const names = (...args: Parameters<typeof buildAgentModelCatalog>): string[] =>
+    buildAgentModelCatalog(...args).groups.map((group) => group.providerName)
+
+  it('新对话两边都能选，Codex 排在最后；没读到清单就不出现', () => {
+    expect(names(settings(), null, { models, started: false })).toEqual(['OpenAI', 'Codex CLI'])
+    expect(names(settings(), null, { models: [], started: false })).toEqual(['OpenAI'])
+    expect(names(settings())).toEqual(['OpenAI'])
+  })
+
+  it('聊过的对话只能在同一边换：历史不在另一边', () => {
+    expect(names(settings(), box, { models, started: true })).toEqual(['OpenAI'])
+    expect(names(settings(), undefined, { models, started: true })).toEqual(['OpenAI'])
+    expect(names(settings(), codex, { models, started: true })).toEqual(['Codex CLI'])
+  })
+
+  it('绑着 Codex 而清单还没到，也算选好了模型，不退回全局默认', () => {
+    const catalog = buildAgentModelCatalog(settings(), codex, { models: [], started: true })
+    expect(catalog.binding).toEqual(codex)
+    expect(catalog.selected?.modelName).toBe('gpt-x')
   })
 })

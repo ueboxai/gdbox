@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatMessage } from '@renderer/store/modules/chatMessages'
 import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
 import { fileReviewKey } from '../../composables/useFileReview'
+import { paneWidths } from '../../composables/usePaneResize'
 import ActivityPanel from './ActivityPanel.vue'
 
 const { getSettings } = vi.hoisted(() => ({ getSettings: vi.fn() }))
@@ -116,5 +117,51 @@ describe('ActivityPanel', () => {
     await wrapper.setProps({ chatSid: 'two' })
     expect(wrapper.find('.breakdown').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Door0.png')
+  })
+  it('固定时可以拖宽，给聊天区留够 480，重新打开后宽度还在；悬浮时不能拖', async () => {
+    paneWidths.value = {}
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = vi.fn()
+        disconnect = vi.fn()
+      }
+    )
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 1500, 800))
+    const pointer = (target: EventTarget, type: string, x: number): void => {
+      target.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, clientX: x, pointerId: 1, button: 0 })
+      )
+    }
+    const open = async (): Promise<ReturnType<typeof mount>> => {
+      const wrapper = panel([])
+      await wrapper.setProps({ embeddedWidth: 600 })
+      return wrapper
+    }
+    const width = (wrapper: ReturnType<typeof mount>): string =>
+      (wrapper.element as HTMLElement).style.width
+
+    const first = await open()
+    expect(width(first)).toBe('300px')
+    pointer(first.get('[role="separator"]').element, 'pointerdown', 600)
+    pointer(document, 'pointermove', 0)
+    await first.vm.$nextTick()
+    expect(width(first)).toBe('420px')
+    pointer(document, 'pointermove', 540)
+    pointer(document, 'pointerup', 540)
+    expect(first.emitted('resizing')).toEqual([[true], [false]])
+    first.unmount()
+
+    const second = await open()
+    expect(width(second)).toBe('360px')
+    await second.setProps({ floating: true })
+    expect(width(second)).toBe('')
+    expect(second.find('[role="separator"]').exists()).toBe(false)
+    second.unmount()
+    rect.mockRestore()
+    vi.unstubAllGlobals()
+    paneWidths.value = {}
   })
 })

@@ -10,6 +10,7 @@ import { computed, type ComputedRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { usePendingApprovalsStore } from '@renderer/store/modules/pendingApprovals'
+import { resolveToolLabel } from '@renderer/views/Assistant/components/agentStepLabels'
 import { changeLabelKey, isMcpChange } from '@renderer/views/Assistant/composables/changeSummary'
 
 /**
@@ -71,7 +72,7 @@ export interface ApprovalDisplay {
 }
 
 export function useApprovalDisplay(): ApprovalDisplay {
-  const { t } = useI18n()
+  const { t, te } = useI18n()
   const approvals = usePendingApprovalsStore()
 
   /**
@@ -101,7 +102,8 @@ export function useApprovalDisplay(): ApprovalDisplay {
    * （到底要删什么）恰好是他读不懂的那部分。而「本轮改动」那一栏早就把八十多个工具
    * 翻好了（`assistant.changes.tools.*`），审批卡没用上纯粹是漏了。
    *
-   * 查不到就退回工具名 —— 和那张表一样的规矩：新工具忘了配文案时退化成今天的样子，
+   * 那张表只收会出现在「本轮改动」里的工具，命令行不在里面，查不到再看步骤行那张。
+   * 都没有就退回工具名 —— 和那张表一样的规矩：新工具忘了配文案时退化成今天的样子，
    * 而不是冒出个 `undefined`。
    */
   function describeTool(toolName: string): string {
@@ -117,7 +119,7 @@ export function useApprovalDisplay(): ApprovalDisplay {
 
     const key = changeLabelKey(toolName)
     const label = t(key)
-    return label === key ? toolName : label
+    return label === key ? resolveToolLabel(toolName, t, te) : label
   }
 
   const current = computed<DisplayApproval | null>(() => {

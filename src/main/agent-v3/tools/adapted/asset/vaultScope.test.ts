@@ -52,6 +52,16 @@ beforeEach(() => {
   standOnAIGC()
 })
 
+it('never opens network databases when searching local assets only', async () => {
+  vaultManager.getAllVaults.mockReturnValue([
+    DEFAULT_VAULT,
+    { ...AIGC_VAULT, vaultType: 'network' },
+    { id: 'unc', path: '//nas/media' }
+  ])
+  await runAcrossVaults('all', () => [], { localOnly: true })
+  expect(vaultManager.withVaultDatabase.mock.calls.map((call) => call[0])).toEqual(['v_default'])
+})
+
 describe('runAcrossVaults：跨库搜索关着（默认）', () => {
   beforeEach(() => {
     settings.assetCrossVaultSearch = false

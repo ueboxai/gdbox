@@ -30,6 +30,8 @@ asarUnpack:
   # anydoc 文档解析原生模块（Word/PDF/Excel/PPT/ODF/RTF/EPUB → Markdown）
   # 平台二进制是 optionalDependencies，按当前平台只装一个（@firecrawl/anydoc-<平台>）
   - node_modules/@firecrawl/**
+  # 内置语音识别引擎（sherpa-onnx + ONNX Runtime），同样按当前平台只装一个
+  - node_modules/sherpa-onnx-*/**
 extraResources:
   - from: src/renderer/public/task-video-runtime
     to: task-video-runtime

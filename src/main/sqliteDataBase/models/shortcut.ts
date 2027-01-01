@@ -94,7 +94,8 @@ const DEFAULT_SHORTCUTS: Shortcut[] = [
     is_locked: false
   },
   /*
-   * 语音下指令：热键唤起 Spotlight 并直接进听写态，说完自动提交给 Agent。
+   * 语音输入：盒子在前台时把字写进当前对话的草稿；在别的软件里唤起 Spotlight 听写，
+   * 说完自动提交给 Agent。
    *
    * **默认不启用**，理由和 `voice.interrupt` 同源但更重一层：这是个全局热键，
    * `Alt+Q` 在别的软件里未必空着，而撞上的表现是那个软件的功能默默失灵。
@@ -108,7 +109,7 @@ const DEFAULT_SHORTCUTS: Shortcut[] = [
     action_key: 'voice.spotlight_dictate',
     accelerator: 'Alt+Q',
     type: 'global',
-    description: '语音下指令',
+    description: '语音输入',
     enabled: false,
     is_locked: false
   }

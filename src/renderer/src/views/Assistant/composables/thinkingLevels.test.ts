@@ -22,6 +22,12 @@ function support(
 }
 
 describe('buildThinkingOptions', () => {
+  it('只在 Codex 明确提供时列出运行模式', () => {
+    const options = buildThinkingOptions(support(['max', 'ultra', 'persistent']), describeLevel)
+    expect(options.map((option) => option.value)).toEqual(['auto', 'max', 'ultra', 'persistent'])
+    expect(buildThinkingOptions(null, describeLevel).map((opt) => opt.value)).not.toContain('ultra')
+  })
+
   it('只列当前模型支持的档位', () => {
     // 真实案例：这个模型的梯子里没有 minimal / low / medium
     const options = buildThinkingOptions(support(['off', 'high', 'max']), describeLevel)
@@ -84,6 +90,13 @@ describe('buildThinkingOptions', () => {
 })
 
 describe('resolveEffectiveLevel', () => {
+  it('不能自动升入运行模式，也不能在两种模式间自动替换', () => {
+    expect(resolveEffectiveLevel('max', support(['high', 'ultra', 'persistent']))).toBe('high')
+    expect(resolveEffectiveLevel('persistent', support(['high', 'ultra']))).toBe('high')
+    expect(resolveEffectiveLevel('ultra', support(['max', 'persistent']))).toBe('max')
+    expect(resolveEffectiveLevel('persistent', support(['max', 'persistent']))).toBe('persistent')
+  })
+
   it('模型支持就原样用', () => {
     expect(resolveEffectiveLevel('high', support(['off', 'high', 'max']))).toBe('high')
   })

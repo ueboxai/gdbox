@@ -56,6 +56,13 @@ describe('ensureSessionModel', () => {
     expect(d.sessionModelOf).not.toHaveBeenCalled()
   })
 
+  it('Codex 的模型不在设置里，也不算不可用', async () => {
+    const codex = { providerId: 'codex-cli', modelId: 'gpt-x' }
+    const d = deps({ agentSessionId: 'a1', saved: codex })
+    expect(await ensureSessionModel('c1', d)).toEqual({ model: codex, unavailable: false })
+    expect(d.stored()).toEqual(codex)
+  })
+
   it('第一轮按全局默认绑定，并记到会话上', async () => {
     const d = deps({})
     const result = await ensureSessionModel('c1', d)

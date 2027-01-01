@@ -17,17 +17,14 @@
  * 换个模型这个意图不变。存原值、按当前模型夹一次，换回去还是原来那档。
  */
 
-/** 全部档位，顺序即强度。与内核的 EXTENDED_THINKING_LEVELS 一致，`auto` 是界面额外加的 */
-export const THINKING_LADDER: readonly AgentV3ThinkingLevel[] = Object.freeze([
-  'auto',
-  'off',
-  'minimal',
-  'low',
-  'medium',
-  'high',
-  'xhigh',
-  'max'
-])
+import {
+  isCodexMode,
+  STANDARD_THINKING_CHOICES,
+  THINKING_CHOICES
+} from '@core/shared/thinkingLevels'
+
+/** 普通档位按强度排列。两种 Codex 模式要等模型明确支持才列出。 */
+export const THINKING_LADDER: readonly AgentV3ThinkingLevel[] = STANDARD_THINKING_CHOICES
 
 /** 主进程回的「这个模型支持哪几档」 */
 export interface ModelThinkingSupport {
@@ -54,7 +51,7 @@ export interface ThinkingOption {
 /**
  * 当前模型该列哪几档。
  *
- * `support` 为 null（还没问到、或者模型没配好）时列全集 —— 空下拉比列多了
+ * `support` 为 null（还没问到、或者模型没配好）时列普通档位 —— 空下拉比列多了
  * 更难理解，用户会以为功能坏了。
  *
  * `auto` 永远在列：它是「不指定」，与模型支持哪些档位无关。
@@ -63,9 +60,10 @@ export function buildThinkingOptions(
   support: ModelThinkingSupport | null,
   nameOf: (level: AgentV3ThinkingLevel) => string
 ): ThinkingOption[] {
-  return THINKING_LADDER.filter(
-    (level) => level === 'auto' || !support || support.levels.includes(level)
-  ).map((level) => {
+  const levels = support
+    ? THINKING_CHOICES.filter((level) => level === 'auto' || support.levels.includes(level))
+    : THINKING_LADDER
+  return levels.map((level) => {
     const label = nameOf(level)
     const alias = level === 'auto' ? null : support?.levelMap[level]
     // 别名与原名相同就不必再写一遍
@@ -87,7 +85,7 @@ export function resolveEffectiveLevel(
   if (support.levels.includes(chosen)) return chosen
   if (support.levels.length === 0) return 'auto'
 
-  const index = THINKING_LADDER.indexOf(chosen)
+  const index = isCodexMode(chosen) ? THINKING_LADDER.length : THINKING_LADDER.indexOf(chosen)
   for (let i = index + 1; i < THINKING_LADDER.length; i++) {
     if (support.levels.includes(THINKING_LADDER[i])) return THINKING_LADDER[i]
   }

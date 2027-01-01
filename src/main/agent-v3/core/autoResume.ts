@@ -43,6 +43,7 @@ import type { AgentEvent, AgentMessage } from '@earendil-works/pi-agent-core'
 
 import { isPlanUpstreamUnavailable } from '../../../shared/creatorPlan'
 import { classifyProviderError } from '../host/providerError'
+import { userSteerSignal } from '../host/steerQueue'
 import { planResume, type ResumePlan } from './resume'
 import { restoreTranscript, withoutSystemMessages } from './systemMessages'
 
@@ -154,6 +155,7 @@ export interface AutoResumeNotice {
 
 interface AgentLike {
   state: { messages: AgentMessage[] }
+  peekQueuedMessages?(): unknown[]
 }
 
 export interface AutoResumeHooks {
@@ -293,7 +295,15 @@ export function createAutoResume(deps: AutoResumeDeps): AutoResume {
           persistent
         })
         // 停止在这里就是一个拒绝：调用方的 catch 按用户中止收尾
-        await delay(delayMs, deps.signal)
+        const steer = userSteerSignal(agent)
+        if (!steer.aborted) {
+          try {
+            await delay(delayMs, AbortSignal.any([deps.signal, steer]))
+          } catch (error) {
+            if (!steer.aborted || deps.signal.aborted) throw error
+          }
+        }
+        deps.signal.throwIfAborted()
         pending = undefined
         held = []
         await hooks.onResume(plan)

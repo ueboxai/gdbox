@@ -46,6 +46,7 @@ import {
 } from '../../../../../shared/aigcReferenceLibrary'
 import {
   GPT_IMAGE_MODEL,
+  IMAGE_ASPECT_RATIOS,
   IMAGE_MODEL_OPTIONS,
   getImageModelOption,
   getGptImageRatioForSize,
@@ -71,22 +72,14 @@ const SELECTED_MODEL_STORAGE_KEY = 'aigc-image-selected-model'
 
 const modelOptions = IMAGE_MODEL_OPTIONS
 
-const ratioOptions = [
-  { key: '1:1', label: '1:1' },
-  { key: '1:4', label: '1:4' },
-  { key: '1:8', label: '1:8' },
-  { key: '2:3', label: '2:3' },
-  { key: '3:2', label: '3:2' },
-  { key: '3:4', label: '3:4' },
-  { key: '4:1', label: '4:1' },
-  { key: '4:3', label: '4:3' },
-  { key: '4:5', label: '4:5' },
-  { key: '5:4', label: '5:4' },
-  { key: '8:1', label: '8:1' },
-  { key: '9:16', label: '9:16' },
-  { key: '16:9', label: '16:9' },
-  { key: '21:9', label: '21:9' }
-] as const
+const ratioOptions = IMAGE_ASPECT_RATIOS.map((key) => {
+  const [width, height] = key.split(':').map(Number)
+  return {
+    key,
+    label: key,
+    shape: { aspectRatio: `${width}/${height}`, [width >= height ? 'width' : 'height']: '85%' }
+  }
+})
 
 const qualityOptions = [
   { key: 'auto', label: 'Auto' },
@@ -186,11 +179,24 @@ interface DisplayModelOption {
   label: string
 }
 const displayModelOptions = computed<DisplayModelOption[]>(() =>
-  localModelOptions.value.map((option) => ({ id: option.id, label: option.modelName }))
+  localModelOptions.value.map((option) => ({
+    id: option.id,
+    label: localModelOptions.value.some(
+      (other) => other.id !== option.id && other.modelName === option.modelName
+    )
+      ? `${option.providerName} · ${option.modelName}`
+      : option.modelName
+  }))
 )
 const selectedDisplayModelId = computed(() => selectedLocalModelId.value)
 const showsResolution = computed(() => selectedModelConfig.value.usesResolution)
-const showsQuality = computed(() => supportsImageQuality(selectedModel.value))
+const showsQuality = computed(
+  () =>
+    selectedLocalModel.value?.capability?.usesQuality ?? supportsImageQuality(selectedModel.value)
+)
+const availableQualityOptions = computed(() =>
+  qualityOptions.filter((opt) => selectedModelConfig.value.qualities.includes(opt.key))
+)
 const showsAspectRatio = computed(() => selectedModelConfig.value.ratios.length > 0)
 const availableRatioOptions = computed(() => {
   const optionMap = new Map(ratioOptions.map((opt) => [opt.key, opt]))
@@ -262,7 +268,11 @@ async function refreshLocalModels(): Promise<void> {
     const current = options.find((option) => option.id === selectedLocalModelId.value)
     const savedSelection = getStoredModelSelection()
     const stored = options.find((option) => option.id === savedSelection)
-    const legacy = options.find((option) => option.modelId === savedSelection)
+    const legacy = options.find(
+      (option) =>
+        option.modelId === savedSelection &&
+        (!bound || bound.modelId !== savedSelection || option.id === bound.id)
+    )
     selectedLocalModelId.value = (current ?? stored ?? legacy ?? bound ?? options[0])?.id ?? ''
     const selected = selectedLocalModel.value
     if (selected) selectedModel.value = selected.modelId
@@ -583,7 +593,9 @@ function openModelSettings(): void {
 watch([selectedModel, selectedModelConfig], () => {
   const option = selectedModelConfig.value
   selectedRatio.value = normalizeImageRatioForModel(option, selectedRatio.value)
-  selectedQuality.value = normalizeImageQuality(selectedQuality.value)
+  selectedQuality.value = option.qualities.includes(selectedQuality.value)
+    ? selectedQuality.value
+    : option.defaultQuality
   syncResolutionForModel()
   syncGptRatioFromResolution()
   showAllRatios.value = false
@@ -905,6 +917,7 @@ function handleSetPrompt(newPrompt: string) {
 function fillForm(payload: {
   prompt?: string
   referenceImages?: string[]
+  provider?: string
   model?: string
   quality?: string
   ratio?: ImageAspectRatio
@@ -914,10 +927,15 @@ function fillForm(payload: {
 }): void {
   setValueWithUndo(promptInputRef, prompt, payload.prompt ?? '')
   setReferenceImages((payload.referenceImages || []).slice(0, MAX_REFERENCE_IMAGES))
-  if (payload.model && modelOptions.some((item) => item.model === payload.model)) {
-    selectedModel.value = payload.model
+  if (payload.model) {
+    const matches = localModelOptions.value.filter((item) => item.modelId === payload.model)
+    const source =
+      matches.find((item) => item.providerId === payload.provider) ??
+      (!payload.provider && matches.length === 1 ? matches[0] : undefined)
+    if (source) handleLocalModelSelect(source)
   }
-  selectedQuality.value = normalizeImageQuality(payload.quality)
+  const quality = normalizeImageQuality(payload.quality)
+  selectedQuality.value = selectedModelConfig.value.qualities.includes(quality) ? quality : 'auto'
 
   if (payload.ratio && ratioOptions.some((item) => item.key === payload.ratio)) {
     selectedRatio.value = normalizeImageRatioForModel(selectedModelConfig.value, payload.ratio)
@@ -1214,7 +1232,7 @@ defineExpose({
       「宽高比」和「分辨率」原本是两个控件，说的却是同一件事：1536x1024 就是 3:2。
       合成一块之后，上面选形状、下面选大小，最后一行灰字如实报出真正会出多大的图。
     -->
-    <div v-if="showsAspectRatio" class="section">
+    <div v-if="showsAspectRatio || showsResolution" class="section">
       <div class="section-title-row">
         <label class="section-label">{{ $t('aigcImagePanel.size.label') }}</label>
         <button
@@ -1227,7 +1245,7 @@ defineExpose({
           }}
         </button>
       </div>
-      <div class="ratio-options">
+      <div v-if="showsAspectRatio" class="ratio-options">
         <button
           v-for="opt in visibleRatioOptions"
           :key="opt.key"
@@ -1236,7 +1254,7 @@ defineExpose({
           @click="handleRatioSelect(opt.key)"
         >
           <span class="ratio-icon-wrapper">
-            <span class="ratio-icon" :class="'ratio-' + opt.key.replace(':', '-')"></span>
+            <span class="ratio-icon" :style="opt.shape"></span>
           </span>
           <span class="ratio-label">{{ opt.label }}</span>
         </button>
@@ -1312,7 +1330,7 @@ defineExpose({
         <label class="section-label">{{ $t('aigcImagePanel.quality.label') }}</label>
         <div class="resolution-options">
           <button
-            v-for="opt in qualityOptions"
+            v-for="opt in availableQualityOptions"
             :key="opt.key"
             class="resolution-btn"
             :class="{ active: selectedQuality === opt.key }"
@@ -1809,76 +1827,6 @@ defineExpose({
   border: 1.5px solid currentColor;
   border-radius: 3px;
   transition: all 0.2s ease;
-}
-
-.ratio-icon.ratio-1-1 {
-  width: 20px;
-  height: 20px;
-}
-
-.ratio-icon.ratio-1-4 {
-  width: 8px;
-  height: 24px;
-}
-
-.ratio-icon.ratio-1-8 {
-  width: 5px;
-  height: 24px;
-}
-
-.ratio-icon.ratio-2-3 {
-  width: 16px;
-  height: 24px;
-}
-
-.ratio-icon.ratio-3-2 {
-  width: 24px;
-  height: 16px;
-}
-
-.ratio-icon.ratio-3-4 {
-  width: 16px;
-  height: 22px;
-}
-
-.ratio-icon.ratio-4-1 {
-  width: 24px;
-  height: 8px;
-}
-
-.ratio-icon.ratio-4-3 {
-  width: 22px;
-  height: 16px;
-}
-
-.ratio-icon.ratio-4-5 {
-  width: 18px;
-  height: 22px;
-}
-
-.ratio-icon.ratio-5-4 {
-  width: 22px;
-  height: 18px;
-}
-
-.ratio-icon.ratio-8-1 {
-  width: 24px;
-  height: 5px;
-}
-
-.ratio-icon.ratio-9-16 {
-  width: 14px;
-  height: 24px;
-}
-
-.ratio-icon.ratio-16-9 {
-  width: 24px;
-  height: 14px;
-}
-
-.ratio-icon.ratio-21-9 {
-  width: 24px;
-  height: 10px;
 }
 
 .ratio-label {

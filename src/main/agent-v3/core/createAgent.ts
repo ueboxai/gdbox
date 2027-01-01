@@ -80,6 +80,7 @@ import { needsEditor } from '../tools/toolNames'
 import { createApprovalGate, type ApprovalDeps, type ApprovalMode } from './approval'
 import { VIEWPORT_CAPTURE_TOOLS } from './editorScreenshotScope'
 import { createLoopBreaker } from './loopBreaker'
+import { InstantSteering } from './instantSteering'
 import { createHookConfigReader, projectRootOf } from '../capabilities/hooks/config'
 import {
   createHookEngine,
@@ -153,6 +154,7 @@ import { loadTeamModels, type TeamModels } from './team/teamModels'
 import type { TeamSnapshots } from './team/snapshots'
 import type { TeamLive } from './team/teamLive'
 import { PRODUCER } from './team/teamStore'
+import { hasTurnUsage, type AgentTurnUsage } from '../../../shared/agentUsage'
 import {
   EMPTY_TEAM_USAGE,
   addTeamUsage,
@@ -341,6 +343,8 @@ export interface SessionContext {
   onVoiceReport?: VoiceReportToolDeps['report']
   /** 上下文用量 / 压缩状态回调，转成 IPC 事件给界面 */
   onUsage?: (info: { tokens: number; contextWindow: number; compactAt: number }) => void
+  /** 子任务、队员和验收员每次模型回包都计入发起它的那条回复。 */
+  onSubAgentUsage?: (usage: AgentTurnUsage) => void
   onCompacting?: (info: { tokensBefore: number }) => void
   /** 每次请求前量的上下文构成，转成 IPC 事件给活动面板。只有主会话给，同 `onUsage` */
   onComposition?: (composition: ContextComposition) => void
@@ -374,8 +378,11 @@ export interface SessionContext {
    */
   team?: {
     objective: string
-    /** 开团之后用户最近那句话，见 `TeamState.latestRequest`。只带给验收员 */
-    latestRequest?: string
+    /**
+     * 开团之后用户说过的话，见 `TeamState.requests`。只带给验收员。
+     * 可变：制作人干活中途用户插的话，宿主读进上下文时追加进来（`agentV3.ts` 的 `noteLaterRequest`）
+     */
+    requests?: string[]
     store: TeamStore
     /** 验收有了结论。宿主用它记「这一局过没过验收」 */
     onVerdict?: (verdict: GoalVerdict | null) => void | Promise<void>
@@ -1054,7 +1061,8 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
       : undefined
   const teamTools = teamToolsFor(ctx, resolvedTools, teamModels)
   // 盒子里的制作人可以单干完成整个游戏，不再收走写工具；外部团队的制作人仍走 `producerTools`
-  const onlineTools = [...resolvedTools, ...teamTools]
+  const steering = ctx.isSubAgent ? undefined : new InstantSteering()
+  const onlineTools = [...resolvedTools, ...teamTools].map((tool) => steering?.wrap(tool) ?? tool)
   const offlineTools = onlineTools.filter((tool) => !needsEditor(tool.unrealBox.namespace))
   const toolsFor = (ueConnected: boolean): UnrealAgentTool<never>[] =>
     ueConnected ? onlineTools : offlineTools
@@ -1446,6 +1454,7 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
       subscribe((event, signal) => listener(unwrapOnce(event), signal))
   }
 
+  steering?.bind(agent, blockedCalls)
   attachTeamLive(ctx, agent)
   attachProducerUsage(ctx, agent)
 
@@ -1653,7 +1662,7 @@ export async function runSubAgent(
      * 那是接口改动。在那之前 `task` 的描述里写清楚：要开工程，先让上层开完再派活。
      */
     refreshEngine: undefined,
-    // 用量 / 压缩事件不往上冒：子 agent 的上下文是独立的，
+    // 上下文 / 压缩事件不往上冒：子 agent 的上下文是独立的，
     // 冒上去会让界面的用量条在主对话和子任务之间来回跳。
     onUsage: undefined,
     onCompacting: undefined,
@@ -1735,7 +1744,10 @@ export async function runSubAgent(
         usage?: Parameters<typeof teamUsageOf>[0]
       }
       if (message.role === 'assistant') {
-        spent = addTeamUsage(spent, teamUsageOf(message.usage))
+        // 只报本次增量。不能等 task 返回总数：子任务可能被取消，也可能根本没有结论。
+        const usage = teamUsageOf(message.usage)
+        spent = addTeamUsage(spent, usage)
+        if (hasTurnUsage(usage)) parent.onSubAgentUsage?.(usage)
         if (message.model) answeredBy.add(message.model)
       }
       const narration = readNarration(event.message)
@@ -1962,7 +1974,7 @@ export function createTeamRunners(
         prompt: buildAcceptancePrompt({
           objective: team.objective,
           ...(commitments ? { commitments } : {}),
-          ...(team.latestRequest ? { latestRequest: team.latestRequest } : {}),
+          ...(team.requests?.length ? { requests: team.requests } : {}),
           report,
           howToPlay,
           ...(projectPath ? { projectPath } : {}),

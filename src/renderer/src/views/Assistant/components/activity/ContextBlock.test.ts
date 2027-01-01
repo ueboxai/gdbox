@@ -181,4 +181,13 @@ describe('ContextBlock', () => {
     await button(wrapper, '工具设置').trigger('click')
     expect(push).toHaveBeenCalledWith({ path: '/preferences', query: { tab: 'tools' } })
   })
+
+  it('Codex 的对话不给压缩、侧边提问和构成，也不说离自动压缩还有多远', () => {
+    seed(200_000, false)
+    useChatSessionsStore().setModel('chat-1', { providerId: 'codex-cli', modelId: 'gpt-x' })
+    const wrapper = mountBlock({ freshable: true })
+    expect(wrapper.findAll('button').map((b) => b.text())).toEqual(['新开对话'])
+    expect(wrapper.get('.remaining').text()).toContain('可用空间')
+    expect(wrapper.text()).not.toContain('自动压缩')
+  })
 })

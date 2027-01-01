@@ -178,6 +178,26 @@ function textOf(content: unknown): string {
     .join('\n')
 }
 
+/**
+ * 回复的正文。存盘的 content 把调用工具前后说的话直接接在一起（「…保留已有文件。已取消」），
+ * 手机上工具收在正文上面，不分段就连成了一句
+ */
+function replyTextOf(message: StoredMessage): string {
+  const whole = textOf(message.content)
+  if (!Array.isArray(message.agentProcess)) return whole
+  const parts = ['']
+  for (const item of message.agentProcess) {
+    if (item?.type === 'text') parts[parts.length - 1] += str(item.data?.text)
+    else if (item?.type === 'tool-call' && parts[parts.length - 1]) parts.push('')
+  }
+  // 过程里记的和正文对不上（没记全、正文后来改过）就以正文为准
+  if (parts.join('') !== whole) return whole
+  return parts
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join('\n\n')
+}
+
 /** 工具调用的名字：老格式在 `name` / `toolName`，内核 V3 存的是 OpenAI 那种 `function.name` */
 function toolNameOf(item: { data?: Record<string, unknown> } | null | undefined): string {
   const data = item?.data as
@@ -446,7 +466,7 @@ export async function readRemoteChat(
       .map(async ({ message, index }) => ({
         id: str(message.id) || String(index),
         role: message.role as RemoteChatMessage['role'],
-        text: textOf(message.content),
+        text: message.role === 'assistant' ? replyTextOf(message) : textOf(message.content),
         tools: toolsOf(message.agentProcess),
         ...(message.role === 'user'
           ? { ...userMediaOf(message.content, index), ...filesOf(message.excelFiles) }

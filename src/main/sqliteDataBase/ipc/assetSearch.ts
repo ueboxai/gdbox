@@ -1,5 +1,10 @@
 import { ipcMain } from 'electron'
-import { getPublicDatabase, getVaultDatabase } from '../index'
+import { getDatabaseManager, getPublicDatabase, getVaultDatabase } from '../index'
+import { discoveryStatus } from '../services/assetDiscoveryJobs'
+import { discoverAssets } from '../services/assetDiscovery'
+import { visualInstalled } from '../services/visualEncoder'
+import { factsOf } from '../models/assetDiscoveryIndex'
+import type { IndexAction, SearchReference } from '../../../shared/assetDiscovery'
 import type { AssetSearchCriteria } from '../models/assetSearch'
 import {
   QueryCancelledError,
@@ -27,6 +32,56 @@ function safePublicDb(): ReturnType<typeof getPublicDatabase> | null {
  * 作废 / 库正在切换导致的取消回 cancelled: true，界面别当成「搜索失败」弹提示。
  */
 export function registerAssetSearchIPC(): void {
+  function local(vaultId: string): ReturnType<typeof getVaultDatabase> {
+    const vault = getDatabaseManager().getVaultManager().getCurrentVault()
+    if (!vault || vault.id !== vaultId || vault.vaultType === 'network')
+      throw new QueryCancelledError('vault changed')
+    return getVaultDatabase()
+  }
+  ipcMain.handle(
+    'db:assetSearch:discoveryIndex',
+    (_event, vaultId: string, action: IndexAction, key?: string) => {
+      try {
+        const db = local(vaultId)
+        if (!['status', 'pause', 'resume', 'rebuild', 'enable', 'disable'].includes(action))
+          throw new Error('invalidAction')
+        if (key) {
+          if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='assetFacts'").get())
+            return { success: true, data: {} }
+          const row = db.prepare('SELECT * FROM assetFacts WHERE assetKey=?').get(key) as
+            | Record<string, unknown>
+            | undefined
+          return { success: true, data: row ? factsOf(row) : {} }
+        }
+        return { success: true, data: discoveryStatus(db, action) }
+      } catch (error) {
+        return { success: false, error: (error as Error).message }
+      }
+    }
+  )
+  ipcMain.handle('db:assetSearch:visualInstalled', () => ({
+    success: true,
+    data: visualInstalled()
+  }))
+  ipcMain.handle(
+    'db:assetSearch:discover',
+    async (_event, criteria: AssetSearchCriteria, reference?: SearchReference) => {
+      try {
+        const db = local(criteria.vaultId ?? '')
+        const data = await discoverAssets(db, safePublicDb(), criteria, reference, 'asset-list')
+        if (!db.open || local(criteria.vaultId ?? '') !== db)
+          throw new QueryCancelledError('vault changed')
+        return { success: true, data }
+      } catch (error) {
+        return {
+          success: false,
+          cancelled: error instanceof QueryCancelledError,
+          error: (error as Error).message
+        }
+      }
+    }
+  )
+
   ipcMain.handle(
     'db:assetSearch:search',
     async (_event, input: AssetSearchCriteria & { queryGroup?: string }) => {

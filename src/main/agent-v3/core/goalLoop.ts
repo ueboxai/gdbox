@@ -226,8 +226,8 @@ export interface GoalAuditInput {
   closing: string
   /** worker 本轮调过的会改东西的工具名，给审计员指路 */
   mutations: readonly string[]
-  /** 定下目标之后用户又说的那句话，见 `GoalLoopDeps.latestRequest` */
-  latestRequest?: string
+  /** 定下目标之后用户说过的话，见 `GoalLoopDeps.requests` */
+  requests?: readonly string[]
   /** 前几轮立下的清单。第一轮为空，由这一轮的审计员拆 */
   checklist?: readonly GoalCheckItem[]
   signal?: AbortSignal
@@ -237,11 +237,13 @@ export interface GoalAuditInput {
 export interface GoalLoopDeps {
   objective: string
   /**
-   * 目标跨轮挂着，用户后面每说一句都会重新复核。这一句不带给审计员和续跑提示的话，
+   * 目标跨轮挂着，用户后面每说一句都会重新复核。这些话不带给审计员和续跑提示的话，
    * 用户说「算了，改成红色」，审计员还按老目标判，续跑再催 worker「朝目标干」——
-   * 盒子替老目标跟用户的新话吵架。`/goal` 那一轮本身就是目标原文，不给。
+   * 盒子替老目标跟用户的新话吵架。`/goal` 那一轮本身就是目标原文，没有。
+   *
+   * 给的是取值函数：用户在 worker 干活中途插的话也算，复核时要读到最新那份（见 `appendLaterRequest`）
    */
-  latestRequest?: string
+  requests?: () => readonly string[]
   /** 起一个审计员跑完，返回它的结论原文 */
   runAudit: (input: GoalAuditInput) => Promise<string>
   /** 把复核结果怼回模型（进 pi 的 follow-up 队列） */
@@ -439,6 +441,67 @@ export function escapeXml(input: string): string {
   return input.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
+/*
+ * 定下目标（开团）之后用户说过的话。
+ *
+ * 判定的一方（`/goal` 的审计员、团队的验收员）看不到对话，只能靠这份清单知道目标后来改过什么。
+ * 原来只记最近一句，每轮覆盖：用户说「E02 做完了，改验 CHAR-008」，接着又说一句「继续」，
+ * 验收员手里就只剩 E02 原文和「继续」，照旧按 E02 判（2026-12-21 真机）。
+ *
+ * 所以按先后全留着，和 Claude Code 压缩时「List ALL user messages」、Codex 压缩后
+ * 「you will still see all prior user requests」同一个口径：不替用户把几句话合成一个新目标，
+ * 原话原样交给判定方，由它按「后说的为准」读。
+ *
+ * 每条只留末尾一段：渲染层拼好的整段里，知识库命中、附件正文排在前面，用户自己的话在最后。
+ * 总长也封顶，超了从最早的丢 —— 目标原文本身一直都在，丢的只是最早的补充。
+ */
+export const LATER_REQUEST_MAX_CHARS = 2000
+export const LATER_REQUESTS_MAX_TOTAL_CHARS = 16000
+
+export function tailOf(text: string, max: number): string {
+  return text.length <= max ? text : `…${text.slice(text.length - max)}`
+}
+
+/** 记一句用户的话。空话不记；返回新数组，不改传进来的那份 */
+export function appendLaterRequest(
+  requests: readonly string[] | undefined,
+  text: string
+): string[] {
+  const trimmed = text.trim()
+  const list = [...(requests ?? [])]
+  if (!trimmed) return list
+  list.push(tailOf(trimmed, LATER_REQUEST_MAX_CHARS))
+  let total = list.reduce((sum, item) => sum + item.length, 0)
+  while (list.length > 1 && total > LATER_REQUESTS_MAX_TOTAL_CHARS) {
+    total -= list.shift()!.length
+  }
+  return list
+}
+
+/** 老记录里只有一句 `latestRequest`，读回来当成只说过这一句 */
+export function laterRequestsOf(state: {
+  requests?: readonly string[] | undefined
+  latestRequest?: string | undefined
+}): string[] {
+  if (state.requests?.length) return [...state.requests]
+  return state.latestRequest ? [state.latestRequest] : []
+}
+
+/** 审计、续跑、验收三处提示词共用：用户后来的话，以及「后说的为准」 */
+export function laterRequestLines(
+  requests: readonly string[] | undefined,
+  subject: 'goal' | 'objective'
+): string[] {
+  if (!requests?.length) return []
+  return [
+    `After setting this ${subject}, the user sent these messages, oldest first:`,
+    '<later_user_messages>',
+    ...requests.map((text) => `<message>${escapeXml(text)}</message>`),
+    '</later_user_messages>',
+    `Read them in order. Where a message changes, replaces or contradicts the ${subject} or an earlier message, the later one wins. A message that only says to carry on leaves things as they were.`
+  ]
+}
+
 /**
  * 审计提示词。
  *
@@ -466,7 +529,7 @@ export function buildAuditPrompt(input: GoalAuditInput): string {
     'You did not do the work and have not seen how it was done.',
     '',
     `<objective>${escapeXml(input.objective)}</objective>`,
-    ...latestRequestLines(input.latestRequest),
+    ...laterRequestLines(input.requests, 'goal'),
     '',
     'The agent that did the work signed off with this:',
     `<worker_report>${escapeXml(input.closing)}</worker_report>`,
@@ -475,7 +538,7 @@ export function buildAuditPrompt(input: GoalAuditInput): string {
     ...(standing.length === 0
       ? [
           'Break the objective into the concrete things it asks for, one checklist item each.',
-          'Quote the words of the objective (or of the later user message) each item comes from.',
+          'Quote the words of the objective (or of the later user messages) each item comes from.',
           'Do not add items for things it does not ask for, and do not leave out anything it does ask for.',
           'This checklist becomes the fixed standard for every later audit of this goal, so write',
           '`how` as a check someone else could repeat.'
@@ -519,16 +582,6 @@ export function buildAuditPrompt(input: GoalAuditInput): string {
   ].join('\n')
 }
 
-/** 审计提示和续跑提示共用：用户后来那句话，以及「它和目标冲突时听它的」 */
-function latestRequestLines(latestRequest: string | undefined): string[] {
-  if (!latestRequest) return []
-  return [
-    'After setting this goal, the user sent this message:',
-    `<latest_user_message>${escapeXml(latestRequest)}</latest_user_message>`,
-    'Where that message changes or contradicts the objective, the message wins: it is newer.'
-  ]
-}
-
 /**
  * 续跑提示词。
  *
@@ -546,14 +599,14 @@ export function buildContinuationPrompt(
   objective: string,
   reason: string,
   round: number,
-  latestRequest?: string
+  requests?: readonly string[]
 ): string {
   return [
     `${GOAL_REVIEW_PREFIX}${round}] This is not the user speaking.`,
     'An independent auditor checked the current project state against the goal and it does not pass yet.',
     '',
     `<objective>${escapeXml(objective)}</objective>`,
-    ...latestRequestLines(latestRequest),
+    ...laterRequestLines(requests, 'goal'),
     `<audit_result>${escapeXml(reason)}</audit_result>`,
     '',
     'The audit result is what the auditor found this round, not the definition of done: the objective is.',
@@ -654,6 +707,8 @@ export function createGoalLoop(
 
     busy = true
     const roundMutations = [...mutations]
+    // 复核和续跑读同一份。用户在 worker 干活中途插的话也在里面
+    const laterNow = deps.requests?.() ?? []
 
     try {
       rounds += 1
@@ -664,7 +719,7 @@ export function createGoalLoop(
         objective: deps.objective,
         closing: extractText(event.message),
         mutations: roundMutations,
-        ...(deps.latestRequest ? { latestRequest: deps.latestRequest } : {}),
+        ...(laterNow.length ? { requests: laterNow } : {}),
         // 只给考纲不给分数，见文件头
         checklist: checklist.map(({ id, requirement, quote, how }) => ({
           id,
@@ -745,7 +800,7 @@ export function createGoalLoop(
           deps.objective,
           failed.map(describeCheck).join('\n'),
           rounds,
-          deps.latestRequest
+          laterNow
         )
       )
     } catch (error) {

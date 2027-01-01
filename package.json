@@ -11,6 +11,10 @@
   "updateMirrors": [
     "https://uebox.cn-sy1.rains3.com/gdbox/dl"
   ],
+  "assetSearchSources": [
+    "https://dl.uebox.ai/dl/asset-search",
+    "https://uebox.cn-sy1.rains3.com/dl/asset-search"
+  ],
   "packageManager": "pnpm@10.28.2",
   "engines": {
     "node": "24.x",
@@ -144,6 +148,7 @@
     "pinia-plugin-persistedstate": "^4.7.1",
     "pinyin-pro": "^3.29.5",
     "sharp": "^0.35.6",
+    "sherpa-onnx-node": "2.0.4",
     "side-channel-list": "1.0.1",
     "side-channel-map": "1.0.1",
     "side-channel-weakmap": "1.0.2",

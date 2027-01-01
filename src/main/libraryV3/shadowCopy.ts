@@ -42,10 +42,37 @@ const VIEW_HEADER = '**'
 /** 仓库内路径统一成正斜杠、不带前导斜杠；拒绝 `..` 逃出副本 */
 export function repoRelativePath(path: string): string {
   const normalized = path.replace(/\\/g, '/').replace(/^\/+/, '')
-  if (!normalized || normalized.split('/').some((part) => part === '..' || part === '')) {
+  if (
+    /[\r\n]/.test(normalized) ||
+    /^[a-z]:/i.test(normalized) ||
+    normalized.split('/').some((part) => part === '..' || part === '.' || part === '')
+  ) {
     throw new Error(`Invalid repository path: ${path}`)
   }
   return normalized
+}
+
+/**
+ * Lore 0.16 从清单所在目录解析相对路径，旧版从工作目录解析。清单放在 .lore 里，
+ * 每行写工作副本内的绝对路径，避免 stage 忽略文件却以 0 退出。
+ */
+export async function withLoreTargets(
+  dir: string,
+  paths: string[],
+  run: (file: string) => Promise<{ stdout: string }>
+): Promise<void> {
+  const root = resolve(dir)
+  if (!paths.length || /[\r\n]/.test(root)) throw new Error('Invalid Lore targets')
+  const entries = paths.map((path) => join(root, repoRelativePath(path)))
+  const file = join(root, '.lore', `uebox-targets-${randomUUID()}.txt`)
+  try {
+    await fs.writeFile(file, `${entries.join('\n')}\n`, 'utf8')
+    const { stdout } = await run(file)
+    const ignored = /^Ignoring invalid path: .*$/m.exec(stdout)
+    if (ignored) throw new Error(ignored[0])
+  } finally {
+    await fs.rm(file, { force: true })
+  }
 }
 
 /** 视图文件的内容 → 已放回的路径集合 */
@@ -170,13 +197,6 @@ export class ShadowCopies {
     }
   }
 
-  private async writeTargets(paths: string[]): Promise<string> {
-    await fs.mkdir(this.tempDir, { recursive: true })
-    const file = join(this.tempDir, `targets-${randomUUID()}.txt`)
-    await fs.writeFile(file, `${paths.join('\n')}\n`, 'utf8')
-    return file
-  }
-
   /**
    * 把这些路径物化到副本里，返回本机绝对路径（顺序与输入一致，不存在的给 null）。
    * `revision` 给了就先把副本同步到那个修订（闭包是在固定修订上算的）。
@@ -187,6 +207,7 @@ export class ShadowCopies {
     context: ShadowContext,
     revision?: string | null
   ): Promise<Array<string | null>> {
+    if (!paths.length) return []
     const dir = await this.ensure(target, context)
     return await this.serial(dir, async () => {
       const wanted = paths.map(repoRelativePath)
@@ -200,12 +221,9 @@ export class ShadowCopies {
       }
       if (widened) await fs.writeFile(join(dir, '.lore', 'view'), renderView(view), 'utf8')
       await this.lore(context, dir, revision ? ['sync', revision] : ['sync'])
-      const targets = await this.writeTargets(wanted)
-      try {
-        await this.lore(context, dir, ['reset', '--targets', targets])
-      } finally {
-        await fs.rm(targets, { force: true })
-      }
+      await withLoreTargets(dir, wanted, (targets) =>
+        this.lore(context, dir, ['reset', '--targets', targets])
+      )
       const out: Array<string | null> = []
       for (const path of wanted) {
         const local = resolve(dir, path)
@@ -259,12 +277,9 @@ export class ShadowCopies {
         onPhase?.('copying', copied, files.length)
       }
       onPhase?.('staging', copied, files.length)
-      const targets = await this.writeTargets(paths)
-      try {
-        await this.lore(context, dir, ['stage', '--targets', targets])
-      } finally {
-        await fs.rm(targets, { force: true })
-      }
+      await withLoreTargets(dir, paths, (targets) =>
+        this.lore(context, dir, ['stage', '--targets', targets])
+      )
       onPhase?.('committing', copied, files.length)
       const committed = await this.lore(context, dir, ['commit', message])
       onPhase?.('pushing', copied, files.length)

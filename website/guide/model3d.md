@@ -67,7 +67,9 @@
 
 - **Hyper3D Rodin**
 - **Tripo（VAST AI）**
-- **Meshy**
+- **Meshy** 使用自己的 API Key，支持 [单图](https://docs.meshy.ai/en/api/v2/image-to-3d)和[多图](https://docs.meshy.ai/en/api/v2/multi-image-to-3d)生成。请提供同一物体的 1–4 张参考图。几何模型推荐选 `latest`，也可以固定为 `meshy-7.5`、`meshy-7.1` 或 `meshy-6-lite`。
+
+已有 Meshy 配置无需重填密钥。提交新任务时，旧型号 `meshy-5`、`meshy-6`、`meshy-7` 分别使用 `latest`、`meshy-7.5`、`meshy-7.1`。已有任务可以直接用原任务号取回结果。
 
 添加模型时要勾「**3D 生成**」能力，并在模型设置里选对应的 **3D 接口**，然后按服务商的说明填模型 ID。没选接口时无法生成。
 

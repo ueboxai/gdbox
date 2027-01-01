@@ -2,17 +2,19 @@
  * 精简配置「连接中转站」的整条流程：拉列表 → 拆来源 → 存盘 → 给空着的角色自动挑模型。
  *
  * 角色只在**还空着**时才绑：用户自己选过的不动。对话模型要过体检（能调工具）才绑，
- * 不过就按推荐顺序顺延，最多试三个；生图没有不花钱的测试请求，直接绑；嵌入有便宜的
- * 请求，测通才绑。
+ * 不过就按推荐顺序顺延，最多试三个。图片和视频中转不发付费探测，有多个型号时留给用户选择。
+ * 嵌入有便宜的请求，测通才绑。
  */
 
 import type { ModelRole, ProbeFailure, RelayConnectTried } from '../../shared/aiProvider'
+import { relayImageSpec } from '../../shared/relayImageModels'
 import { deleteLiteralKey, saveLiteralKey } from './credentials'
 import { ensureModelCheckup } from './modelCheckup'
 import { openModelLearned } from './modelLearned'
 import { testProvider } from './probe'
 import {
   fetchRelayModels,
+  relayVideoModel,
   materializeRelay,
   planRelayProviders,
   preferredCandidates,
@@ -159,7 +161,10 @@ async function connectSingleModel(
 }
 
 export async function connectRelay(input: RelayConnectInput): Promise<RelayConnectResult> {
-  const entered = stripRelayEndpoint(String(input.baseUrl ?? ''))
+  const address = String(input.baseUrl ?? '').trim()
+  const entered = stripRelayEndpoint(address)
+  const explicitVideoEndpoint = /\/videos\/generations\/*$/i.test(address)
+  const explicitImageEndpoint = /\/images\/generations\/*$/i.test(address)
   const apiKey = String(input.apiKey ?? '').trim()
   const manualId = String(input.modelId ?? '').trim()
   try {
@@ -170,15 +175,49 @@ export async function connectRelay(input: RelayConnectInput): Promise<RelayConne
   }
   const bases = relayBaseCandidates(entered)
 
-  if (manualId) return connectSingleModel(bases, apiKey, manualId)
+  // 媒体模型不走对话试探，也不能付费生成素材来测试密钥。
+  const manualImage = !!relayImageSpec(manualId)
+  if (
+    manualId &&
+    ((explicitImageEndpoint && !manualImage) ||
+      (explicitVideoEndpoint && !relayVideoModel(manualId)))
+  ) {
+    return { ok: false, error: { code: 'modelNotFound' } }
+  }
+  if (manualId && !manualImage && !relayVideoModel(manualId)) {
+    return connectSingleModel(bases, apiKey, manualId)
+  }
 
   const current = await readSettings()
-  const listed = await fetchFirstList(bases, apiKey)
+  // 手填媒体模型可以免探测新增，但不能用未验证的密钥覆盖同域名其他来源的共用密钥。
+  const keyId = `relay:${relaySlug(entered)}`
+  const sharedKey = current.providers.some(
+    (provider) =>
+      provider.kind !== (manualImage ? 'image' : 'video') &&
+      provider.apiKey.kind === 'literal' &&
+      provider.apiKey.id === keyId
+  )
+  if (manualId && !apiKey) return { ok: false, error: { code: 'unauthorized' } }
+  const listed =
+    manualId && !sharedKey
+      ? { ok: true as const, base: bases[0], items: [{ id: manualId }] }
+      : await fetchFirstList(bases, apiKey)
   if (!listed.ok) {
     return { ok: false, error: listed.error, needsModelId: NO_LIST_HERE.has(listed.error.code) }
   }
-  const plans = planRelayProviders(listed.base, listed.items, current.providers)
+  const plans = planRelayProviders(
+    listed.base,
+    manualId ? [{ id: manualId }] : listed.items,
+    current.providers,
+    explicitVideoEndpoint,
+    explicitImageEndpoint
+  )
+  if (!plans.length && manualId) return { ok: false, error: { code: 'relayVideoEndpoint' } }
   if (plans.length === 0) return { ok: false, error: { code: 'listEmpty' }, needsModelId: true }
+  // 用户明确给了媒体端点时，列模型用的候选地址不能改写提交路径。
+  if (explicitVideoEndpoint || explicitImageEndpoint) {
+    for (const plan of plans) plan.baseUrl = entered
+  }
 
   const configs = await materializeRelay(listed.base, apiKey, plans)
   let settings = await updateSettings((latest) => withRelayProviders(latest, configs))
@@ -208,7 +247,20 @@ export async function connectRelay(input: RelayConnectInput): Promise<RelayConne
     }
   }
 
-  if (!settings.roles.image) {
+  const imageSource = configs.find((config) => config.kind === 'image')
+  if (
+    !settings.roles.image &&
+    imageSource?.models.some((model) => model.imageApi === 'relay-images')
+  ) {
+    // 只看本次账号实际列出的型号，避免自动选中旧配置或替用户挑选付费档位。
+    const available = new Set(listed.items.map((item) => String(item.id ?? '').trim()))
+    const candidates = imageSource.models.filter((model) => available.has(model.id))
+    const modelId = manualId || (candidates.length === 1 ? candidates[0].id : undefined)
+    if (modelId) {
+      settings = await bindIfEmpty('image', imageSource.id, modelId)
+      bound.push('image')
+    }
+  } else if (!settings.roles.image) {
     const image =
       preferredCandidates(configs, 'image')[0] ??
       configs
@@ -239,6 +291,18 @@ export async function connectRelay(input: RelayConnectInput): Promise<RelayConne
         settings = await bindIfEmpty('embedding', embedding.providerId, embedding.modelId)
         bound.push('embedding')
       }
+    }
+  }
+
+  const video = configs.find((config) => config.kind === 'video')
+  if (video && !settings.roles.video) {
+    // 单型号沿用中转站的空位自动绑定。多型号由用户在「视频生成」中选择。
+    const available = new Set(listed.items.map((item) => String(item.id ?? '').trim()))
+    const candidates = video.models.filter((model) => available.has(model.id))
+    const modelId = manualId || (candidates.length === 1 ? candidates[0].id : undefined)
+    if (modelId) {
+      settings = await bindIfEmpty('video', video.id, modelId)
+      bound.push('video')
     }
   }
 

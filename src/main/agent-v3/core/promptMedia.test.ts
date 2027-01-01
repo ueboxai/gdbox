@@ -291,6 +291,20 @@ describe('isMediaFetchError', () => {
 })
 
 describe('modelTakesMediaUrl', () => {
+  it('图片中转能接收对象存储链接，无须将生图模型声明为视觉对话模型', () => {
+    const relay = {
+      providers: [
+        {
+          id: 'p',
+          protocol: 'openai-completions',
+          kind: 'image',
+          models: [{ id: 'm', imageApi: 'relay-images' }]
+        }
+      ],
+      roles: {}
+    } as never
+    expect([...mediaUrlKinds(relay, 'p', 'm')]).toEqual(['image'])
+  })
   const settings = (protocol: string, supportsVideo: boolean, supportsVision = false): never =>
     ({
       providers: [{ id: 'p', protocol, models: [{ id: 'm', supportsVideo, supportsVision }] }],

@@ -8,13 +8,15 @@
  *   - `openai` → 对话，`openai-completions`
  *   - 只有 `openai-response` → 对话，`openai-responses`
  *   - `image-generation` → 生图；`embeddings` → 嵌入
- *   - 其余（视频、重排、只有 gemini 原生的）不收：没有通用的调用形状
+ *   - 视频按 /videos/generations 协议和已支持的型号识别，不能只看 openai-video
+ *   - 其余（重排、只有 gemini 原生的）不收：没有通用的调用形状
  * 没标端点类型的中转站，按内置目录认模型 ID 的用途，认不出的当对话模型。
  *
  * 这几个来源共用一把密钥（`relay:<slug>`），id 都以 `relay-<slug>` 开头，精简界面按地址合成一张卡片。
  */
 
 import {
+  isKnownMediaRelay,
   mergeListedModel,
   type ModelConfig,
   type ModelRole,
@@ -23,11 +25,19 @@ import {
   type ProviderProtocol
 } from '../../shared/aiProvider'
 import { PROVIDER_CATALOG } from './catalog'
+import { relayImageModel, relayImageSpec } from '../../shared/relayImageModels'
+import { relayVideoSpec } from './relayVideoModels'
 import { saveLiteralKey } from './credentials'
 import { describeProbeError, modelFromListItem } from './probe'
 import type { AiProviderSettings, ProviderConfig } from './types'
 
-export type RelayBucket = 'anthropic' | 'completions' | 'responses' | 'image' | 'embedding'
+export type RelayBucket =
+  | 'anthropic'
+  | 'completions'
+  | 'responses'
+  | 'image'
+  | 'embedding'
+  | 'video'
 
 interface BucketSpec {
   suffix: string
@@ -73,10 +83,38 @@ const BUCKETS: Record<RelayBucket, BucketSpec> = {
     kind: 'embedding',
     protocol: 'openai-completions',
     openAiBase: true
+  },
+  video: {
+    suffix: '-video',
+    label: ' · Video',
+    kind: 'video',
+    protocol: 'openai-completions',
+    openAiBase: true
   }
 }
 
-const BUCKET_ORDER: RelayBucket[] = ['anthropic', 'completions', 'responses', 'image', 'embedding']
+const BUCKET_ORDER: RelayBucket[] = [
+  'anthropic',
+  'completions',
+  'responses',
+  'image',
+  'embedding',
+  'video'
+]
+
+// 仅匹配用户中转站实际提供的型号，不把这些型号或地址注册成内置服务商。
+export function relayVideoModel(id: string): ModelConfig | undefined {
+  const spec = relayVideoSpec(id)
+  if (!spec) return undefined
+  const label =
+    spec.id === 'muse-video-2'
+      ? 'Muse Video 2'
+      : spec.family === 'kling45'
+        ? 'Kling 4.5 Preview'
+        : spec.id
+  const seconds = spec.min === spec.max ? String(spec.min) : `${spec.min}–${spec.max}`
+  return { id, displayName: `${label} (${spec.resolutions.join(' / ')}, ${seconds} s)` }
+}
 
 /**
  * 每种用途自动挑模型的顺序。中转站上有哪个先用哪个；对话模型要过体检（能调工具），
@@ -107,7 +145,10 @@ export const RELAY_PREFERRED: Record<'chat' | 'image' | 'embedding', readonly st
 export function stripRelayEndpoint(input: string): string {
   const url = input.trim().replace(/\/+$/, '')
   return url
-    .replace(/\/(chat\/completions|completions|messages|responses|models|embeddings)$/i, '')
+    .replace(
+      /\/(chat\/completions|completions|messages|responses|models|embeddings|(?:videos|images)\/generations)$/i,
+      ''
+    )
     .replace(/\/+$/, '')
 }
 
@@ -227,24 +268,51 @@ export interface RelayListItem {
 export function planRelayProviders(
   base: string,
   items: readonly RelayListItem[],
-  existing: readonly ProviderConfig[]
+  existing: readonly ProviderConfig[],
+  explicitVideoEndpoint = false,
+  explicitImageEndpoint = false
 ): Array<Omit<ProviderConfig, 'apiKey'>> {
   const index = catalogModelIndex()
+  const slug = relaySlug(base)
+  const supportsVideo =
+    explicitVideoEndpoint ||
+    isKnownMediaRelay(base) ||
+    existing.some(
+      (provider) =>
+        provider.id === `relay-${slug}-video` &&
+        provider.videoApi === 'relay-video' &&
+        provider.baseUrl === base
+    )
+  const supportsImages =
+    explicitImageEndpoint ||
+    isKnownMediaRelay(base) ||
+    existing.some(
+      (provider) =>
+        provider.id === `relay-${slug}-image` &&
+        provider.baseUrl === base &&
+        provider.models.some((model) => model.imageApi === 'relay-images')
+    )
   const buckets = new Map<RelayBucket, ModelConfig[]>()
   const seen = new Set<string>()
   for (const item of items) {
     const listed = modelFromListItem(item)
     if (!listed || seen.has(listed.id)) continue
-    const bucket = classifyRelayModel(
-      listed.id,
-      item.supported_endpoint_types,
-      (id) => index.get(id)?.kind
-    )
+    const video = relayVideoModel(listed.id)
+    const image = supportsImages ? relayImageModel(listed.id) : undefined
+    if (explicitImageEndpoint && !image) continue
+    if (explicitVideoEndpoint && !video) continue
+    // 同名型号在另一条路由上可能用完全不同的协议，也不能当作对话模型试调。
+    if (video && !supportsVideo) continue
+    const bucket = video
+      ? 'video'
+      : relayImageSpec(listed.id)
+        ? 'image'
+        : classifyRelayModel(listed.id, item.supported_endpoint_types, (id) => index.get(id)?.kind)
     if (!bucket) continue
     seen.add(listed.id)
-    const known = index.get(listed.id)?.model
+    const known = video ?? image ?? index.get(listed.id)?.model
     let model: ModelConfig = listed
-    if (bucket === 'image' || bucket === 'embedding') {
+    if (bucket === 'image' || bucket === 'embedding' || bucket === 'video') {
       // 对话以外的用不上能力位；目录认得的照目录（生图的 imageApi、嵌入的 embeddingApi）
       model = known ? { ...known } : { id: listed.id }
     } else if (known && !item.box_spec) {
@@ -254,7 +322,6 @@ export function planRelayProviders(
     buckets.set(bucket, [...(buckets.get(bucket) ?? []), model])
   }
 
-  const slug = relaySlug(base)
   const host = relayHost(base)
   const plans: Array<Omit<ProviderConfig, 'apiKey'>> = []
   for (const bucket of BUCKET_ORDER) {
@@ -267,12 +334,20 @@ export function planRelayProviders(
     for (const model of listed) {
       const at = models.findIndex((item) => item.id === model.id)
       if (at < 0) models.push(model)
+      else if (model.imageApi === 'relay-images') models[at] = { ...models[at], ...model }
       else models[at] = mergeListedModel(models[at], model)
     }
     plans.push({
       id,
       displayName: previous?.displayName ?? `${host}${spec.label}`,
       kind: spec.kind,
+      ...(bucket === 'video' ? { videoApi: 'relay-video' } : {}),
+      ...(bucket === 'image' && previous?.imageUploadUrl
+        ? { imageUploadUrl: previous.imageUploadUrl }
+        : {}),
+      ...(bucket === 'image' && previous?.imageResolutionTiers
+        ? { imageResolutionTiers: true }
+        : {}),
       protocol: spec.protocol,
       baseUrl: spec.openAiBase ? base : anthropicBaseOf(base),
       ...(previous?.headers ? { headers: previous.headers } : {}),

@@ -1,4 +1,5 @@
 import type { AgentEvent, AgentMessage } from '@earendil-works/pi-agent-core'
+import { queueSteer } from '../host/steerQueue'
 import { describe, expect, it, vi } from 'vitest'
 
 import {
@@ -106,6 +107,33 @@ function harness(
     })
   return { resume, agent, delivered, delays, notices, persisted, run }
 }
+
+it('用户插话打断断线重试的退避，停止信号保持独立', async () => {
+  const stop = new AbortController()
+  const sink = {
+    ...scriptedAgent([failure('read ECONNRESET'), done], () => deliver),
+    steer: vi.fn(),
+    clearSteeringQueue: vi.fn(),
+    hasQueuedMessages: () => false
+  }
+  const resume = createAutoResume({
+    signal: stop.signal,
+    delay: (ms, signal) => {
+      const waiting = abortableDelay(ms, signal)
+      queueSteer([], sink, '调整方向', user)
+      return waiting
+    }
+  })
+  const deliver = resume.wrap(() => {})
+  await resume.run(sink.step, sink, {
+    onScheduled: vi.fn(),
+    onResume: async () => {},
+    resume: sink.step
+  })
+  expect(sink.turns()).toBe(2)
+  expect(sink.steer).toHaveBeenCalledOnce()
+  expect(stop.signal.aborted).toBe(false)
+})
 
 const kinds = (events: AgentEvent[]): string[] =>
   events.map((e) =>

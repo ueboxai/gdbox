@@ -3,7 +3,10 @@ import { ModelNotConfiguredError } from './resolveModel'
 import { migrateRetiredModel } from './retiredModels'
 import { readSettings } from './store'
 import { prepareReferenceUpload } from './referenceImageUpload'
-import type { ImageApi } from '../../shared/aiProvider'
+import { isKnownMediaRelay, type ImageApi } from '../../shared/aiProvider'
+import { relayImageSpec } from '../../shared/relayImageModels'
+import { isPublicMediaUrl } from './relayMediaUrl'
+import { relayImageRequest, validateRelayImage, type RelayImageOptions } from './relayImageRequest'
 import { isPlanProvider } from '../../shared/creatorPlan'
 import { cachedPlanModelSpec, cachedPlanSpec, specLimit } from './creatorPlan/cachedSpec'
 import { CreatorPlanCallError, isDailyLimitResponse, planCallError } from './creatorPlan/callError'
@@ -38,9 +41,8 @@ import type { ProviderConfig, ProviderProtocol } from './types'
  * 走的是 Google 自己的 Interactions API 而不是 `/images/generations`，
  * 适配器要解决的正是这种差异。
  *
- * **异步任务式的网关也在这里**，但不是第六个适配器：那一类（toapis 这样的中转站）
- * 的提交请求与 OpenAI 完全一样，只有 200 响应换成了一张任务单。所以它只是
- * 所有适配器共用的一段**后处理** —— 见 `awaitImageTask`。
+ * 图片中转按各型号的比例、档位和参考图字段提交，见 `relayImageRequest`。
+ * 所有适配器都能接收异步任务单，共用 `awaitImageTask` 轮询。
  */
 
 /**
@@ -317,7 +319,7 @@ export class ImageReferenceUnsupportedError extends Error {
   }
 }
 
-export interface GenerateImagesRequest {
+export interface GenerateImagesRequest extends RelayImageOptions {
   prompt: string
   /**
    * 一次只出一张的后端要几张就并发几次，其中挂了几次时报给调用方。成功的图照常返回
@@ -334,7 +336,7 @@ export interface GenerateImagesRequest {
   size?: string
   /** 画面比例，形如 `16:9` */
   aspectRatio?: string
-  /** `low`/`medium`/`high`/`auto`。只有 gpt-image 系列会发出去，见 supportsImageQuality */
+  /** `low`/`medium`/`high`/`auto`。仅支持质量参数的型号发送 */
   quality?: string
   /** 参考图（图生图 / 局部重绘）。data URI、裸 base64、http(s) 直链都收 */
   referenceImages?: string[]
@@ -780,7 +782,8 @@ export class MiniMaxImageError extends Error {
 // ── 适配器 ─────────────────────────────────────────────────────────────────
 
 /** 已经归一化过的一次请求。适配器只管把它翻成自家文档里的那个形状 */
-interface AdapterInput {
+interface AdapterInput extends RelayImageOptions {
+  onPartialFailure?: (failures: unknown[]) => void
   modelId: string
   prompt: string
   /** 已经卡在 1..MAX_IMAGES_PER_CALL */
@@ -1040,6 +1043,14 @@ function openAiAdapter(options: { responseFormat: boolean }): ImageAdapter {
 }
 
 const ADAPTERS: Record<ImageApi, ImageAdapter> = {
+  'relay-images': {
+    doc: 'https://docs.toapis.cn/docs/zh/api-reference/tasks/image-status',
+    taskTimeoutMs: 660_000,
+    async request(input) {
+      return relayImageRequest(input)
+    },
+    images: openAiImages
+  },
   'openai-images': openAiAdapter({ responseFormat: true }),
   'gpt-images': openAiAdapter({ responseFormat: false }),
 
@@ -1472,6 +1483,7 @@ const ADAPTERS: Record<ImageApi, ImageAdapter> = {
 function resolveImageApi(provider: ProviderConfig, modelId: string): ImageApi {
   // Codex 后端只有这一种出图方式，手填的模型没写 imageApi 也不该去打 /images/generations
   if (provider.protocol === 'openai-codex-responses') return 'codex-images'
+  if (isKnownMediaRelay(provider.baseUrl) && relayImageSpec(modelId)) return 'relay-images'
   const declared = provider.models.find((model) => model.id === modelId)?.imageApi
   if (declared) return declared
   // MiniMax 官方域名下压根没有 /images/generations，只有 /image_generation ——
@@ -1538,6 +1550,35 @@ function guessImageApi(modelId: string): ImageApi {
  * models.json 是用户可以直接编辑的：写了个表里没有的值就按通用形状走，
  * 而不是拿着 undefined 去查字段名然后在半路崩掉。
  */
+// Midjourney 的生成任务有独立的查询地址，有时只返回单图列表或四宫格。
+const midjourneyAdapter: ImageAdapter = {
+  ...ADAPTERS['relay-images'],
+  task: {
+    pollPath: (id) => '/midjourney/' + encodeURIComponent(id),
+    parse(payload) {
+      const task = asImageTask(payload)
+      if (!task) return null
+      if (task.status === 'modal') {
+        throw new ImageTaskInterruptedError(task.id, '请在原服务提交遮罩以续办，勿重复生成。')
+      }
+      const data = payload as {
+        image_urls?: unknown
+        grid_image_url?: unknown
+        fail_reason?: unknown
+      }
+      if (!task.error && typeof data.fail_reason === 'string') task.error = data.fail_reason
+      if (!openAiImages(task.result).length) {
+        const urls =
+          Array.isArray(data.image_urls) && data.image_urls.length
+            ? data.image_urls
+            : [data.grid_image_url]
+        task.result = { data: urls.map((url) => ({ url })) }
+      }
+      return task
+    }
+  }
+}
+
 function adapterOf(api: ImageApi): ImageAdapter {
   return ADAPTERS[api] ?? ADAPTERS['openai-images']
 }
@@ -1584,7 +1625,8 @@ async function uploadReferences(
   provider: ProviderConfig,
   references: string[],
   apiKey: string | undefined,
-  signal: AbortSignal
+  signal: AbortSignal,
+  preserveOriginal = false
 ): Promise<string[]> {
   const endpoint = provider.imageUploadUrl!.trim()
   let url: URL
@@ -1612,7 +1654,10 @@ async function uploadReferences(
       uploaded.push(trimmed)
       continue
     }
-    const blob = await prepareReferenceUpload(await toBlob(trimmed, signal), signal)
+    const original = await toBlob(trimmed, signal)
+    const blob = await prepareReferenceUpload(original, signal)
+    if (preserveOriginal && blob !== original)
+      throw new Error('局部编辑需保留原图，图片超过上传限制。请提供原图链接或配置对象存储。')
     const extension = blob.type.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'png'
     const form = new FormData()
     form.append('file', blob, `reference-${uploaded.length}.${extension}`)
@@ -1651,6 +1696,50 @@ async function uploadReferences(
 /** 值得再试一次的：限流和厂商侧的临时故障。其余（4xx）再试也是同一个结果 */
 function isRetryable(status: number): boolean {
   return status === 429 || status >= 500
+}
+
+/** 按原次序逐张处理。一张图的对象存储失败时只把这一张交给配置的图片上传接口。 */
+async function relayReferenceUrls(
+  provider: ProviderConfig,
+  input: AdapterInput,
+  signal: AbortSignal
+): Promise<string[]> {
+  const references: string[] = []
+  for (const ref of input.references) {
+    signal.throwIfAborted()
+    if (isPublicMediaUrl(ref)) {
+      references.push(ref)
+      continue
+    }
+    let url: string | null = null
+    try {
+      const { preparePromptImages } = await import('../agent-v3/core/promptMedia')
+      const { refs } = await preparePromptImages(
+        [{ type: 'image', data: stripDataUri(ref), mimeType: mediaTypeOfDataUri(ref) }],
+        { providerId: provider.id, modelId: input.modelId }
+      )
+      if (refs.length) {
+        const { mediaUrlFor } = await import('../services/objectStorage/objectStorageService')
+        url = await mediaUrlFor(refs[0].key)
+      }
+    } catch {
+      // 对象存储不可用，仍允许使用配置在当前服务商下的上传接口。
+    }
+    references.push(isPublicMediaUrl(url) ? url : ref)
+  }
+  signal.throwIfAborted()
+  if (references.every(isPublicMediaUrl)) return references
+  const imageUploadUrl =
+    provider.imageUploadUrl?.trim() ||
+    (isKnownMediaRelay(provider.baseUrl) ? baseUrlOf(provider) + '/uploads/images' : undefined)
+  if (!imageUploadUrl) throw new Error('此中转站需要公网参考图链接。请配置对象存储或图片上传接口。')
+  return uploadReferences(
+    { ...provider, imageUploadUrl },
+    references,
+    await resolveApiKey(provider.apiKey),
+    signal,
+    !!input.maskUrl || input.midjourneyAction === 'edits'
+  )
 }
 
 /**
@@ -1768,8 +1857,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 /**
  * 提交只拿到一个任务号时，把图轮询回来。
  *
- * toapis 这一类中转站的 `/images/generations` **请求体与 OpenAI 一模一样**，
- * 只有 200 响应换成了 `{ id, object: 'generation.task', status: 'queued' }` ——
+ * 有些中转站的 200 响应是 `{ id, object: 'generation.task', status: 'queued' }` ——
  * 里面一张图都没有。不认这个形状的话，用户看到的是「厂商没有返回图片」，
  * 而真相是图正在画，并且钱已经扣了。
  *
@@ -1779,8 +1867,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
  * 报错。同一个 Provider 下的另外两位（`imageResolutionTiers` / `imageUploadUrl`）
  * 之所以必须是设置，是因为那两件事**在发请求之前**就要知道，响应里看不出来。
  *
- * 轮询端点是全站通用的一个，与提交用的是哪个端点无关（`/images/edits` 提交的
- * 任务同样在这里查），所以路径写死而不是从提交路径拼。
+ * 多数中转任务共用查询端点（包括 `/images/edits` 提交的任务），特例由适配器指定。
  *
  * @see https://docs.toapis.com/docs/cn/api-reference/tasks/image-status
  */
@@ -1904,7 +1991,7 @@ async function send(
   signal: AbortSignal
 ): Promise<GeneratedImageData[]> {
   const apiKey = await resolveApiKey(provider.apiKey)
-  if (provider.imageUploadUrl?.trim() && input.references.length) {
+  if (!input.useReferenceUrls && provider.imageUploadUrl?.trim() && input.references.length) {
     input = {
       ...input,
       references: await uploadReferences(provider, input.references, apiKey, signal),
@@ -1986,12 +2073,31 @@ async function send(
   }
   if (images.length === 0) throw new ImageGenerationEmptyError()
 
-  return Promise.all(
-    images.map(async (image) => ({
-      base64: image.base64 ?? (await downloadAsBase64(image.url!, signal)),
-      mediaType: image.mediaType || 'image/png'
-    }))
+  const relay = adapter === ADAPTERS['relay-images'] || adapter === midjourneyAdapter
+  const downloads = images.map(async (image) => {
+    if (relay && !image.base64 && !isPublicMediaUrl(image.url))
+      throw new Error('中转站返回的图片地址无效。')
+    const base64 = image.base64 ?? (await downloadAsBase64(image.url!, signal))
+    const format =
+      relay && base64.startsWith('/9j/')
+        ? 'image/jpeg'
+        : relay && base64.startsWith('UklGR')
+          ? 'image/webp'
+          : 'image/png'
+    return { base64, mediaType: image.mediaType || format }
+  })
+  if (!relay) return Promise.all(downloads)
+  // 多图已经计费。取图失败的单独报错，其他图照常落库。
+  const results = await Promise.allSettled(downloads)
+  const saved = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
+  const failures = results.flatMap((result) =>
+    result.status === 'rejected' ? [result.reason] : []
   )
+  if (!saved.length) throw failures[0]
+  for (let i = images.length; i < input.count; i++)
+    failures.push(new Error('中转站返回的图片少于请求张数。'))
+  if (failures.length) input.onPartialFailure?.(failures)
+  return saved
 }
 
 /**
@@ -2005,14 +2111,32 @@ async function send(
 export async function generateImages(
   request: GenerateImagesRequest
 ): Promise<GeneratedImageData[]> {
-  const { provider, modelId } = await resolveImageBinding(request)
+  const binding = await resolveImageBinding(request)
+  const { modelId } = binding
+  let { provider } = binding
   if (!PROTOCOLS_WITH_IMAGES.includes(provider.protocol)) {
     throw new ImageProtocolUnsupportedError(provider.protocol)
   }
 
   const imageApi = resolveImageApi(provider, modelId)
-  const adapter = adapterOf(imageApi)
-  const references = (request.referenceImages ?? []).filter(Boolean)
+  const relay = imageApi === 'relay-images'
+  const spec = relay ? relayImageSpec(modelId) : undefined
+  if (relay) {
+    let baseUrl = baseUrlOf(provider).replace(/\/images\/generations$/i, '')
+    if (isKnownMediaRelay(baseUrl) && !/\/v1$/i.test(baseUrl)) baseUrl += '/v1'
+    provider = { ...provider, baseUrl }
+  } else if (
+    request.transparent ||
+    request.maskUrl ||
+    request.longImage ||
+    request.midjourneyAction
+  ) {
+    throw new Error('当前生图接口不支持指定的中转图片参数。')
+  }
+  const adapter = spec?.family === 'midjourney' ? midjourneyAdapter : adapterOf(imageApi)
+  const references = relay
+    ? (request.referenceImages ?? []).map((ref) => ref.trim())
+    : (request.referenceImages ?? []).filter(Boolean)
   if (
     (imageApi === 'siliconflow-images' || imageApi === 'minimax-images') &&
     references.length > 1
@@ -2037,8 +2161,9 @@ export async function generateImages(
    *   多要回 400）。张数不截，超出的拆成多次请求并发，见下面那段
    * - 条目上没有：按角色级（默认生图模型）的上限截断，超了服务端回 400
    */
-  const modelMax =
-    imageApi === 'uebox-images'
+  const modelMax = relay
+    ? (spec?.maxOutputs ?? 1)
+    : imageApi === 'uebox-images'
       ? specLimit(await cachedPlanModelSpec(modelId), 'max_images')
       : undefined
   const planMax =
@@ -2056,6 +2181,11 @@ export async function generateImages(
     size: request.size,
     aspectRatio: request.aspectRatio,
     seed: request.seed,
+    transparent: request.transparent,
+    maskUrl: request.maskUrl,
+    longImage: request.longImage,
+    midjourneyAction: request.midjourneyAction,
+    onPartialFailure: request.onPartialFailure,
     references,
     useResolutionTiers: provider.imageResolutionTiers === true,
     sizeTiers: normalizeImageSizeTiers(
@@ -2063,14 +2193,19 @@ export async function generateImages(
     )
   }
 
-  // 只有 OpenAI 形状的两类接口带这个字段；`auto` 就是服务端默认，发了等于没发
+  // `auto` 留给服务端默认值，其他值由所选型号校验。
   const quality = request.quality ? normalizeImageQuality(request.quality) : 'auto'
-  if (quality !== 'auto' && supportsImageQuality(modelId)) input.quality = quality
+  if (quality !== 'auto' && (relay || supportsImageQuality(modelId))) input.quality = quality
 
   const signal = withTimeout(
     request.signal,
     adapter.taskTimeoutMs ? adapter.taskTimeoutMs + 60_000 : REQUEST_TIMEOUT_MS
   )
+  if (relay) {
+    validateRelayImage(input)
+    input.references = await relayReferenceUrls(provider, input, signal)
+    input.useReferenceUrls = true
+  }
   const perRequest = adapter.onePerRequest ? 1 : Math.floor(modelMax ?? input.count)
   if (input.count <= perRequest) return send(provider, adapter, input, signal)
 
@@ -2094,7 +2229,9 @@ export async function generateImages(
           ...input,
           count: Math.min(perRequest, input.count - i * perRequest),
           ...(typeof input.seed === 'number' && input.seed >= 0
-            ? { seed: (input.seed + i * perRequest) % 2 ** 31 }
+            ? {
+                seed: (input.seed + i * perRequest) % 2 ** (spec?.family === 'midjourney' ? 32 : 31)
+              }
             : {})
         },
         signal

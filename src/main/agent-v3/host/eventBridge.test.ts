@@ -10,7 +10,8 @@ import {
 } from './eventBridge'
 
 const SID = 'session-1'
-const project = (event: unknown): AgentV3Event[] => projectEvent(event as AgentEvent, SID)
+const project = (event: unknown, state = createProjectionState()): AgentV3Event[] =>
+  projectEvent(event as AgentEvent, SID, state)
 
 /** 增量事件的壳子，测试里只关心里面那条 assistantMessageEvent */
 const update = (assistantMessageEvent: unknown): unknown => ({
@@ -371,12 +372,7 @@ describe('projectEvent', () => {
     ])
   })
 
-  /**
-   * `task` 是子 agent 工具，它烧掉的 token 记在**工具结果**上而不是助手消息里。
-   * 只看助手消息的话，一个「派子任务改十个材质」的回合会显示成几百 token，
-   * 而账单上是几万。
-   */
-  it('子 agent 挂在工具结果上的用量也要算进这一轮', () => {
+  it('pi 工具直接声明在结果上的用量也要算进这一轮', () => {
     const events = project({
       type: 'turn_end',
       message: { role: 'assistant', usage: { input: 100, output: 20, cost: { total: 0.25 } } },
@@ -392,6 +388,29 @@ describe('projectEvent', () => {
       total: 5420,
       cost: 0.75
     })
+  })
+
+  it.each(['aborted', 'error', 'toolUse', 'stop'])(
+    '在 %s 消息结束时就上报用量，后续 turn_end 不再报同一笔',
+    (stopReason) => {
+      const state = createProjectionState()
+      const message = { role: 'assistant', stopReason, content: [], usage: { input: 8, output: 3 } }
+      const events = project({ type: 'message_end', message }, state)
+      expect(events[0]).toMatchObject({ channel: 'agent-v3:turn-usage', payload: { total: 11 } })
+      if (stopReason === 'error') expect(events[1].channel).toBe('agent-v3:error')
+      if (stopReason === 'aborted') expect(events[1].channel).toBe('agent-v3:stopped')
+      const end = { type: 'turn_end', message, toolResults: [] }
+      expect(project(end, state).map((item) => item.channel)).toEqual(['agent-v3:step'])
+    }
+  )
+
+  it('自动重试暂扣失败消息时由 turn_end 记账，稍后放回消息也不重复', () => {
+    const state = createProjectionState()
+    const message = { role: 'assistant', stopReason: 'error', usage: { cacheRead: 101 } }
+    const end = { type: 'turn_end', message, toolResults: [] }
+    expect(project(end, state)[1].payload).toMatchObject({ total: 101 })
+    const events = project({ type: 'message_end', message }, state)
+    expect(events.map((item) => item.channel)).toEqual(['agent-v3:error'])
   })
 
   it('agent_end → done', () => {

@@ -84,6 +84,37 @@ describe('readRemoteChat', () => {
     ])
   })
 
+  it('调用工具前后说的话分成两段；过程和正文对不上就照正文给', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'remote-data-'))
+    mkdirSync(join(dir, 'chat-history', 'sessions'), { recursive: true })
+    writeFileSync(
+      join(dir, 'chat-history', 'chat-sessions.json'),
+      JSON.stringify({ sessions: [{ id: 'c1', title: 't', updatedAt: 1 }] })
+    )
+    const agentProcess = [
+      { type: 'text', data: { text: '先新建' } },
+      { type: 'text', data: { text: '文件。' } },
+      { type: 'tool-call', data: { function: { name: 'run_shell_command' } } },
+      { type: 'tool-call', data: { function: { name: 'run_shell_command' } } },
+      { type: 'text', data: { text: '已取消' } }
+    ]
+    writeFileSync(
+      join(dir, 'chat-history', 'sessions', 'c1.json'),
+      JSON.stringify({
+        messages: [
+          { id: 'a1', role: 'assistant', content: '先新建文件。已取消', agentProcess },
+          { id: 'a2', role: 'assistant', content: '改过的正文', agentProcess }
+        ]
+      })
+    )
+
+    const messages = await readRemoteChat(dir, 'c1')
+    expect(messages?.map((message) => message.text)).toEqual([
+      '先新建文件。\n\n已取消',
+      '改过的正文'
+    ])
+  })
+
   it('过程里没记正文：时间线末尾补上消息的正文，手机上回答不会没了', async () => {
     dir = mkdtempSync(join(tmpdir(), 'remote-data-'))
     mkdirSync(join(dir, 'chat-history', 'sessions'), { recursive: true })

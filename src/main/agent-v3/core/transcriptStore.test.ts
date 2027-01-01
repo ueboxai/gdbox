@@ -64,6 +64,22 @@ function piWouldThrowOn(messages: AgentMessage[]): boolean {
 }
 
 describe('TranscriptStore', () => {
+  it('后台工具交回真结果后，原回执被原子替换，失败时保留旧记录且可以重试', async () => {
+    const store = new TranscriptStore('background')
+    const receipt = Object.assign(msg('toolResult', 'running'), {
+      toolCallId: 'music',
+      details: { backgroundToolCall: 'music' }
+    })
+    const history = [msg('user', 'make music'), receipt]
+    await store.append(history)
+    Object.assign(receipt, { content: [{ type: 'text', text: 'saved.mp3' }], details: {} })
+    vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('disk failure'))
+    await expect(store.append(history, { strict: true })).rejects.toThrow('disk failure')
+    expect(JSON.stringify(await loadTranscript('background'))).toContain('running')
+    await store.append(history)
+    expect(await loadTranscript('background')).toEqual(history)
+  })
+
   it.each(['writeFile', 'rename'] as const)(
     '压缩 %s 失败保留旧文件，严格调用能收到错误并重试',
     async (operation) => {

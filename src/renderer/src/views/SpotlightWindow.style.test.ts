@@ -27,14 +27,6 @@ describe('SpotlightWindow 听写时序', () => {
     expect(slice('onError:', 'onClosed:')).toContain('clearSubmitCountdown()')
   })
 
-  // 收不到 keyup 时按最后一次「还按着」算按了多久，不然一次轻点会被当成按住说话
-  it('兜底松手按最后一次「还按着」的时刻算时长', () => {
-    expect(source).toContain(
-      'setTimeout(() => releaseHold(lastHoldSignalAt), HOLD_RELEASE_GRACE_MS)'
-    )
-    expect(slice('function handleHold', '\n}\n')).toContain('lastHoldSignalAt = Date.now()')
-  })
-
   // 松手之后在等终稿：终稿到了不能再点一个倒计时（那一路自己会发，会发两遍）
   it('收尾期间不起自动提交的倒计时', () => {
     expect(slice('function startSubmitCountdown', '\n}\n')).toContain(

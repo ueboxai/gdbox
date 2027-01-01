@@ -60,7 +60,12 @@ import {
   ENGINE_NOT_FOUND_CODE,
   ENGINE_TIMEOUT_CODE
 } from '../../tools/engineErrors'
-import { ExternalTargetError, resolveExternalTarget, UNREAL_BOX_CAPABILITY } from './externalTarget'
+import {
+  ExternalTargetError,
+  pinnedProjectTarget,
+  resolveExternalTarget,
+  UNREAL_BOX_CAPABILITY
+} from './externalTarget'
 import { toStructuredContent } from './publicResult'
 
 /** 关闭时最多等多久。踢掉连接之后正常是毫秒级，这只是兜底 */
@@ -176,6 +181,14 @@ export interface McpSessionRequest {
 
 /** 选工具集的请求头。只在初始化请求上读：会话的工具清单握手时就定了 */
 export const PROFILE_HEADER = 'x-gdbox-profile'
+
+/**
+ * 这条会话一开始就选定的工程（根目录，经 `encodeURIComponent`）。只在初始化请求上读。
+ *
+ * 盒子自己拉起的客户端用它：对话归属哪个工程盒子是知道的，不带的话两个编辑器同时在线时
+ * 一条引擎命令都发不出去。会话里照样能用 `open_project` 换。
+ */
+export const PROJECT_HEADER = 'x-unreal-box-project'
 
 /**
  * 工具从哪来。
@@ -359,7 +372,11 @@ export class McpServerHost {
 
     let session: Session
     try {
-      session = await this.createSession(body.params.capabilities, headerValue(req, PROFILE_HEADER))
+      session = await this.createSession(
+        body.params.capabilities,
+        headerValue(req, PROFILE_HEADER),
+        headerValue(req, PROJECT_HEADER)
+      )
     } catch (error) {
       jsonRpcError(res, 500, -32603, `会话装配失败：${(error as Error).message}`)
       return
@@ -372,7 +389,8 @@ export class McpServerHost {
   /** 造一条新会话：一个 Server、一个 Transport，注册进表里 */
   private async createSession(
     clientCapabilities: ClientCapabilities,
-    profile?: string
+    profile?: string,
+    project?: string
   ): Promise<Session> {
     // 先把壳造出来，再往里填 —— 下面几个回调都要引用这条会话本身，
     // 而它们最早也要等到 `handleRequest` 才会被调到（那时字段已经填完了）。
@@ -384,7 +402,11 @@ export class McpServerHost {
     const setup = await this.setupSession(session, sessionId, clientCapabilities, profile)
     session.tools = setup.tools
     if (setup.dispose) session.dispose = setup.dispose
-    if (!setup.perCallTarget) session.target = createTargetStore()
+    if (!setup.perCallTarget) {
+      session.target = createTargetStore(
+        project ? pinnedProjectTarget(decodeURIComponent(project)) : undefined
+      )
+    }
 
     session.transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => sessionId,

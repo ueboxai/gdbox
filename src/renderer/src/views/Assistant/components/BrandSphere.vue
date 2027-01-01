@@ -341,6 +341,8 @@ const containerStyle = computed(() => ({
 .sphere-halo {
   position: absolute;
   inset: -16%;
+  /* 辉光伸出球外，不关掉会盖住上方状态条的按钮，点过去变成点球 */
+  pointer-events: none;
   border-radius: 50%;
   background: radial-gradient(
     closest-side,

@@ -169,6 +169,62 @@ describe('userData：只挡凭据', () => {
   ])('命令里的凭据照样挡：%s', (c) => expect(assertCommandAllowed(c)).toBeDefined())
 })
 
+describe('userData 的位置', () => {
+  afterEach(() => {
+    electron.userData = ''
+  })
+
+  it.each([
+    'C:/Users/me/AppData/Roaming/GDBox/ai-provider-secrets.bin',
+    '/Users/me/Library/Application Support/GDBox/mcp-server.json',
+    '/home/me/.config/GDBox/network-credentials/x.enc'
+  ])('同一台电脑上GDBox 的密钥也挡：%s', (p) => {
+    expect(isDenied(p)).toBe(true)
+    expect(assertCommandAllowed(`cat "${p}"`)).toBeDefined()
+  })
+
+  it.each([
+    ['D:\\数据\\my box', 'D:/数据/my box'],
+    ['D:\\数据\\my box', '/d/数据/my box'],
+    ['/srv/workstations/a1', '/srv/workstations/a1'],
+    // 实际目录设在约定目录里面，两层都要认
+    ['C:/Users/me/AppData/Roaming/unreal-box/dev', 'C:/Users/me/AppData/Roaming/unreal-box/dev']
+  ])('数据目录改到 %s 后，%s 里照样挡', (userData, dir) => {
+    electron.userData = userData
+    expect(isDenied(`${dir}/ai-provider-secrets.bin`)).toBe(true)
+    expect(assertPathAllowed(`${dir}/app-settings.json`)).toBeUndefined()
+    expect(assertPathAllowed(`${dir}/app-settings.json`, 'write')).toMatch(/设置页/)
+    expect(isDenied(`${dir}/logs/main.log`)).toBe(false)
+    expect(isDenied(`${dir}/database/vaults/v1/a.png`)).toBe(false)
+
+    expect(assertCommandAllowed(`cat "${dir}/mcp-server.json"`)).toBeDefined()
+    expect(assertCommandAllowed(`cat "${dir}/logs/main.log"`)).toBeUndefined()
+    expect(assertCommandAllowed(`ls "${dir}/database/vaults/v1"`)).toBeUndefined()
+  })
+
+  it.each([
+    'type %APPDATA%\\unreal-box\\mcp-server.json',
+    'Get-Content "$env:APPDATA\\unreal-box\\mcp-server.json"',
+    'cat "$APPDATA/unreal-box/mcp-server.json"',
+    'cat "${APPDATA}/unreal-box/mcp-server.json"',
+    'cat $XDG_CONFIG_HOME/unreal-box/mcp-server.json'
+  ])('用环境变量写也挡：%s', (c) => expect(assertCommandAllowed(c)).toBeDefined())
+
+  it.each([
+    'type %APPDATA%\\unreal-box\\hooks.json',
+    'ls "$APPDATA/unreal-box/database/vaults/v1"',
+    'cat "$APPDATA/unreal-box-tools/../mcp-server.json"',
+    'cat D:/Projects/unreal-box/mcp-server.json'
+  ])('不是密钥、或者只是名字相近的放行：%s', (c) => expect(assertCommandAllowed(c)).toBeUndefined())
+
+  // 「帮我写个 hook」就是让 agent 写这个文件（resources/skills/uebox-hooks）
+  it('个人 hook 可以写，信任记录不行', () => {
+    const dir = 'C:/Users/me/AppData/Roaming/unreal-box'
+    expect(assertPathAllowed(`${dir}/hooks.json`, 'write')).toBeUndefined()
+    expect(assertPathAllowed(`${dir}/hook-trust.json`, 'write')).toMatch(/设置页/)
+  })
+})
+
 /**
  * 清单从虚幻盒子搬过来时只写了 `unreal-box`，而本应用的目录是 `GDBox`：整层保护对自己的
  * 密钥不起作用，测试却全绿，因为用例里写的也是旧目录名。

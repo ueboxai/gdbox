@@ -2,15 +2,25 @@ import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 
+import { THINKING_CHOICES } from '../../../shared/thinkingLevels'
 import { writeSessionFile } from './atomicSessionFile'
-import { goalCheckSchema } from './goalLoop'
+import { goalCheckSchema, laterRequestsOf } from './goalLoop'
 import { safeSessionFileBase, sessionsDir } from './transcriptStore'
+
+/** 老记录的 `latestRequest` 转成 `requests`，之后只写 `requests` */
+function withLaterRequests<T extends { requests?: string[]; latestRequest?: string }>(
+  state: T
+): Omit<T, 'latestRequest'> {
+  const requests = laterRequestsOf(state)
+  const rest = { ...state }
+  delete rest.latestRequest
+  delete rest.requests
+  return requests.length ? { ...rest, requests } : rest
+}
 
 const optionsSchema = z.object({
   mode: z.enum(['agent', 'ask']),
-  thinkingLevel: z
-    .enum(['auto', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
-    .optional(),
+  thinkingLevel: z.enum(THINKING_CHOICES).optional(),
   /** 「快速」开关，续跑沿用这一轮的。见 `supportsFastMode` */
   fastMode: z.boolean().optional(),
   skillLearning: z.enum(['off', 'ask', 'auto']).optional(),
@@ -22,6 +32,8 @@ const optionsSchema = z.object({
    * 「从断点继续」和后台任务不经过渲染层，只能靠这一份认回原模型。
    */
   model: z.object({ providerId: z.string(), modelId: z.string() }).optional(),
+  /** 这条会话由本机 Codex 跑时，它在 Codex 那边的对话 id。盒子重启后靠它续上 */
+  codex: z.object({ threadId: z.string() }).optional(),
   /**
    * 用户允不允许 agent 拍编辑器画面。
    *
@@ -77,9 +89,11 @@ const optionsSchema = z.object({
     .object({
       objective: z.string().min(1),
       /**
-       * 定下目标之后用户又说的那句话，复核和续跑拿它压过老目标（见 `GoalLoopDeps`）。
-       * 落盘是给「从断点继续」用的；`/goal` 那一轮和老记录里没有
+       * 定下目标之后用户说过的话，按先后（见 `appendLaterRequest`）。复核和续跑拿它压过老目标。
+       * `/goal` 那一轮没有
        */
+      requests: z.array(z.string()).optional(),
+      // 老记录：只记最近一句。读回来转成 `requests`，不再写
       latestRequest: z.string().optional(),
       rounds: z.number().int().min(0),
       // 复核清单，见 `goalLoop.ts` 文件头。老记录里是一句 `lastFailReason`，读回来丢掉、清单从空开始
@@ -87,6 +101,7 @@ const optionsSchema = z.object({
       mutations: z.array(z.string()),
       settled: z.boolean()
     })
+    .transform(withLaterRequests)
     .optional(),
   /**
    * 工作室模式（`/team`）。和 `goal` 一样**跨轮**：用户在团队干活途中插一句
@@ -98,7 +113,9 @@ const optionsSchema = z.object({
       objective: z.string().min(1),
       // `pm` = 项目经理模式（`/pm`），见 `TeamState.mode`。老记录里没有，按制作人模式
       mode: z.literal('pm').optional(),
-      // 开团之后用户最近那句话，见 `TeamState.latestRequest`。`/team` 那一轮和老记录里没有
+      // 开团之后用户说过的话，见 `TeamState.requests`。`/team` 那一轮没有
+      requests: z.array(z.string()).optional(),
+      // 老记录：只记最近一句。读回来转成 `requests`，不再写
       latestRequest: z.string().optional(),
       verdict: z.enum(['pass', 'fail', 'blocked']).nullable(),
       deliveries: z.number().int().min(0),
@@ -109,6 +126,7 @@ const optionsSchema = z.object({
       lastWriteAt: z.number().optional(),
       boardNudged: z.boolean().optional()
     })
+    .transform(withLaterRequests)
     .optional()
 })
 
@@ -149,6 +167,8 @@ export async function copyExecutionOptions(source: string, target: string): Prom
   // 侧边问一句是只读的，带过去每句都会报「目标不可能达成」
   const rest = { ...options }
   delete rest.goal
+  // 两条会话写同一条 Codex 对话会串
+  delete rest.codex
   await saveExecutionOptions(target, rest)
 }
 

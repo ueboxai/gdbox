@@ -1101,7 +1101,6 @@ export function useAgentMode(params: UseAgentModeParams) {
         return false
       }
       steerId = result.steerId
-      if (steerId && restoreDraft) rememberSteerDraft(steerId, restoreDraft)
     } catch (error) {
       console.error('[Agent模式] 插话失败:', error)
       message.warning(
@@ -1115,11 +1114,7 @@ export function useAgentMode(params: UseAgentModeParams) {
     // 先把还在缓冲区里的正文放出来，插话才会落在它真正发生的位置之后
     agentStreamStore.flushBuffer(sessionId)
 
-    /*
-     * 时间线上记的必须和送进去的那句**一字不差**：生效回执是按文本相等匹配的
-     * （`markSteerApplied`），差一个字这条就永远显示「未生效」。所以外链退化出来的
-     * 那行也照记 —— 那正是模型看到的东西。
-     */
+    // 旧版回执没有编号，需要用包含外链退化说明的原文匹配。
     // 记进正在跑的那条回复的时间线；没有流在跑（切了对话、刚好收尾）
     // 才退回普通用户气泡 —— 无论如何用户都得在对话里看见自己说过的话。
     const files = attachments?.files
@@ -1155,6 +1150,13 @@ export function useAgentMode(params: UseAgentModeParams) {
     }
 
     const chatSid = agentStreamStore.getChatSidByAgentSession(sessionId) || sid.value
+    if (steerId && restoreDraft) {
+      // 用户消息事件可能赶在 IPC 响应前到达，已送达的附件无须再留一份撤回草稿。
+      const entry = agentStreamStore
+        .getAgentProcess(chatSid)
+        .find((item) => item.type === 'user-steer' && item.data.steerId === steerId)
+      if (entry && !entry.data.applied) rememberSteerDraft(steerId, restoreDraft)
+    }
     paintLiveTimeline(chatSid)
     if (chatSid === sid.value) {
       scrollToBottomIfNeeded()

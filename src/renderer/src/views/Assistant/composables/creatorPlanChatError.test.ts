@@ -164,7 +164,7 @@ describe('handleAgentError 遇到套餐错误', () => {
       planError: 'quota_exhausted'
     })
     const bubble = lastAssistant()
-    expect(String(bubble.content)).toContain('本月额度已用完')
+    expect(String(bubble.content)).toContain('额度已用完')
     expect(bubble.actionButtons).toEqual([
       { label: '管理订阅', action: CREATOR_PLAN_MANAGE_ACTION }
     ])

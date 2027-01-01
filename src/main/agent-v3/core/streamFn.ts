@@ -14,6 +14,7 @@ import {
   type ThinkingLevel
 } from '@earendil-works/pi-ai'
 
+import { isCodexMode, type ThinkingLevelChoice } from '../../../shared/thinkingLevels'
 import { isOpenCodeEndpoint, openCodeHeaders } from '../../ai/opencode'
 import { isFreeOnFailureModel } from '../../ai/creatorPlan/apply'
 import { openModelLearned } from '../../ai/modelLearned'
@@ -64,22 +65,14 @@ import {
  * `auto` 是我们额外加的一档，表示**不指定**：请求里干脆不带思考预算这个字段，
  * 模型按自己的默认来。它是缺省值，所以加上这个开关不会悄悄改掉所有人的行为。
  */
-export type ThinkingLevelChoice = 'auto' | ModelThinkingLevel
-
-/** 界面上要显示的全部档位，顺序即强度。`auto` 永远在最前 */
-export const THINKING_LEVEL_LADDER: readonly ThinkingLevelChoice[] = Object.freeze([
-  'auto',
-  'off',
-  'minimal',
-  'low',
-  'medium',
-  'high',
-  'xhigh',
-  'max'
-])
+export type { ThinkingLevelChoice }
+export { STANDARD_THINKING_CHOICES as THINKING_LEVEL_LADDER } from '../../../shared/thinkingLevels'
 
 function toPiReasoning(choice: ThinkingLevelChoice | undefined): ThinkingLevel | undefined {
   if (!choice || choice === 'auto') return undefined
+  // Codex CLI 自己执行自动分工和持续任务。切回盒子时沿用最高普通档，
+  // 交给 pi 按模型支持范围下调。直接传模式名会被 pi 当成未知值，降到最低档。
+  if (isCodexMode(choice)) return 'max'
   // pi 的 `reasoning` 参数类型里没有 "off"，但运行时是认的：它会走
   // clampThinkingLevel 再按各家 API 决定怎么表达「别思考」。类型比实际契约窄，
   // 这里如实转换而不是把 off 悄悄丢掉 —— 丢掉的话这一档点了没反应。

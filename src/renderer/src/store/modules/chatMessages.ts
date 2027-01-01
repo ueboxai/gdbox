@@ -117,7 +117,10 @@ export interface ResponseMetadata {
   /** 本轮改动清单；只读操作不进来，空数组表示这轮什么都没改 */
   changes?: ResponseMetadataChange[]
   /** 本轮真实计费用量，来自厂商回包（见 shared/agentUsage.ts），不是渲染层估的 */
-  usage?: AgentTurnUsage
+  usage?: AgentTurnUsage & {
+    /** 旧版只累计主对话，统计页还须从 task 的结果里补算。 */
+    includesSubagents?: boolean
+  }
   /** 本轮用时：用户发出（消息的 startTime）到这条回复收尾，毫秒 */
   durationMs?: number
 }

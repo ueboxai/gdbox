@@ -76,7 +76,7 @@
               <PhCopy aria-hidden="true" />
             </AppButton>
           </AppTooltip>
-          <AppTooltip :title="t('assistant.chat.editMessage')">
+          <AppTooltip v-if="!historyFixed" :title="t('assistant.chat.editMessage')">
             <AppButton
               variant="text"
               class="tool tool-button"
@@ -131,6 +131,8 @@ const props = defineProps<{
   mentionedSources?: MentionedSource[]
   /** 附带的文件列表。名字是存量，现在 Excel、文档、音视频都在里面，按 kind 选图标 */
   excelFiles?: ExcelFileInfo[]
+  /** 见 ChatLog 的同名属性 */
+  historyFixed?: boolean
 }>()
 
 const emit = defineEmits<{

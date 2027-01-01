@@ -1,5 +1,6 @@
 /** 主进程 ↔ 资产查询 worker 的消息格式（两边共用，别各写一份） */
 import type { AssetSearchCriteria } from '../models/assetSearchCore'
+import type { DiscoveryInput } from '../models/assetDiscovery'
 
 export type AssetQueryRequest =
   | {
@@ -11,6 +12,8 @@ export type AssetQueryRequest =
       mmap: boolean
       publicDbPath: string | null
       criteria: AssetSearchCriteria
+      discovery?: DiscoveryInput
+      vecPath?: string | null
     }
   /** 关掉手上所有库文件（读连接和检查点连接都关） */
   | { id: number; op: 'release' }

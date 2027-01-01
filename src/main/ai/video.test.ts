@@ -50,6 +50,7 @@ interface SentRequest {
   url: string
   method: string
   json: Record<string, unknown>
+  authorization: string | null
 }
 
 let sent: SentRequest[] = []
@@ -65,6 +66,7 @@ function stubFetch(): void {
     sent.push({
       url,
       method: init.method ?? 'POST',
+      authorization: new Headers(init.headers).get('Authorization'),
       json: typeof init.body === 'string' ? JSON.parse(init.body) : {}
     })
     // 去掉各家 Base URL 自带的路径前缀，键里只留适配器自己拼的那一段
@@ -116,6 +118,429 @@ beforeEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
   stubFetch()
+})
+
+describe('ToAPIs Muse Video 2', () => {
+  const path = '/v1/videos/generations'
+  const model = 'muse-video-2'
+  const clip = 'https://cdn.example/in.mp4'
+  const out = 'https://cdn.example/result.mp4?signature=1'
+  const pdf = 'https://cdn.example/story.pdf'
+  const first = 'https://cdn.example/start.jpg'
+  const reference = { url: 'https://cdn.example/look.png', role: 'reference' as const }
+
+  beforeEach(() => {
+    settings.providers[0].videoApi = 'relay-video'
+    settings.providers[0].baseUrl = 'https://api.toapis.cn/v1/'
+    settings.providers[0].models = [{ id: model }]
+    settings.roles.video.modelId = model
+    responders[`POST ${path}`] = () => jsonResponse({ id: 'task_1', status: 'queued' })
+    responders[`GET ${path}`] = () =>
+      jsonResponse({ status: 'completed', result: { data: [{ url: out }] } })
+  })
+
+  it('根地址和 /v1 都能用，带 Bearer 密钥，文生视频不带素材或操作模式', async () => {
+    const target: Provider = {
+      ...provider(),
+      baseUrl: 'https://api.toapis.cn',
+      apiKey: { kind: 'env', name: 'TEST_MUSE_KEY' }
+    }
+    vi.stubEnv('TEST_MUSE_KEY', 'test-key')
+    try {
+      const job = await submitVideo(target, model, { prompt: '  海浪  ' })
+      expect(job.id).toBe('task_1')
+      expect(sent[0]).toEqual({
+        url: 'https://api.toapis.cn/v1/videos/generations',
+        method: 'POST',
+        authorization: 'Bearer test-key',
+        json: { model, prompt: '海浪', resolution: '720p', duration: 10, generate_audio: true }
+      })
+      expect(await pollVideo(target, { id: 'task/1' })).toMatchObject({ done: true, url: out })
+      expect(sent[1]).toMatchObject({
+        url: 'https://api.toapis.cn/v1/videos/generations/task%2F1',
+        method: 'GET',
+        authorization: 'Bearer test-key'
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it.each(['edit', 'extend'] as const)(
+    '映射 %s、首尾帧、四种参考和静音，按类型保留顺序',
+    async (videoMode) => {
+      const prompt = '按 @File1 的分镜处理 @Video1，使用 @Image2、@Audio1'
+      const last = 'https://cdn.example/end.webp'
+      const sound = 'https://cdn.example/sound.wav'
+      await submitVideo(provider(), model, {
+        prompt,
+        videoMode,
+        duration: 30,
+        ratio: 'adaptive',
+        audio: false,
+        images: [reference, { url: last, role: 'last_frame' }, { url: first }, reference],
+        videos: [clip],
+        audios: [sound],
+        documents: [pdf]
+      })
+      expect(sent[0].url).toBe('https://api.toapis.cn/v1/videos/generations')
+      expect(sent[0].json).toEqual({
+        model,
+        prompt,
+        video_mode: videoMode,
+        duration: 30,
+        resolution: '720p',
+        aspect_ratio: 'auto',
+        generate_audio: false,
+        first_frame_image: first,
+        last_frame_image: last,
+        image_urls: [reference.url, reference.url],
+        video_urls: [clip],
+        audio_urls: [sound],
+        document_urls: [pdf]
+      })
+    }
+  )
+
+  it('无首尾帧或 PDF 时支持 20 张参考图和 5:4 比例', async () => {
+    await submitVideo(provider(), model, {
+      prompt: '@Image20',
+      ratio: '5:4',
+      duration: 4,
+      images: Array(20).fill(reference)
+    })
+    expect(sent[0].json.image_urls).toHaveLength(20)
+    expect(sent[0].json.aspect_ratio).toBe('5:4')
+    expect(sent[0].json).not.toHaveProperty('first_frame_image')
+  })
+
+  it.each([
+    { duration: 3 },
+    { duration: 31 },
+    { duration: 4.5 },
+    { resolution: '1080p' },
+    { seed: 0 },
+    { videoMode: 'edit' },
+    { videoMode: 'extend' },
+    { videos: ['asset://v'] },
+    { audios: ['data:audio/mpeg;base64,YQ=='] },
+    { images: [{ url: 'data:image/png;base64,YQ==' }] },
+    { documents: ['http://localhost:9000/ref.pdf'] },
+    { videos: ['http://192.168.1.1/a.mov'] },
+    { images: [{ url: first, role: 'last_frame' }] },
+    { images: [{ url: first }, { url: first }] },
+    { images: Array(21).fill(reference) },
+    { videos: Array(6).fill(clip) },
+    { audios: Array(6).fill('https://cdn.example/ref.wav') },
+    { ratio: '4:5', documents: [pdf] },
+    { ratio: '5:4', images: [{ url: first }] },
+    { documents: [pdf], images: Array(9).fill(reference), videos: [clip] },
+    { prompt: '@Image1', images: [{ url: first }] },
+    { prompt: '@Video0', videos: [clip] }
+  ] as Partial<Parameters<typeof submitVideo>[2]>[])(
+    '无效输入 %# 在付费请求前拦截',
+    async (bad) => {
+      await expect(submitVideo(provider(), model, { prompt: '海浪', ...bad })).rejects.toThrow(
+        VideoParamUnsupportedError
+      )
+      expect(sent).toHaveLength(0)
+    }
+  )
+
+  it('提交后立即回传任务令牌，报告百分比，续查只发 GET', async () => {
+    vi.useFakeTimers()
+    const notes: string[] = []
+    const submitted: string[] = []
+    const completed = responders[`GET ${path}`]
+    responders[`GET ${path}`] = () => {
+      responders[`GET ${path}`] = completed
+      return jsonResponse({ status: 'in_progress', progress: 45 })
+    }
+    const pending = generateVideo({
+      prompt: '海浪',
+      onProgress: (note) => notes.push(note),
+      onSubmitted: (job) => submitted.push(job)
+    })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(submitted).toEqual([`${provider().id}:task_1`])
+    expect(notes[0]).toContain('45%')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect((await pending).url).toBe(out)
+    expect((await resumeVideo({ jobId: submitted[0] })).url).toBe(out)
+    expect(sent.map((item) => item.method)).toEqual(['POST', 'GET', 'GET', 'GET'])
+  })
+
+  it('失败保留服务商给出的原因，完成却缺少链接时不报告成功', async () => {
+    responders[`GET ${path}`] = () =>
+      jsonResponse({ status: 'failed', error: { message: '参考视频太长' } })
+    await expect(resumeVideo({ jobId: 'task_1' })).rejects.toThrow('参考视频太长')
+    responders[`GET ${path}`] = () => jsonResponse({ status: 'completed', result: { data: [] } })
+    await expect(resumeVideo({ jobId: 'task_1' })).rejects.toThrow('没有视频地址')
+  })
+
+  it('付费提交响应丢失时不会自动提交第二次', async () => {
+    responders[`POST ${path}`] = () => {
+      throw new Error('connection reset')
+    }
+    await expect(submitVideo(provider(), model, { prompt: '海浪' })).rejects.toThrow('避免重复扣费')
+    expect(sent).toHaveLength(1)
+  })
+})
+
+describe('中转任务提交与续查', () => {
+  const base = 'https://relay.example/v1'
+  const out = 'https://cdn.example/out.mp4'
+  const model = 'seedance-2-5'
+  beforeEach(() => {
+    settings.providers[0].videoApi = 'relay-video'
+    settings.providers[0].baseUrl = base
+    settings.providers[0].models = [{ id: model }, { id: 'grok-video-1.0' }]
+    settings.roles.video.modelId = model
+    responders = {
+      'POST /v1/videos/': () => jsonResponse({ task_id: 'task_1', status: 'queued' }),
+      'GET /v1/videos/generations/task_1': () =>
+        jsonResponse({
+          model,
+          status: 'completed',
+          created_at: 1800000000,
+          result: { data: [{ url: out }] },
+          generation: { draft: true }
+        })
+    }
+  })
+
+  it('Seedance 样片续查在换绑后仍能取回原型号并转 4k，普通 480p 不自动成为样片', async () => {
+    vi.useFakeTimers()
+    const pending = generateVideo({ prompt: '日出', draft: true })
+    await vi.advanceTimersByTimeAsync(11000)
+    const sample = await pending
+    expect(sample.draft).toEqual({
+      token: provider().id + ':seedance-2-5:task_1',
+      expiresAt: 1801209600000
+    })
+    settings.roles.video.modelId = 'grok-video-1.0'
+    const resumed = await resumeVideo({ jobId: provider().id + ':task_1' })
+    expect(resumed.draft).toEqual(sample.draft)
+    await submitVideo(provider(), model, { prompt: '', draftId: 'task_1', resolution: '4k' })
+    expect(sent[3].json).toEqual({ model, draft_task_id: 'task_1', resolution: '4k' })
+    responders['GET /v1/videos/generations/task_1'] = () =>
+      jsonResponse({ model, status: 'completed', result: { data: [{ url: out }] } })
+    const regular = await submitVideo(provider(), model, { prompt: '日出', resolution: '480p' })
+    expect((await pollVideo(provider(), regular)).draft).toBeUndefined()
+    const draft = await submitVideo(provider(), model, { prompt: '日出', draft: true })
+    expect((await pollVideo(provider(), draft)).draft?.modelId).toBe(model)
+  })
+
+  it('Grok 使用同服务商源任务和单独的提交路径，不能跨服务商混音', async () => {
+    const id = 'grok-video-1.0'
+    const sourceJobId = provider().id + ':task_old'
+    await expect(
+      submitVideo(provider(), id, {
+        prompt: '变速',
+        videoMode: 'edit',
+        sourceJobId: 'another:task_old'
+      })
+    ).rejects.toThrow('服务商')
+    expect(sent).toHaveLength(0)
+    await submitVideo(provider(), id, {
+      prompt: '变速',
+      videoMode: 'edit',
+      sourceJobId,
+      ratio: '9:16'
+    })
+    await submitVideo(provider(), id, {
+      prompt: '下一幕',
+      videoMode: 'extend',
+      sourceJobId,
+      resolution: '720p'
+    })
+    const job = await submitVideo(provider(), 'grok-imagine-video-official', {
+      prompt: '下一幕',
+      videoMode: 'extend',
+      videos: [out],
+      duration: 3
+    })
+    await pollVideo(provider(), job)
+    expect(sent.map((s) => s.url)).toEqual(
+      [
+        '/videos/task_old/remix',
+        '/videos/task_old/extend',
+        '/videos/extend',
+        '/videos/generations/task_1'
+      ].map((path) => base + path)
+    )
+    expect(sent[0].json).toEqual({ model: id, prompt: '变速', aspect_ratio: '9:16' })
+    expect(sent[1].json).toEqual({ model: id, prompt: '下一幕', resolution: '720p' })
+    expect(sent[2].json).toMatchObject({ duration: 3, video_urls: [out] })
+  })
+})
+
+describe('ToAPIs 可灵 4.5 Preview', () => {
+  const model = 'kling-4.5-preview'
+  const path = '/v1/videos/generations'
+  const photo = 'https://cdn.example/first.jpg'
+  const reference = { url: 'https://cdn.example/look.png', role: 'reference' as const }
+  const out = 'https://cdn.example/video.mp4'
+  beforeEach(() => {
+    settings.providers[0].videoApi = 'relay-video'
+    settings.providers[0].baseUrl = 'https://api.toapis.com/v1'
+    settings.providers[0].models = [{ id: 'muse-video-2' }, { id: model }]
+    settings.roles.video.modelId = model
+    responders[`POST ${path}`] = () => jsonResponse({ id: 'task_480p', model, status: 'queued' })
+    responders[`GET ${path}`] = () =>
+      jsonResponse({
+        id: 'task_480p',
+        model,
+        status: 'completed',
+        result: { data: [{ url: out, id: 'native_output' }] },
+        metadata: { draft_expires_at: 1893456000 }
+      })
+  })
+
+  it.each([
+    'https://relay.example',
+    'https://relay.example/custom/v2',
+    'https://relay.example/v1/videos/generations/'
+  ])('完整端点和自定义路径 %s 仅在用户指定的地址提交和查询', async (baseUrl) => {
+    const relay = { ...provider(), baseUrl }
+    const endpoint = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl + '/videos/generations'
+    responders = {
+      'POST /': () => jsonResponse({ id: 'job_1' }),
+      'GET /': () => jsonResponse({ status: 'queued' })
+    }
+    const job = await submitVideo(relay, model, { prompt: '日出' })
+    await pollVideo(relay, job)
+    expect(sent.map((request) => request.url)).toEqual([endpoint, endpoint + '/job_1'])
+  })
+
+  it('文生视频按平台默认 5 秒 1080p，不带 Muse 或可灵直连专属参数', async () => {
+    await submitVideo(provider(), model, { prompt: '  日出  ', ratio: '9:16' })
+    expect(sent[0].url).toBe('https://api.toapis.com/v1/videos/generations')
+    expect(sent[0].json).toEqual({
+      model,
+      prompt: '日出',
+      duration: 5,
+      resolution: '1080p',
+      aspect_ratio: '9:16'
+    })
+  })
+
+  it('首尾帧只用 image_with_roles，输出比例跟随首帧', async () => {
+    const last = { url: 'https://cdn.example/end.png', role: 'last_frame' as const }
+    await submitVideo(provider(), model, {
+      prompt: '推进',
+      images: [{ url: photo }, last],
+      ratio: '16:9',
+      duration: 3,
+      resolution: '480p'
+    })
+    expect(sent[0].json).toEqual({
+      model,
+      prompt: '推进',
+      duration: 3,
+      resolution: '480p',
+      image_with_roles: [{ url: photo, role: 'first_frame' }, last]
+    })
+  })
+
+  it('9 张参考图保持编号顺序，多图可用自动比例', async () => {
+    const images = Array.from({ length: 9 }, (_, i) => ({ ...reference, url: photo + '?i=' + i }))
+    const prompt = '用 @image_9 的色调拍 @image_1'
+    await submitVideo(provider(), model, { prompt, images, duration: 45, ratio: 'adaptive' })
+    expect(sent[0].json).toEqual({
+      model,
+      prompt,
+      duration: 45,
+      resolution: '1080p',
+      aspect_ratio: 'auto',
+      image_with_roles: images
+    })
+  })
+
+  it('生成和切换到 Muse 后续查均保留样片平台任务号与毫秒时间，转正片只发三项', async () => {
+    vi.useFakeTimers()
+    const submitted = vi.fn()
+    const pending = generateVideo({ prompt: '月光', resolution: '480p', onSubmitted: submitted })
+    await vi.advanceTimersByTimeAsync(11_000)
+    const result = await pending
+    expect(submitted).toHaveBeenCalledWith(`${provider().id}:task_480p`)
+    expect(result.draft).toEqual({
+      token: `${provider().id}:${model}:task_480p`,
+      expiresAt: 1893456000000
+    })
+    settings.roles.video.modelId = 'muse-video-2'
+    const resumed = await resumeVideo({ jobId: `${provider().id}:task_480p` })
+    expect(resumed.draft).toEqual(result.draft)
+    const draft = decodeVideoDraft(resumed.draft!.token)!
+    responders[`GET ${path}`] = () =>
+      jsonResponse({ model, status: 'completed', result: { data: [{ url: out }] } })
+    const upgrade = generateVideo({
+      prompt: '',
+      providerId: draft.providerId,
+      modelId: draft.modelId,
+      draftId: draft.id
+    })
+    await vi.advanceTimersByTimeAsync(11_000)
+    expect((await upgrade).draft).toBeUndefined()
+    expect(sent.map((item) => item.method)).toEqual(['POST', 'GET', 'GET', 'POST', 'GET'])
+    expect(sent[3].json).toEqual({ model, draft_task_id: 'task_480p', resolution: '1080p' })
+  })
+
+  it('混合提示词按 Unicode 码点计算长度，达到上限仍可提交', async () => {
+    const prompt = 'a'.repeat(26000) + '🌄'.repeat(11000)
+    await submitVideo(provider(), model, { prompt })
+    await expect(submitVideo(provider(), model, { prompt: prompt + 'a' })).rejects.toThrow('过长')
+    expect(sent).toHaveLength(1)
+  })
+
+  it.each([
+    { duration: 2 },
+    { duration: 46 },
+    { duration: 4.5 },
+    { resolution: '720p' },
+    { ratio: '3:2' },
+    { audio: false },
+    { seed: 0 },
+    { videoMode: 'edit' },
+    { documents: [photo] },
+    { videos: [photo] },
+    { audios: [photo] },
+    { images: [{ url: ' ' }] },
+    { images: [{ url: 'https://user:pass@example.org/hidden.png' }] },
+    { images: [{ url: 'data:image/png;base64,YQ==' }] },
+    { images: [{ url: photo, role: 'last_frame' }] },
+    { images: [{ url: photo }, reference] },
+    { images: Array(10).fill(reference) },
+    { images: [reference], prompt: '@image_2' },
+    { prompt: '@image_0' },
+    { draftId: 'task_480p' },
+    { draftId: 'task_480p', prompt: '', duration: 5 },
+    { draftId: 'task_480p', prompt: '', ratio: 'adaptive' },
+    { draftId: 'task_480p', prompt: '', images: [reference] },
+    { draftId: 'task_480p', prompt: '', resolution: '480p' }
+  ] as Partial<Parameters<typeof submitVideo>[2]>[])('付费前拒绝无效组合 %#', async (bad) => {
+    await expect(submitVideo(provider(), model, { prompt: '日出', ...bad })).rejects.toThrow(
+      VideoParamUnsupportedError
+    )
+    expect(sent).toHaveLength(0)
+  })
+
+  it('仅明确限流后退避重试，服务端错误不会重复提交', async () => {
+    vi.useFakeTimers()
+    const submit = responders[`POST ${path}`]
+    responders[`POST ${path}`] = () => {
+      responders[`POST ${path}`] = submit
+      return new Response('limited', { status: 429 })
+    }
+    const pending = submitVideo(provider(), model, { prompt: '日出' })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect((await pending).id).toBe('task_480p')
+    responders[`POST ${path}`] = () => new Response('error', { status: 503 })
+    await expect(submitVideo(provider(), model, { prompt: '日出' })).rejects.toThrow(
+      VideoRequestError
+    )
+    expect(sent).toHaveLength(3)
+  })
 })
 
 describe('方舟 Seedance', () => {

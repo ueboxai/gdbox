@@ -32,6 +32,19 @@ function fakeSink(): SteeringSink & { queued: unknown[]; drainAll(): unknown[] }
 }
 
 describe('queueSteer', () => {
+  it('上一批已读、回执未到时，撤回不重发旧指令也不丢团队消息', () => {
+    const pending: PendingSteer[] = []
+    const sink = fakeSink()
+    sink.peekQueuedMessages = () => [...sink.queued]
+    const first = queueSteer(pending, sink, 'old', { content: 'old' })
+    sink.drainAll()
+    sink.steer({ content: 'team' })
+    const second = queueSteer(pending, sink, 'new', { content: 'new' })
+    expect(cancelSteer(pending, sink, first)).toBe('already-sent')
+    expect(cancelSteer(pending, sink, second)).toBe('cancelled')
+    expect(sink.drainAll()).toEqual([{ content: 'team' }])
+  })
+
   it('同时送进内核和留底，两边缺一不可', () => {
     const pending: PendingSteer[] = []
     const sink = fakeSink()

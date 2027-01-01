@@ -15,7 +15,7 @@
  * 英文，和 `buildSystemPrompt` 一致；回复语言由那边的语言准则决定。
  */
 
-import { escapeXml } from '../goalLoop'
+import { escapeXml, laterRequestLines } from '../goalLoop'
 import { MAX_REVIEW_FIX_ROUNDS } from './reviewLoop'
 import { TEAM_MODE_BLOCK } from '../../../../shared/contextMarkers'
 
@@ -196,8 +196,8 @@ export function buildMemberFraming(input: {
 
 export function buildAcceptancePrompt(input: {
   objective: string
-  /** 开团之后用户最近那句话。验收员看不到对话，不给它就只能按开团那句判 */
-  latestRequest?: string
+  /** 开团之后用户说过的话，按先后。验收员看不到对话，不给它就只能按开团那句判 */
+  requests?: readonly string[]
   report: string
   howToPlay: string
   projectPath?: string
@@ -223,11 +223,10 @@ export function buildAcceptancePrompt(input: {
     'You did not build it and have not seen how it was built. Play it and judge it against the bar.',
     '',
     `<objective>${escapeXml(input.objective)}</objective>`,
-    ...(input.latestRequest
+    ...(input.requests?.length
       ? [
-          'After setting this objective, the user sent this message to the studio:',
-          `<latest_user_message>${escapeXml(input.latestRequest)}</latest_user_message>`,
-          'Where that message changes or contradicts the objective, the message wins: it is newer. Judge the game against the objective as that message leaves it.'
+          ...laterRequestLines(input.requests, 'objective'),
+          'Judge the delivery against the objective as these messages leave it, not against the original wording alone.'
         ]
       : []),
     ...(input.projectPath ? [`Project: ${escapeXml(input.projectPath)}`] : []),

@@ -397,6 +397,28 @@ export default {
       saveFailed: '保存失败'
     }
   },
+  builtinStt: {
+    offer: '语音输入需要下载识别模型（{size}）',
+    download: '下载',
+    downloadWithSize: '下载（{size}）',
+    resumeWithSize: '继续下载（{size}）',
+    downloadingPercent: '语音识别模型下载中（{percent}%）',
+    downloaded: '语音识别模型已下载，可以使用语音输入',
+    cancel: '取消',
+    missing: '模型未下载',
+    ready: '模型已就绪',
+    useFolder: '使用已有模型',
+    noModelInFolder: '该文件夹中没有可用的 Zipformer 流式模型或 SenseVoice 模型',
+    remove: '移除',
+    removeTitle: '删除已下载的语音识别模型？',
+    error: {
+      network: '下载中断，请检查网络后重试',
+      disk: '磁盘空间不足，无法下载语音识别模型',
+      checksum: '下载的文件不完整，请重新下载',
+      write: '无法写入模型文件，请检查磁盘权限',
+      load: '模型加载失败，请移除后重新下载'
+    }
+  },
   aiProvider: {
     title: '服务商',
     banner: {
@@ -457,7 +479,8 @@ export default {
       loggedIn: '已登录',
       otherRoles: '其他用途',
       advancedLink: '高级配置',
-      sameAsMain: '同主模型'
+      sameAsMain: '同主模型',
+      installGuide: '安装方法'
     },
     list: {
       modelCount: '{count} 个模型',
@@ -470,7 +493,9 @@ export default {
       keyReady: '密钥已配置',
       keyMissing: '缺少密钥',
       linked: '已登录',
-      noKeyNeeded: '无需密钥'
+      noKeyNeeded: '无需密钥',
+      serviceUp: '服务已启动',
+      serviceDown: '服务未启动'
     },
     editor: {
       addTitle: '新服务商',
@@ -580,10 +605,13 @@ export default {
       },
       musicApi: '音乐接口',
       videoApi: '视频接口',
+      relayVideoHint:
+        '可用型号取决于中转站返回的模型列表。时长、分辨率和参考素材会影响费用，样片和转正片分别计费。可使用公网链接，本地素材会上传到你配置的对象存储。',
       videoApis: {
         'ark-video': '火山方舟 Seedance（即梦）',
         'minimax-video': 'MiniMax 海螺',
-        'kling-video': '可灵'
+        'kling-video': '可灵',
+        'relay-video': '视频中转（/videos/generations）'
       },
       vendorApiDesc: '通常会根据 API 地址自动选择；自建网关请按服务商说明设置。',
       protocol: '接口协议',
@@ -693,6 +721,8 @@ export default {
       unknown: '连接失败，服务商未返回原因。',
       listUnsupportedGenerative: '此服务商不支持获取模型列表，请按其文档填写模型 ID。',
       listUnsupportedProtocol: '该协议没有通用的模型列表接口，请手动填写模型 ID。',
+      relayVideoEndpoint:
+        '无法从型号确认视频协议。请返回并填写以 /videos/generations 结尾的完整视频接口地址。',
       listUnsupportedCodex:
         'ChatGPT 订阅接口不提供模型列表。可用型号见内置清单，或按官方公告手动填写。',
       listHttpError: '获取模型列表失败。',
@@ -774,7 +804,7 @@ export default {
       chatSplit: '分别设置',
       realtimeViaPipeline: '未设置时，通话由主模型应答（经语音识别与语音合成），响应稍慢。',
       stt: '语音识别',
-      sttDesc: '按下语音热键说话，转写为文字填入搜索框。未配置时使用实时语音通道。',
+      sttDesc: '用于语音输入。未配置时使用实时语音通道。',
       sttMore:
         '内置豆包 STT 2.0、阿里云 Qwen-Audio ASR 与硅基流动 SenseVoice，均为仅转写、不作回答的纯识别接口；也可接入本机运行的 SenseVoice、Whisper 等 OpenAI 兼容转写服务。未配置时仍可听写，将回退到实时语音通道；但该通道仅 OpenAI gpt-realtime 可关闭自动应答，绑定豆包实时语音时按热键将提示不可用。云端识别按时长计费，费用远低于借用对话模型转写；本机识别不产生费用。',
       sttMissing: '语音识别不可用',
@@ -813,6 +843,7 @@ export default {
       },
       access: {
         free: '免配置',
+        local: '需先启动服务',
         oauth: '可登录获取',
         key: '需 API Key'
       },
@@ -941,8 +972,8 @@ export default {
           desc: '未开通订阅，或续费失败且已过宽限期。请处理后再发送。'
         },
         quota_exhausted: {
-          title: '本月额度已用完',
-          desc: '请升级套餐，或等待额度重置。'
+          title: '额度已用完',
+          desc: '请续购或升级套餐。'
         },
         daily_limit_reached: {
           title: '今日额度已用完',
@@ -989,6 +1020,77 @@ export default {
     minimize: '最小化',
     maximize: '最大化',
     close: '关闭'
+  },
+  assetDiscovery: {
+    title: '智能搜索',
+    placeholder: '试试「3米高的路灯」',
+    placeholderImage: '试试「3米高的路灯」或粘贴参考图',
+    remove: '移除此条件',
+    byImage: '以图搜图',
+    pending: '待索引 {n} 项',
+    index: '智能索引',
+    imageCount: '已索引 {n} 张图',
+    enable: '启用图文搜索',
+    pause: '暂停索引',
+    resume: '继续索引',
+    coverage:
+      '有尺寸或分辨率 {measured} 项，缺少尺寸 {missing} 项，已处理图片 {images} 张，待索引 {pending} 项。',
+    modelMissing: '图文搜索未安装。',
+    install: '安装图文搜索（{size}）',
+    installResume: '继续安装（{size}）',
+    installShort: '安装图文搜索',
+    installStarted: '图文搜索正在后台下载',
+    installDone: '图文搜索已安装',
+    installFailed: '图文搜索安装失败',
+    downloadingVisual: '正在下载图文搜索',
+    installingVisual: '正在安装图文搜索',
+    resumeDownload: '继续下载',
+    cancelDownload: '取消下载',
+    dismiss: '关闭',
+    installing: '正在安装',
+    installPercent: '正在下载 {percent}%',
+    installProgress: '{received} / {total} · {speed}/s',
+    switchSource: '切换线路',
+    cancel: '取消',
+    uninstall: '卸载图文搜索',
+    uninstallTitle: '卸载图文搜索并清除图像向量？',
+    discard: '删除未下完的文件',
+    discardTitle: '删除未下完的文件？',
+    installError: {
+      network: '下载中断，请检查网络后重试。',
+      disk: '磁盘空间不足，无法安装图文搜索。',
+      checksum: '下载的文件不完整，请重新安装。',
+      write: '无法写入文件，请检查磁盘权限后重试。',
+      load: '图像模型无法运行，请卸载后重新安装。'
+    },
+    disable: '关闭图文搜索并清除图像向量',
+    rebuild: '重新索引',
+    enableVisual: '请先在智能索引中启用图文搜索。',
+    modelFailed: '图像模型运行失败，请检查本地安装。',
+    modelLoading: '图像模型正在加载，本次未按外观匹配，请稍后重试。',
+    invalidImage: '请选择 12 MiB 以内的 PNG、JPEG 或 WebP 图片。',
+    missingPreview: '此资产没有可用的预览图。',
+    indexing: '参考图还在索引中。',
+    vectorUnavailable: '向量模块不可用，请检查安装。',
+    textUnavailable: '文字语义模型暂不可用。',
+    readFailed: '读取资产失败，请重试。',
+    queryTooLong: '搜索词最多 1000 个字符。',
+    searchFailed: '智能搜索失败，请检查索引。',
+    found: '符合 {n} 项',
+    nearbyCount: '另有 {n} 项尺寸接近',
+    nearby: '尺寸接近',
+    faces: '{n} 面',
+    similar: '查找相似资产',
+    dimensions: '尺寸约 (X/Y/Z)',
+    triangles: '三角面数',
+    vertices: '顶点数',
+    materials: '材质槽',
+    lods: 'LOD 数量',
+    collisions: '碰撞体数',
+    pixels: '长边像素',
+    nanite: 'Nanite',
+    on: '开启',
+    off: '关闭'
   },
   assetLib: {
     shortcuts: {
@@ -2421,6 +2523,7 @@ export default {
     // 运行途中插的那句话，显示在时间线上它发生的位置
     steer: {
       pending: '待送达',
+      background: '已转到后台，结果会自动显示在这里。',
       applied: '已发送',
       notApplied: '未发送',
       cancel: '撤回重新编辑',
@@ -3029,6 +3132,7 @@ export default {
         grep_local_files: '搜索文件内容',
         read_document: '读取文档',
         run_shell_command: '运行命令',
+        codex_permissions: '扩大 Codex 的访问权限',
         web_search: '搜索网页',
         web_read: '读取网页',
         browser_open: '打开网页',
@@ -3122,6 +3226,8 @@ export default {
       modelNotConfigured: '尚无可用的 AI 模型。请在「偏好设置 → 模型」中添加服务商并选择默认模型。',
       promptTooLarge:
         '这条消息超过当前模型单次可接收的长度，未发送。请缩短内容，或将长文本保存为文件后作为附件添加。',
+      codexNotInstalled: '未找到可用的 Codex。请安装 Codex 并登录后重试。',
+      codexCommandUnsupported: 'Codex 对话不支持 /goal、/team 和 /pm 命令。',
       resume: '继续尝试',
       resumeProgress: '从断点继续执行…',
       resumeFailed: '无法从断点继续：{reason}',
@@ -3199,6 +3305,14 @@ export default {
     },
     sensitiveAction: {
       title: '敏感操作确认',
+      fields: {
+        command: '命令',
+        cwd: '运行目录',
+        reason: '原因',
+        path: '文件',
+        diff: '改动',
+        permissions: '权限'
+      },
       actionType: '操作类型',
       confirm: '确认执行',
       reject: '拒绝',
@@ -3438,9 +3552,9 @@ export default {
       followUpBehavior: '运行中发送的消息',
 
       followUpBehaviorQueue: '完成后处理',
-      followUpBehaviorSteer: '调整方向',
+      followUpBehaviorSteer: '即时插话',
       followUpBehaviorQueueHint: '当前任务完成后处理。',
-      followUpBehaviorSteerHint: '当前步骤完成后调整任务。',
+      followUpBehaviorSteerHint: '立即调整当前任务。正在修改 Godot 项目时，会等这一步完成。',
       agentBrowserMode: '浏览器显示方式',
 
       agentBrowser: {
@@ -3740,7 +3854,7 @@ export default {
       title: '对象存储',
       enable: '启用对象存储',
       enableDesc:
-        '接入自有的 S3 兼容存储桶，供需要将文件上传到云端的功能使用，目前包括对话中的图片和音视频，以及视频生成所用的本地参考视频',
+        '接入自有的 S3 兼容存储桶，供需要将文件上传到云端的功能使用，目前包括对话中的图片和音视频，以及视频生成所用的本地参考素材',
       connectedSummary: '{provider} · {bucket}（{region}）',
       edit: '修改',
       advanced: '高级设置',
@@ -3953,7 +4067,17 @@ export default {
       feedbackConciseHint: '仅响应提问，不主动汇报进度。',
       feedbackDetailedHint: '长任务无反馈满一分钟时汇报进度。',
       autoHangup: '无人回应时自动结束通话',
-      autoHangupDesc: '空闲时连续三次无人回应则结束通话。'
+      autoHangupDesc: '空闲时连续三次无人回应则结束通话。',
+      terms: {
+        title: '语音输入纠错词表',
+        godot: '自动纠正 Godot 术语',
+        correct: '正确写法',
+        heard: '识别错误的写法，多个用逗号隔开',
+        add: '添加',
+        remove: '删除',
+        removeLabel: '删除「{term}」',
+        saveFailed: '纠错词表保存失败'
+      }
     },
     miniWindow: {
       // 小窗的**窗口标题**（`router/modules/index.ts` 的 meta.title）。
@@ -4089,7 +4213,7 @@ export default {
         },
         voice: {
           interrupt: '打断语音助手',
-          spotlight_dictate: '语音下指令'
+          spotlight_dictate: '语音输入'
         }
       }
     }
@@ -5563,6 +5687,15 @@ export default {
     }
   },
   assistantInputComposer: {
+    dictation: {
+      start: '语音输入',
+      starting: '正在打开麦克风…',
+      stop: '结束语音输入',
+      finishing: '识别中…',
+      unheard: '未能识别，请重新说一遍',
+      busy: '语音通话进行中，请先挂断',
+      unavailable: '语音输入不可用'
+    },
     mediaUploading: '上传中 {percent}%',
     pathOnlyAttachment:
       '### 文件：{name}\n\n本地路径：{path}\n\n该格式未预先解析，如需读取内容，请使用读文件工具打开。',
@@ -5654,6 +5787,10 @@ export default {
       loadFailed: '模型列表读取失败，点击重试',
       busy: '当前任务结束后可切换 Agent 模型',
       switched: '已切换至 {model}',
+      runner: '由谁执行',
+      boxRunner: 'GDBox',
+      search: '搜索模型',
+      noMatch: '没有匹配的模型',
       switchFailed: '切换 Agent 模型失败'
     },
     /**
@@ -5677,8 +5814,14 @@ export default {
         medium: '中',
         high: '高',
         xhigh: '极高',
-        max: '最高'
+        max: '最高',
+        ultra: 'Ultra',
+        persistent: '持续模式'
       },
+      ultraDesc: '自动分派子任务',
+      persistentDesc: '持续处理长任务',
+      switchToCodex: '切换到 Codex CLI',
+      newCodexChat: '要使用 {modes}，请新建对话，在 Codex CLI 下选择同名模型。',
       fast: '快速',
       fastDesc: '响应更快，额度消耗约 2 倍'
     },
@@ -5712,7 +5855,8 @@ export default {
       empty: '当前对话暂无内容',
       'too-short': '对话内容较短，暂无需压缩',
       'already-compact': '已压缩，没有更多可压缩的内容',
-      'summary-failed': '压缩失败，请稍后重试'
+      'summary-failed': '压缩失败，请稍后重试',
+      codex: 'Codex 对话由 Codex 自动压缩'
     },
     compactFailed: '压缩失败',
     compactFailedWith: '压缩失败：{error}',
@@ -5771,6 +5915,7 @@ export default {
         'already-compact': '已压缩过，再次压缩只会对摘要重复概括，没有收益',
         'too-short': '历史记录较短，压缩收益有限',
         'summary-failed': '生成摘要失败，历史记录未更改',
+        codex: 'Codex 对话由 Codex 自动压缩',
         error: '压缩失败，历史记录未更改'
       },
       imageTooLarge: '图片过大，请减少数量或尺寸'
@@ -6136,6 +6281,7 @@ export default {
   // 对话页的活动面板：这条对话的项目、计划、上下文、改动、产出、连接
   activityPanel: {
     toggle: '活动面板',
+    resize: '调整活动面板宽度',
     showAll: '展开全部 {count} 项',
     collapse: '收起',
     project: {
@@ -6848,6 +6994,9 @@ export default {
        * 两种处置，却给同一句话，用户既分不清也无从下手。现在直接说怎么修。
        */
       vendorUnsupported: '当前语音模型仅支持对话；在 设置 → 模型 中绑定「语音识别」模型后即可听写',
+      serviceDown: '本机语音识别服务未启动（{address}）',
+      modelMissing: '语音识别模型未下载，请在 设置 → 模型 中下载',
+      modelDownloading: '语音识别模型正在下载，请使用键盘输入',
       micIconLabel: '语音输入中',
       /** 倒计时期间的提示。按 Esc 取消，改字也会把倒计时推迟 */
       autoSubmit: '{seconds} 秒后发送，编辑内容可延后'

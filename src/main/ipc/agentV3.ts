@@ -38,6 +38,7 @@ import { projectManager } from '../services/project/projectManager'
 import { isShellAvailable } from '../agent-v3/tools/builtin/localShell'
 import { effectiveRisk, type ToolMeta } from '../agent-v3/tools/defineTool'
 import { ensureConnected } from '../agent-v3/capabilities/mcp'
+import { isCodexHarness } from '../../shared/codexHarness'
 import type {
   AgentStartRejectionCode,
   SteerRejectionCode,
@@ -61,6 +62,7 @@ import {
   runWithEditorScreenshotScope
 } from '../agent-v3/core/editorScreenshotScope'
 import {
+  appendLaterRequest,
   AUDITOR_HARD_JUDGES,
   buildAuditPrompt,
   checkGoalPreconditions,
@@ -182,6 +184,13 @@ import {
   withTeamScope,
   registerAgentV3TeamIPC
 } from './agentV3Team'
+import {
+  codexThinkingLevels,
+  executeCodex,
+  registerAgentV3CodexIPC,
+  steerCodex,
+  usesCodex
+} from './agentV3Codex'
 import { registerAgentV3McpIPC } from './agentV3McpIpc'
 import { registerAgentV3SkillsIPC } from './agentV3SkillsIpc'
 import { registerAgentV3ToolsIPC } from './agentV3ToolsIpc'
@@ -199,6 +208,8 @@ function autoResumeHooks(
 ): Pick<AutoResumeHooks, 'onScheduled' | 'onResume'> {
   return {
     onScheduled: (notice) => {
+      // 失败事件被自动续跑扣下，等待期间仍接受插话，并立即唤醒退避。
+      run.ending = false
       const line =
         `[AgentV3] 会话 ${sessionId} ${notice.persistent ? '模型请求失败（自动断点续传）' : '模型连接中断'}，` +
         `${notice.delayMs / 1000} 秒后自动续跑` +
@@ -255,11 +266,47 @@ async function goalMaxRounds(): Promise<number> {
   }
 }
 
-/** 目标模式里「用户最新一句」最多带多长：它每轮复核、续跑都要再发一遍 */
-const LATEST_REQUEST_MAX_CHARS = 2000
+/**
+ * 用户插的话读进上下文了：影子队列销号，再把这句记进目标 / 团队的「用户后来说的话」。
+ *
+ * 团队一跑就是很久，用户改目标多半是在制作人干活中途插的话。原来这条路只销号不记，
+ * 验收员从头到尾看不到「改验 CHAR-008」那句（2026-12-21 真机）。只记影子队列里那条：
+ * 团队来信也走 pi.steer 但不进影子队列，撤回的那条不会有回执，两种都不算用户说过。
+ */
+function onSteerDelivered(
+  run: ActiveAgentRun,
+  ctx: SessionContext,
+  options: SessionExecutionOptions,
+  text: string,
+  id: string | undefined
+): void {
+  const queued = [...run.pendingSteers]
+  markSteerDelivered(run.pendingSteers, text, id)
+  const delivered = queued.find((item) => !run.pendingSteers.includes(item))
+  if (delivered) void noteLaterRequest(ctx, options, delivered.text)
+}
 
-function tailOf(text: string, max: number): string {
-  return text.length <= max ? text : `…${text.slice(text.length - max)}`
+async function noteLaterRequest(
+  ctx: SessionContext,
+  options: SessionExecutionOptions,
+  text: string
+): Promise<void> {
+  if (!options.goal && !options.team) return
+  if (options.goal) {
+    options.goal = { ...options.goal, requests: appendLaterRequest(options.goal.requests, text) }
+  }
+  if (options.team) {
+    const requests = appendLaterRequest(options.team.requests, text)
+    options.team = { ...options.team, requests }
+    // 验收员读的是 ctx 上这份（`runAcceptance`）
+    if (ctx.team) ctx.team.requests = requests
+  }
+  try {
+    await saveExecutionOptions(ctx.sessionId, options)
+  } catch (error) {
+    // 落盘失败不影响这一轮：内存里已经有了，验收照样读得到；丢的只是下一轮的那份
+    console.warn(`[AgentV3] 会话 ${ctx.sessionId} 记录插话失败：`, error)
+  }
 }
 
 /** 按停止之后最多等它收尾多久，超时就如实说「没停干净」 */
@@ -305,6 +352,11 @@ const sessionAlwaysAllowed = new Map<string, Set<string>>()
 function setReadOnly(sessionId: string, readOnly: boolean): void {
   readOnlyBySession.set(sessionId, readOnly)
   if (readOnly) sessionAlwaysAllowed.get(sessionId)?.clear()
+}
+
+/** 两张表合成界面上的那一档。只读压过审批档位 */
+function permissionModeFor(sessionId: string): ApprovalMode | 'read-only' {
+  return readOnlyBySession.get(sessionId) === true ? 'read-only' : approvalModeFor(sessionId)
 }
 
 function alwaysAllowedFor(sessionId: string): Set<string> {
@@ -378,18 +430,20 @@ function attachGoalLoop(
     emit('agent-v3:goal', { sessionId: ctx.sessionId, message, level })
   const precondition = checkGoalPreconditions({ mode: options.mode })
   if (!precondition.ok) {
-    // 只在这一轮刚定目标时提醒；沿用下来的目标（带 latestRequest）在只读轮里静默跳过，
+    // 只在这一轮刚定目标时提醒；沿用下来的目标（带 requests）在只读轮里静默跳过，
     // 不然切到只读问一句就句句报「目标不可能达成」
-    if (!goal.latestRequest) report(precondition.reason!, 'warning')
+    if (!goal.requests?.length) report(precondition.reason!, 'warning')
     return undefined
   }
   const loop = createGoalLoop({
     objective: goal.objective,
-    ...(goal.latestRequest ? { latestRequest: goal.latestRequest } : {}),
+    // 取值函数：这一轮中途插的话（`noteLaterRequest`）写进的是 `options.goal`
+    requests: () => options.goal?.requests ?? [],
     maxRounds,
     initialState: goal,
     onStateChange: async (state) => {
-      options.goal = { ...goal, ...state }
+      // 以 `options.goal` 为底：中途插的话记在那上面，拿开局那份快照会把它盖掉
+      options.goal = { ...(options.goal ?? goal), ...state }
       await saveExecutionOptions(ctx.sessionId, options)
       // 收齐了界面上那行目标要跟着变
       emit('agent-v3:goal-state', { sessionId: ctx.sessionId })
@@ -589,6 +643,17 @@ export interface AgentV3ContinueArgs {
    * 「从断点继续」，续跑得用 B —— 执行记录里那份还是出错的 A
    */
   sessionModel?: SessionModel
+}
+
+/** 同一条对话可以连续执行多轮，上一轮迟到的子任务不能记到下一轮。 */
+function subAgentUsageReporter(
+  sessionId: string,
+  run: ActiveAgentRun,
+  emit: (channel: string, payload: unknown) => void
+): SessionContext['onSubAgentUsage'] {
+  return (usage) => {
+    if (activeAgents.get(sessionId) === run) emit('agent-v3:turn-usage', { sessionId, ...usage })
+  }
 }
 
 /**
@@ -911,6 +976,9 @@ export function registerAgentV3IPC(): void {
     // 算出来就钉在这一轮上：插话要抓闪存时读的是它，而不是自己重新解析一遍
     // 对话戳（那算出来的可能是另一个工程）
     reserved.scope = scope
+    if (await usesCodex(args.sessionId, args.sessionModel)) {
+      return executeCodex(event, args, scope, reserved, () => permissionModeFor(args.sessionId))
+    }
     // 这一轮的运行时作用域。工具在自己的执行流里读到的
     // 必须是**发起它那一轮**的 id，所以和目标工程、锁主一样绑在执行流上而不是
     // 模块级变量上 —— 两条会话并发时后来者会把前一个覆盖掉。
@@ -978,6 +1046,7 @@ export function registerAgentV3IPC(): void {
 
       const ctx: SessionContext = {
         sessionId,
+        onSubAgentUsage: subAgentUsageReporter(sessionId, run, emit),
         // **取信封那一份，不要再算一次。** `isUeConnected()` 读的是此刻的连接数，
         // 两次调用之间插件断开的话，信封会说 available 而工具清单里一个 ue.* 都没有 ——
         // 那正好是这次改动要消灭的那类矛盾（模型手上没有工具，却被告知有）。
@@ -1148,12 +1217,12 @@ export function registerAgentV3IPC(): void {
       const goal = goalSource
         ? {
             objective: goalSource,
-            // 沿用老目标的这一轮，用户刚说的话要压过目标原文，见 `GoalLoopDeps.latestRequest`
+            // 沿用老目标的这一轮，用户刚说的话接在之前说过的后面，见 `GoalLoopDeps.requests`。
             // promptText 是渲染层拼好的整段（知识库命中、资产库 / 工程上下文、附件正文排在前面），
-            // 用户自己的话在最后。每一轮复核和续跑都要再带一遍，只留末尾一段
+            // 用户自己的话在最后，`appendLaterRequest` 只留末尾一段
             ...(goalObjective
               ? {}
-              : { latestRequest: tailOf(promptText, LATEST_REQUEST_MAX_CHARS) }),
+              : { requests: appendLaterRequest(previousOptions?.goal?.requests, promptText) }),
             rounds: 0,
             // 用户说了新话，目标可能变了 —— 清单清空，下一轮复核按新话重拆
             checklist: [],
@@ -1170,10 +1239,10 @@ export function registerAgentV3IPC(): void {
               ? startTeamRound(newTeamState(pmObjective, 'pm'))
               : previousOptions?.team
                 ? // 沿用老团队的这一轮，记下用户刚说的话：验收员看不到对话，靠它知道目标改过什么。
-                  // 截取的口径同上面的 `goal.latestRequest`
+                  // 口径同上面的 `goal.requests`
                   startTeamRound({
                     ...previousOptions.team,
-                    latestRequest: tailOf(promptText, LATEST_REQUEST_MAX_CHARS)
+                    requests: appendLaterRequest(previousOptions.team.requests, promptText)
                   })
                 : undefined
 
@@ -1300,9 +1369,9 @@ export function registerAgentV3IPC(): void {
           : []
       run.controller.signal.throwIfAborted()
 
-      // 插话回执顺手给影子队列销号：读进上下文的那条就撤不回来了
+      // 插话回执顺手给影子队列销号：读进上下文的那条就撤不回来了。同时记给验收员 / 审计员
       const bridge = createEventBridge(sender, sessionId, {
-        onUserMessage: (text) => markSteerDelivered(run.pendingSteers, text),
+        onUserMessage: (text, id) => onSteerDelivered(run, ctx, options, text, id),
         riskOf: callRiskOf(allTools),
         freeOnFailure: runtime.freeOnFailure
       })
@@ -1495,6 +1564,22 @@ export function registerAgentV3IPC(): void {
     }
     if (args.approvalMode) approvalModeBySession.set(args.sessionId, args.approvalMode)
     if (args.mode) setReadOnly(args.sessionId, args.mode === 'ask')
+    if (await usesCodex(args.sessionId)) {
+      // Codex 没有「接着上一步」的接口，原来的对话还在它那边，说一句继续就行
+      const saved = await loadExecutionOptions(args.sessionId).catch(() => undefined)
+      const scope = resolveTargetProject(
+        adoptSessionBinding(args.sessionId, args.sessionProject, savedBindingSeed(saved))
+      )
+      run.scope = scope
+      const { sessionId, mode, approvalMode } = args
+      return executeCodex(
+        event,
+        { sessionId, mode, approvalMode, prompt: 'Continue from where you left off.' },
+        scope,
+        run,
+        () => permissionModeFor(sessionId)
+      )
+    }
     try {
       /*
        * 工程**沿用上一轮钉住的那个**，不重新解析。
@@ -1626,6 +1711,7 @@ export function registerAgentV3IPC(): void {
     // 可言（默认是最严的一档）—— 渲染层带下来的那份才是用户设的。
     const ctx: SessionContext = {
       mode: options.mode,
+      onSubAgentUsage: subAgentUsageReporter(sessionId, run, emit),
       isReadOnly: () => readOnlyBySession.get(sessionId) === true,
       thinkingLevel: options.thinkingLevel,
       fastMode: options.fastMode,
@@ -1731,9 +1817,9 @@ export function registerAgentV3IPC(): void {
         )
       }
 
-      // 插话回执顺手给影子队列销号：读进上下文的那条就撤不回来了
+      // 插话回执顺手给影子队列销号：读进上下文的那条就撤不回来了。同时记给验收员 / 审计员
       const bridge = createEventBridge(sender, sessionId, {
-        onUserMessage: (text) => markSteerDelivered(run.pendingSteers, text),
+        onUserMessage: (text, id) => onSteerDelivered(run, ctx, options, text, id),
         riskOf: callRiskOf(allTools),
         freeOnFailure: runtime.freeOnFailure
       })
@@ -1884,6 +1970,7 @@ export function registerAgentV3IPC(): void {
    * 清单会列出这个模型根本没有的档位，选了内核会悄悄夹到最近的一档。
    */
   ipcMain.handle('agent-v3:thinking-levels', async (_event, args?: { model?: SessionModel }) => {
+    if (args?.model && isCodexHarness(args.model)) return codexThinkingLevels(args.model.modelId)
     // 按对话绑定的模型问；那个模型用不了时和发消息一样退回全局默认
     const pin = await pinnableSessionModel(args?.model)
     return listThinkingLevels({ role: 'agent', agentType: 'agent-v3', ...(pin ? { pin } : {}) })
@@ -2117,6 +2204,8 @@ export function registerAgentV3IPC(): void {
   ipcMain.handle('agent-v3:compact', async (_event, args: { sessionId: string }) => {
     const { sessionId } = args
 
+    if (await usesCodex(sessionId)) return { success: false, reason: 'codex' }
+
     // 跑着的时候压会和 transformContext 抢同一份 transcript
     const run = reserveRun(sessionId, _event.sender.id, 'history')
     if (!run) return { success: false, reason: 'busy' }
@@ -2228,6 +2317,7 @@ export function registerAgentV3IPC(): void {
       }
     ) => {
       const entry = activeAgents.get(args.sessionId)
+      if (entry?.steerExternal) return steerCodex(entry, entry.steerExternal, args)
       if (!entry?.agent || !acceptsSteer(entry)) {
         return {
           success: false,
@@ -2456,4 +2546,5 @@ export function registerAgentV3IPC(): void {
   registerAgentV3SkillsIPC()
   registerAgentV3ToolsIPC()
   registerAgentV3McpIPC()
+  registerAgentV3CodexIPC()
 }

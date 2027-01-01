@@ -137,7 +137,7 @@ function resolveTargets(
 export async function runAcrossVaults<T>(
   scope: string | undefined,
   op: (db: Database.Database, vault: VaultInfo) => Promise<T> | T,
-  options: { ignoreSetting?: boolean } = {}
+  options: { ignoreSetting?: boolean; localOnly?: boolean } = {}
 ): Promise<VaultScopeResult<T>> {
   let vaultManager: ReturnType<ReturnType<typeof getDatabaseManager>['getVaultManager']>
   try {
@@ -156,6 +156,12 @@ export async function runAcrossVaults<T>(
 
   const runs: VaultRun<T>[] = []
   for (const vault of targets) {
+    // Local-only searches must not even open a network vault's database.
+    if (
+      options.localOnly &&
+      (vault.vaultType === 'network' || /^(?:\\\\|\/\/|https?:)/i.test(vault.path))
+    )
+      continue
     try {
       runs.push({
         vault,

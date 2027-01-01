@@ -34,6 +34,7 @@
             :completed-at="m.completedAt"
             :citations="m.citations"
             :response-metadata="m.responseMetadata"
+            :history-fixed="historyFixed"
             @retry="handleRetry"
             @stop="handleStop"
             @suggest="handleSuggest"
@@ -51,6 +52,7 @@
             :content="m.content"
             :mentioned-sources="m.mentionedSources"
             :excel-files="m.excelFiles"
+            :history-fixed="historyFixed"
             @copy="handleUserCopy"
             @confirm-edit="handleUserConfirmEdit"
           />
@@ -133,7 +135,11 @@ export interface ChatMessage {
  * 接收消息列表，根据角色渲染不同气泡。
  * 采用 transform: scaleY(-1) 翻转方案，实现自动贴底和稳定的流式输出体验。
  */
-const props = defineProps<{ messages: ChatMessage[] }>()
+const props = defineProps<{
+  messages: ChatMessage[]
+  /** 之前的内容改不了（历史在 Codex 那边）：不给重新生成、编辑重发和分支 */
+  historyFixed?: boolean
+}>()
 const emit = defineEmits<{
   (e: 'retry', payload: { id: string; content: string }): void
   (e: 'stop', payload: { id: string }): void

@@ -56,6 +56,11 @@ export const aiProviderAPI = {
     return window.api.aiProvider.checkups()
   },
 
+  /** 本机服务起没起来，按服务商 id 回；不在本机的不出现 */
+  localStatus(): Promise<Record<string, boolean>> {
+    return window.api.aiProvider.localStatus()
+  },
+
   async setAgentRole(
     binding: ModelBinding,
     defaultError = '切换 Agent 模型失败'

@@ -96,9 +96,19 @@ export interface RemoteChatSettingsPatch {
   thinkingLevel?: string
 }
 
+/** 不是盒子助手在跑时，是谁在跑。没有这一项就是盒子助手 */
+export type RemoteHarness = 'codex'
+
 /** `GET /rc/options`：手机上几个选择面板的选项 */
 export interface RemoteOptions {
-  models: Array<RemoteModelRef & { providerName: string; name: string; badge?: string }>
+  models: Array<
+    RemoteModelRef & {
+      providerName: string
+      name: string
+      badge?: string
+      harness?: RemoteHarness
+    }
+  >
   defaultModel: RemoteModelRef | null
   approvalModes: readonly RemoteApprovalMode[]
   defaultApprovalMode: RemoteApprovalMode
@@ -110,6 +120,11 @@ export interface RemoteOptions {
 /** `GET /rc/chats/:id/settings`：这条对话此刻生效的设置 */
 export interface RemoteChatSettings {
   model: RemoteModelRef | null
+  /**
+   * 已有的对话只能换成同一个 `harness` 的模型：历史不在另一边。
+   * `codex` 的对话不能重新生成、编辑重发和压缩。
+   */
+  harness?: RemoteHarness
   approvalMode: RemoteApprovalMode
   /** 思考档位是全局的（桌面上也是），`thinkingLevels` 是当前模型支持的几档，含 `auto` */
   thinkingLevel: string

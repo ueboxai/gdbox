@@ -1,7 +1,11 @@
 import { defineStore } from 'pinia'
 import { reactive } from 'vue'
 import type { AgentProcessItem } from '@renderer/views/Assistant/components/AgentProcessLog.types'
-import type { ExcelFileInfo, ExecutionContext } from '@renderer/store/modules/chatMessages'
+import type {
+  ExcelFileInfo,
+  ExecutionContext,
+  ResponseMetadata
+} from '@renderer/store/modules/chatMessages'
 import {
   EMPTY_TURN_USAGE,
   hasTurnUsage,
@@ -85,6 +89,8 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
    * 活跃的流式状态映射：chatSid -> AgentStreamState
    */
   const streams = reactive(new Map<string, AgentStreamState>())
+  // 抢占很快时，模型侧的回执可能先于 invoke 的返回值到达。
+  const earlyReceipts = new WeakMap<AgentStreamState, Set<string>>()
 
   /**
    * Agent Session ID 到 Chat SID 的映射
@@ -202,7 +208,12 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
     chatSid: string,
     agentSessionId: string,
     typingId: string,
-    seed?: { text?: string; thinking?: string; agentProcess?: AgentProcessItem[] }
+    seed?: {
+      text?: string
+      thinking?: string
+      agentProcess?: AgentProcessItem[]
+      usage?: AgentTurnUsage
+    }
   ): void {
     console.log('[AgentStreamStore] 初始化流式状态:', { chatSid, agentSessionId, typingId })
 
@@ -211,6 +222,7 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
     state.currentTypingId = typingId
     if (seed?.text) state.currentText = seed.text
     if (seed?.thinking) state.currentThinking = seed.thinking
+    if (seed?.usage) state.turnUsage = { ...seed.usage }
     if (seed?.agentProcess?.length) state.agentProcess = snapshotAgentProcess(seed.agentProcess)
 
     streams.set(chatSid, state)
@@ -381,7 +393,7 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
       data: {
         text,
         ...(textSynthetic ? { textSynthetic: true } : {}),
-        applied: false,
+        applied: !!steerId && !!earlyReceipts.get(state)?.delete(steerId),
         steerId,
         sessionId: agentSessionId,
         ...(images?.length ? { images: [...images] } : {}),
@@ -424,7 +436,7 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
    *
    * 返回标上的那条的 `steerId`（没有就是 undefined），调用方据此放掉撤回用的草稿。
    */
-  function markSteerApplied(agentSessionId: string, text: string): string | undefined {
+  function markSteerApplied(agentSessionId: string, text: string, id?: string): string | undefined {
     const state = getStreamByAgentSession(agentSessionId)
     if (!state) return undefined
 
@@ -434,9 +446,14 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
     for (const item of state.agentProcess) {
       if (item.type !== 'user-steer') continue
       if (item.data?.applied) continue
-      if (String(item.data?.text ?? '').trim() !== target) continue
+      if (id ? item.data?.steerId !== id : String(item.data?.text ?? '').trim() !== target) continue
       item.data.applied = true
       return typeof item.data.steerId === 'string' ? item.data.steerId : undefined
+    }
+    if (id) {
+      const receipts = earlyReceipts.get(state) ?? new Set<string>()
+      receipts.add(id)
+      earlyReceipts.set(state, receipts)
     }
     return undefined
   }
@@ -723,9 +740,9 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
   }
 
   /** 本轮累计用量。全 0 时返回 undefined —— 调用方据此决定要不要显示 */
-  function getTurnUsage(agentSessionId: string): AgentTurnUsage | undefined {
+  function getTurnUsage(agentSessionId: string): ResponseMetadata['usage'] {
     const usage = getStreamByAgentSession(agentSessionId)?.turnUsage
-    return hasTurnUsage(usage) ? { ...(usage as AgentTurnUsage) } : undefined
+    return usage && hasTurnUsage(usage) ? { ...usage, includesSubagents: true } : undefined
   }
 
   return {

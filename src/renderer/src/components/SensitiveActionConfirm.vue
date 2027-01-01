@@ -43,7 +43,7 @@
         </div>
         <div v-if="detailBlocks.length" class="action-details">
           <div v-for="block in detailBlocks" :key="block.key" class="detail-block">
-            <div v-if="detailBlocks.length > 1" class="detail-key">{{ block.key }}</div>
+            <div v-if="detailBlocks.length > 1" class="detail-key">{{ fieldLabel(block.key) }}</div>
             <pre><code>{{ block.text }}</code></pre>
           </div>
         </div>
@@ -136,7 +136,7 @@ import { useChatSessionsStore, type ChatSession } from '@renderer/store/modules/
 import { useTabsStore } from '@renderer/store/modules/tabs'
 import { chatSessionRoute } from '@renderer/common/chatRoute'
 
-const { t, locale } = useI18n()
+const { t, te, locale } = useI18n()
 
 const { current: pendingAction, queueLength, reply } = useApprovalDisplay()
 
@@ -224,6 +224,12 @@ const detailBlocks = computed<Array<{ key: string; text: string }>>(() => {
     text: typeof value === 'string' ? value : stringifyDetail(value)
   }))
 })
+
+/** 常见参数写成人话，其余照工具自己的参数名显示 */
+function fieldLabel(key: string): string {
+  const label = `assistant.sensitiveAction.fields.${key}`
+  return te(label) ? t(label) : key
+}
 
 function stringifyDetail(value: unknown): string {
   try {

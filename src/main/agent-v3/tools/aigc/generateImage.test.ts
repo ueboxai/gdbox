@@ -116,6 +116,43 @@ describe('元数据', () => {
 })
 
 describe('出图', () => {
+  it('允许指定中转来源并传递编辑选项，同名时优先已绑来源', async () => {
+    const modelId = 'gpt-image-2-official'
+    const provider = { ...SETTINGS_WITH_ARK.providers[0], models: [{ id: modelId }] }
+    readSettings.mockResolvedValue({
+      ...SETTINGS_WITH_ARK,
+      providers: [
+        provider,
+        {
+          ...provider,
+          id: 'relay',
+          displayName: 'Gateway',
+          models: [{ id: modelId, imageApi: 'relay-images' }]
+        }
+      ],
+      roles: { image: { providerId: 'relay', modelId } }
+    })
+    const mask = 'https://cdn.example.org/mask.png'
+    await tool.execute('c1', {
+      prompt: 'edit',
+      model: modelId,
+      quality: 'medium',
+      mask_url: mask,
+      transparent: true,
+      reference_images: ['https://cdn.example.org/a.png']
+    })
+    expect(generateImages.mock.calls[0][0]).toMatchObject({
+      providerId: 'relay',
+      modelId,
+      quality: 'medium',
+      transparent: true,
+      maskUrl: mask
+    })
+    await tool.execute('c2', { prompt: 'draw', model: 'ark:' + modelId })
+    expect(generateImages.mock.calls[1][0]).toMatchObject({ providerId: 'ark', modelId })
+    await tool.execute('c3', { prompt: 'draw', model: 'Gateway:' + modelId })
+    expect(generateImages.mock.calls[2][0]).toMatchObject({ providerId: 'relay', modelId })
+  })
   it('提示词、张数、比例、尺寸、种子原样传给生图接口', async () => {
     await tool.execute('c1', {
       prompt: '写实渲染的中世纪石屋',

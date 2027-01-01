@@ -20,7 +20,12 @@ import { defineTool, type UnrealAgentTool } from '../../tools/defineTool'
 import type { HybridTeamHost } from './hybridTeam'
 import { HYBRID_WAIT_MAX_MS } from './hybridTeam'
 import type { TeamLive } from './teamLive'
-import { canChooseModels, describeCandidates, type TeamModels } from './teamModels'
+import {
+  canChooseModels,
+  describeCandidates,
+  describeTrackRecords,
+  type TeamModels
+} from './teamModels'
 import type { TeamSnapshots } from './snapshots'
 import type { TeamStore } from './teamStore'
 import { createTeamTools, HIRE_CANDIDATES_HEADING } from './teamTools'
@@ -179,10 +184,13 @@ export function createHybridProducerTools(deps: HybridProducerToolDeps): UnrealA
 }
 
 /** 招人能挑的模型，附在混合团队 `team_open` 的须知后面。只有一个模型可选时不给（招人参数里也没有 model） */
-export function hybridHireCatalog(models: TeamModels | undefined): string {
-  return canChooseModels(models)
-    ? `\n\nModels you can hire (give the id as team_hire's model):\n${describeCandidates(models)}`
-    : ''
+export async function hybridHireCatalog(models: TeamModels | undefined): Promise<string> {
+  if (!canChooseModels(models)) return ''
+  const records = await describeTrackRecords(models)
+  return (
+    `\n\nModels you can hire (give the id as team_hire's model):\n${describeCandidates(models)}` +
+    (records ? `\n\nTheir track record in the user's projects and checkup issues:\n${records}` : '')
+  )
 }
 
 /**

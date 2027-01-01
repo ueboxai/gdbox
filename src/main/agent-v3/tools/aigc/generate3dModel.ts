@@ -515,12 +515,16 @@ ${tripo ? TRIPO_DESCRIPTION_NOTE : ''}${planOptions ? planDescriptionNote(planOp
         ...(ctx.signal ? { signal: ctx.signal } : {}),
         onProgress: (note) => ctx.report({ text: `3D 生成中：${note}` }),
         // 用户按停止时，外层的中止处理比这里的错误先返回：任务号只能靠中止说明带出去
-        onSubmitted: (token) =>
-          ctx.setAbortNote?.(
-            () =>
+        onSubmitted: (token, api) =>
+          ctx.setAbortNote?.(() => {
+            if (api === 'meshy') {
+              return `Meshy 任务已提交，停止等待不会取消生成。用 resume_job_id=${token} 取回结果，不要重新提交。`
+            }
+            return (
               `套餐任务 ${token} 已经提交：停止时会请服务端取消（退不退额度以服务端为准）；` +
               `同样的请求别处还在等的话它会继续跑 —— 要结果用 resume_job_id=${token} 接着取，不要重新提交。`
-          )
+            )
+          })
       }).catch((error: unknown) => {
         throw new Error(describeModel3dFailure(error, modelLabel))
       })
@@ -665,7 +669,7 @@ function describeModel3dFailure(error: unknown, modelLabel: string): string {
   } else if (/连了 \d+ 次都没连上|fetch failed|ENOTFOUND|ECONNRESET|ETIMEDOUT/i.test(raw)) {
     parts.push(
       '这是**网络层**的问题（连不上厂商），不是提示词或参数的问题 —— 改参数没有用。' +
-        '如果是在提交那一步断的，钱没扣；如果已经提交出去了，上面会带任务号。' +
+        '提交时断网也可能已扣费。有任务号就直接续取，没拿到任务号先查厂商控制台。' +
         '**先问用户网络/代理是否正常，不要连着重试** —— 每次重试都可能是一次真实提交。'
     )
   } else if (/任务失败|超过 \d+ 秒/.test(raw)) {

@@ -6,6 +6,8 @@ import { START_HIDDEN_ARG } from './startupVisibility'
 import { projectComparisonKey } from './utils/projectPath'
 import { setMainLanguage } from './i18n'
 import { DEFAULT_GOAL_MAX_ROUNDS, normalizeGoalMaxRounds } from '../shared/goalRounds'
+import { normalizeSpeechTerms, type SpeechTerm } from '../shared/speechTerms'
+import { setSpeechTerms } from './ai/stt/speechCorrection'
 
 /** 旧版开机自启的注册表值名，见 migrateLegacyLoginItem */
 const LEGACY_LOGIN_ITEM_NAME = 'com.unreal.agent'
@@ -200,6 +202,10 @@ interface AppSettings {
    * 默认精简：绝大多数用户只用盒子订阅或中转站，用不着逐项配置
    */
   modelConfigMode: 'simple' | 'advanced'
+  /** 语音输入的纠错词表，用户自己加的那些 */
+  speechTerms: SpeechTerm[]
+  /** 语音输入自动纠正Godot 术语（预置的那份，见 `ai/stt/godotTerms.ts`） */
+  speechGodotTerms: boolean
 }
 
 /**
@@ -248,7 +254,9 @@ const DEFAULT_SETTINGS: AppSettings = {
   assetCrossVaultSearch: false,
   agentBrowserAllowLocalNetwork: false,
   agentComputerUseEnabled: true,
-  modelConfigMode: 'simple'
+  modelConfigMode: 'simple',
+  speechTerms: [],
+  speechGodotTerms: true
 }
 
 /** 只保留字符串项；不是数组就当空名单 */
@@ -282,6 +290,12 @@ class AppSettingsManager {
     // 主进程那几句（托盘菜单与悬停提示、原生对话框标题）跟着这份设置走。
     // 方向是这边推过去的：`i18n.ts` 一个 import 都不能有，理由见那个文件的头。
     setMainLanguage(this.settings.language)
+    this.applySpeechTerms()
+  }
+
+  /** 词表也是推过去的，识别那边不读设置 */
+  private applySpeechTerms(): void {
+    setSpeechTerms(this.settings.speechTerms, this.settings.speechGodotTerms)
   }
 
   /**
@@ -348,7 +362,9 @@ class AppSettingsManager {
           agentBrowserAllowLocalNetwork: mergedSettings.agentBrowserAllowLocalNetwork === true,
           // 只有明确关掉才算关：旧配置里没有这个字段的，跟着默认走
           agentComputerUseEnabled: mergedSettings.agentComputerUseEnabled !== false,
-          modelConfigMode: mergedSettings.modelConfigMode === 'advanced' ? 'advanced' : 'simple'
+          modelConfigMode: mergedSettings.modelConfigMode === 'advanced' ? 'advanced' : 'simple',
+          speechTerms: normalizeSpeechTerms(mergedSettings.speechTerms),
+          speechGodotTerms: mergedSettings.speechGodotTerms !== false
         }
       }
     } catch (error) {
@@ -418,6 +434,18 @@ class AppSettingsManager {
 
   setModelConfigMode(mode: 'simple' | 'advanced'): void {
     this.saveSettings({ modelConfigMode: mode })
+  }
+
+  /** 同上：先落盘再更新内存。下一次开始语音输入时就用新的词表 */
+  setSpeechCorrection(change: { terms?: SpeechTerm[]; godotTerms?: boolean }): void {
+    const next = {
+      ...this.settings,
+      ...(change.terms ? { speechTerms: normalizeSpeechTerms(change.terms) } : {}),
+      ...(change.godotTerms === undefined ? {} : { speechGodotTerms: change.godotTerms })
+    }
+    writeFileSync(this.configPath, JSON.stringify(next, null, 2))
+    this.settings = next
+    this.applySpeechTerms()
   }
 
   /** 同上：先落盘再更新内存 */

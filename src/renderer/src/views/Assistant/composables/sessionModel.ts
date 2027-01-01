@@ -3,6 +3,7 @@ import {
   isAgentBindingAvailable,
   type SettingsView
 } from '@core/shared/aiProvider'
+import { isCodexHarness } from '@core/shared/codexHarness'
 import type { SessionModel } from '@renderer/store/modules/chatSessions'
 
 export interface SessionModelDeps {
@@ -36,6 +37,12 @@ export async function ensureSessionModel(
   if (!model) {
     const agentSessionId = deps.chatStore.getAgentSessionId(chatSid)
     if (agentSessionId) model = await deps.sessionModelOf(agentSessionId).catch(() => null)
+  }
+
+  // Codex 的模型不在「模型」设置里，查了必然是「已不可用」
+  if (model && isCodexHarness(model)) {
+    deps.chatStore.setModel(chatSid, model)
+    return { model, unavailable: false }
   }
 
   let settings: SettingsView

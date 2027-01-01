@@ -425,6 +425,7 @@ function createHireTool(deps: TeamToolDeps, now: () => number): UnrealAgentTool<
           '用户在任务板上亲手改过的模型（回话里标着「用户定的」），除非用户开口别再改。' +
           '某个岗位的活老被用户打回，可以同名再招一次换个模型，回话里跟用户说清依据。' +
           '挑了你以外的模型，盒子会先给它做一次入职体检（通不通、会不会调工具），没过会告诉你。' +
+          '各模型在用户项目里的履历、体检查出的问题，看 team_status。' +
           HIRE_CANDIDATES_HEADING +
           describeCandidates(models)
         : ''),

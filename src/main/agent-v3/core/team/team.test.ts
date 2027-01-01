@@ -1043,14 +1043,14 @@ describe('提示词只写环境，不写方法论', () => {
   it('开团之后用户又说的话：验收员拿到并以它为准，制作人知道后来的话压过目标', () => {
     const prompt = buildAcceptancePrompt({
       objective: '塔防',
-      latestRequest: '改成 2D <俯视>',
+      requests: ['改成 2D <俯视>'],
       report: 'r',
       howToPlay: 'h'
     })
-    expect(prompt).toContain('<latest_user_message>改成 2D &lt;俯视&gt;</latest_user_message>')
-    expect(prompt).toMatch(/the message wins/)
+    expect(prompt).toContain('<message>改成 2D &lt;俯视&gt;</message>')
+    expect(prompt).toMatch(/the later one wins/)
     expect(buildAcceptancePrompt({ objective: 'x', report: 'r', howToPlay: 'h' })).not.toContain(
-      'latest_user_message'
+      'later_user_messages'
     )
     const brief = buildProducerBrief({ objective: 'x', workspaceDir: 'w' })
     expect(brief).toMatch(/later message wins/)

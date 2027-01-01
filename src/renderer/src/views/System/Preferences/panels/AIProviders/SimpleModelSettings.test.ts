@@ -75,6 +75,7 @@ const setRoles = vi.fn(async (patch: RoleBindingsPatch) => {
   return { ok: true, data: current }
 })
 const checkup = vi.fn()
+const localStatus = vi.fn(async (): Promise<Record<string, boolean>> => ({}))
 
 beforeEach(() => {
   current = settingsWith({
@@ -88,6 +89,7 @@ beforeEach(() => {
       catalog: vi.fn(async () => []),
       setRoles,
       checkup,
+      localStatus,
       checkups: vi.fn(async () => [
         { providerId: 'relay-api-relay-cn', modelId: 'tiny', at: 1, reachable: true, tools: 'fail' }
       ]),
@@ -117,6 +119,18 @@ describe('SimpleModelSettings', () => {
     const cards = wrapper.findAll('[data-group-key]')
     expect(cards.map((card) => card.attributes('data-group-key'))).toEqual(['relay:api.relay.cn'])
     expect(cards[0].text()).toContain('3')
+  })
+
+  it('本机服务没启动就标在卡片上，切出去启动了再回来就消掉', async () => {
+    localStatus.mockResolvedValueOnce({ 'relay-api-relay-cn': false })
+    localStatus.mockResolvedValueOnce({ 'relay-api-relay-cn': false })
+    const wrapper = await mountPage()
+    expect(wrapper.get('.source-key.warn').text()).toBe('服务未启动')
+
+    localStatus.mockResolvedValue({ 'relay-api-relay-cn': true })
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(wrapper.find('.source-key.warn').exists()).toBe(false)
   })
 
   it('默认只列主模型、生图、嵌入，其余收在「其他用途」里', async () => {
@@ -171,6 +185,37 @@ describe('SimpleModelSettings', () => {
 
     expect(setRoles).not.toHaveBeenCalled()
     expect(wrapper.find('[data-role="chat"] .role-status.error').exists()).toBe(true)
+  })
+
+  it('中转站有多个视频型号且尚未绑定时展开视频选择，保留单张卡片', async () => {
+    const wrapper = await mountPage()
+    const id = 'relay-api-relay-cn-video'
+    current = {
+      ...current,
+      providers: [
+        ...current.providers,
+        {
+          ...current.providers[0],
+          id,
+          kind: 'video',
+          videoApi: 'relay-video',
+          models: [{ id: 'muse-video-2' }, { id: 'kling-4.5-preview' }]
+        }
+      ]
+    }
+    wrapper.getComponent(stubs.SimpleAddProviderModal).vm.$emit('added', [id])
+    await flushPromises()
+    expect(wrapper.findAll('[data-group-key]')).toHaveLength(1)
+    const video = wrapper.get('[data-role="video"]')
+    expect(video.findAll('.option').map((item) => item.attributes('data-value'))).toEqual([
+      id + '::muse-video-2',
+      id + '::kling-4.5-preview'
+    ])
+    expect(setRoles).not.toHaveBeenCalled()
+    video.getComponent(SelectStub).vm.$emit('change', id + '::kling-4.5-preview')
+    await flushPromises()
+    expect(current.roles.video).toEqual({ providerId: id, modelId: 'kling-4.5-preview' })
+    expect(checkup).not.toHaveBeenCalled()
   })
 
   it('点卡片打开这个服务商', async () => {

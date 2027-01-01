@@ -1,6 +1,7 @@
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { paneWidths } from '../composables/usePaneResize'
 import AgentBrowserPane from './AgentBrowserPane.vue'
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string): string => key }) }))
@@ -30,6 +31,7 @@ function width(): number {
 beforeEach(async () => {
   vi.useFakeTimers()
   available = 1000
+  paneWidths.value = {}
   setBounds.mockClear()
   vi.stubGlobal(
     'ResizeObserver',
@@ -228,6 +230,32 @@ describe('浏览器分割线', () => {
     await paint()
     expect(width()).toBe(300)
     expect(handle.attributes('aria-valuemax')).toBe('300')
+  })
+
+  it('切走再回来保持拖过的宽度，窗口临时变窄不改掉它，双击才恢复默认', async () => {
+    const remount = async (): Promise<void> => {
+      wrapper.unmount()
+      wrapper = mount(AgentBrowserPane, {
+        attachTo: container,
+        props: { sessionId: 'session-b', open: true, visible: true }
+      })
+      await paint()
+    }
+    pointer(wrapper.get('[role="separator"]').element, 'pointerdown', 480)
+    pointer(document, 'pointermove', 600)
+    pointer(document, 'pointerup', 600)
+    expect(localStorage.getItem('assistant-pane-widths')).toBe('{"browser":400}')
+    await remount()
+    expect(width()).toBe(400)
+    available = 600
+    await remount()
+    expect(width()).toBe(300)
+    available = 1000
+    await remount()
+    expect(width()).toBe(400)
+    await wrapper.get('[role="separator"]').trigger('dblclick')
+    await remount()
+    expect(width()).toBe(520)
   })
 
   it('键盘调整和双击重置，Escape 取消本次拖动', async () => {

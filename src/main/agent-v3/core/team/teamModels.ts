@@ -37,10 +37,13 @@ export interface TeamModels {
   isAvailable: (model: TeamModel) => Promise<boolean>
   /** 入职体检：要用它了，有新鲜结论就用、没有就测一次（`modelCheckups.ts`）。没有就不体检 */
   checkup?: (model: TeamModel) => Promise<ModelCheckup>
-  /** 测过的结论（不管新旧），写进简历 */
+  /** 测过的结论（不管新旧） */
   knownCheckup?: (model: TeamModel) => ModelCheckup | undefined
-  /** 每个候选的履历一行话，按候选 key。没记录的没有这一项 */
-  records?: Record<string, string>
+  /**
+   * 每个候选的履历一行话，按候选 key，没记录的没有这一项。
+   * 每次现读：一轮团队能跑几小时，中途交回的活、用户的打回都要算进来
+   */
+  records?: () => Promise<Record<string, string>>
   /** 记一笔履历（`trackRecord.ts`）。工程路径由它自己补 */
   record?: (entry: Omit<TrackRecordEntry, 'at' | 'project'>) => Promise<void>
   /** 这个模型有哪几档思考（不含 `auto`）。问不到给 undefined；没有这一项就不校验档位 */
@@ -95,9 +98,13 @@ export function describeCheckup(checkup: ModelCheckup): string {
 }
 
 /**
- * 写进招人工具说明里的候选名单，也就是每个模型的简历。只写事实：哪一家、能不能看图、
- * 上下文多长、官方标价、体检查出的问题、在用户项目里的履历。
+ * 写进招人工具说明里的候选名单。只写事实：哪一家、能不能看图、上下文多长、官方标价。
  * 不写「审核该用另一家」这类规则 —— 怎么搭由制作人判断（见设计稿 5.1 节）。
+ *
+ * 履历和体检结论不能写在这里，它们走 `describeTrackRecords`：工具说明在请求最前面，
+ * 履历每交回一件活就变，用户下一条消息重建工具时整段对话的缓存跟着作废。
+ * 真机 2026-10-13 一个制作人 10.6 万 token 的对话，队员交过活的下一轮只命中开头 4.1 万。
+ * 「你自己用的」可以留：换了模型，厂商那边的缓存本来就不通用。
  */
 export function describeCandidates(models: TeamModels): string {
   return models.candidates
@@ -112,16 +119,26 @@ export function describeCandidates(models: TeamModels): string {
           : [])
       ]
       const mine = sameTeamModel(c, models.producer) ? ' ← 你自己用的' : ''
+      return `- ${c.key}：${c.name}（${facts.join('，')}）${mine}`
+    })
+    .join('\n')
+}
+
+/** 候选模型在用户项目里的履历和体检查出的问题。两样都没有的不列，全都没有给空串 */
+export async function describeTrackRecords(models: TeamModels): Promise<string> {
+  // 读不到履历不该挡住要它的那次调用（`team_status`、`team_open`）
+  const records = (await models.records?.().catch(() => undefined)) ?? {}
+  return models.candidates
+    .flatMap((c) => {
       const checkup = models.knownCheckup?.(c)
       const problem = checkup ? describeCheckup(checkup) : ''
-      const record = models.records?.[c.key]
-      return [
-        `- ${c.key}：${c.name}（${facts.join('，')}）${mine}`,
-        ...(record ? [`    在用户项目里：${record}`] : []),
+      const notes = [
+        ...(records[c.key] ? [`在用户项目里：${records[c.key]}`] : []),
         ...(problem
-          ? [`    ${checkup && checkupPassed(checkup) ? '体检提示' : '体检没过'}：${problem}`]
+          ? [`${checkup && checkupPassed(checkup) ? '体检提示' : '体检没过'}：${problem}`]
           : [])
-      ].join('\n')
+      ]
+      return notes.length ? [`- ${c.key}：${notes.join('。')}`] : []
     })
     .join('\n')
 }
@@ -202,7 +219,7 @@ export function attachPrices(
 }
 
 /**
- * 从模型设置读出这一轮的候选名单，带上体检结论和履历。读不到设置就不给 —— 招人照常，只是不让挑模型。
+ * 从模型设置读出这一轮的候选名单，接上体检和履历。读不到设置就不给 —— 招人照常，只是不让挑模型。
  *
  * 懒加载 `ai/*` 和 `teamSession`：它们顶上静态引了 electron，团队工具的单测不该为此加载它。
  */
@@ -223,13 +240,6 @@ export async function loadTeamModels(producer?: TeamModel): Promise<TeamModels |
     )
     const checkups = await loadModelCheckups(join(session.teamModelsDir(), 'model-checkups.json'))
     const trackRecord = createTrackRecord(session.trackRecordFile())
-    const entries = await trackRecord.all()
-    const project = getWorkingProjectPath()
-    const records: Record<string, string> = {}
-    for (const c of candidates) {
-      const line = summarizeTrackRecord(entries, c, project)
-      if (line) records[c.key] = line
-    }
     return {
       candidates,
       ...(producer ? { producer } : {}),
@@ -253,7 +263,16 @@ export async function loadTeamModels(producer?: TeamModel): Promise<TeamModels |
         return (await listThinkingLevels({ role: 'agent', agentType: 'agent-v3', pin: model }))
           ?.levels
       },
-      records,
+      records: async () => {
+        const entries = await trackRecord.all()
+        const project = getWorkingProjectPath()
+        return Object.fromEntries(
+          candidates.flatMap((c) => {
+            const line = summarizeTrackRecord(entries, c, project)
+            return line ? [[c.key, line]] : []
+          })
+        )
+      },
       record: (entry) => {
         const where = getWorkingProjectPath()
         return trackRecord.add({ ...entry, at: Date.now(), ...(where ? { project: where } : {}) })

@@ -450,9 +450,9 @@ export function initAgentEventDispatcher(): void {
   // 内核把排队的插话注入对话时会为它发一条用户消息事件，那才是「模型真看见了」
   // 的时刻 —— steer 那个 IPC 返回的 success 只代表入队成功。
   // 对不上任何待生效插话的（本轮最初的 prompt）会被 markSteerApplied 忽略。
-  on('agent-v3:user-message', (data: { sessionId: string; text: string }) => {
+  on('agent-v3:user-message', (data: { sessionId: string; text: string; steerId?: string }) => {
     if (!data?.sessionId || !data.text) return
-    const steerId = getStreamStore().markSteerApplied(data.sessionId, data.text)
+    const steerId = getStreamStore().markSteerApplied(data.sessionId, data.text, data.steerId)
     // 进了上下文就撤不回来了，留着放回输入框的草稿没用
     if (steerId) forgetSteerDraft(steerId)
   })
@@ -604,17 +604,35 @@ export function initAgentEventDispatcher(): void {
   )
 
   // 和 context-usage 分开存：那个是「上下文现在多大」（压缩会让它变小），
-  // 这个是「这一轮实际花了多少」（只增不减）。存进流式状态而不是对话，
-  // 因为它属于**这一条回复**，最后会随 responseMetadata 落进消息里。
+  // 这个是「这一轮实际花了多少」（只增不减）。每次拿到用量就更新对应的
+  // 回复，沿用对话的落盘检查点。中止、报错、刷新页面都可能没有正常收尾。
   on('agent-v3:turn-usage', (data: { sessionId: string } & AgentTurnUsage) => {
     if (!data?.sessionId) return
-    getStreamStore().addTurnUsage(data.sessionId, {
+    const store = getStreamStore()
+    const state = store.getStreamByAgentSession(data.sessionId)
+    if (!state?.isStreaming || state.agentSessionId !== data.sessionId) return
+    store.addTurnUsage(data.sessionId, {
       input: data.input,
       output: data.output,
       cacheRead: data.cacheRead,
       cacheWrite: data.cacheWrite,
       total: data.total,
       cost: data.cost
+    })
+    const usage = store.getTurnUsage(data.sessionId)
+    if (!usage || !state.currentTypingId) return
+    const messages = getChatMessagesStore()
+    const reply = messages
+      .getMessages(state.chatSid)
+      .find((item) => item.id === state.currentTypingId)
+    if (
+      reply?.role !== 'assistant' ||
+      reply.status !== 'typing' ||
+      typeof reply.content !== 'string'
+    )
+      return
+    messages.replaceTyping(state.chatSid, reply.id, reply.content, false, {
+      responseMetadata: { ...reply.responseMetadata, usage }
     })
   })
 
@@ -872,6 +890,9 @@ function progressLabel(toolName: string): string {
 
 /** 从工具的局部结果里抽一行能显示的文本 */
 function extractProgressText(partial: unknown): string {
+  if ((partial as { backgroundToolCall?: string } | undefined)?.backgroundToolCall) {
+    return i18n.global.t('assistant.steer.background')
+  }
   const content = (partial as { content?: unknown } | undefined)?.content
   if (!Array.isArray(content)) return ''
   return content

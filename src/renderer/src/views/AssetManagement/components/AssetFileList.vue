@@ -507,7 +507,10 @@
                       @mousedown.stop
                       @dblclick.stop
                     />
-                    <div class="file-meta">
+                    <div
+                      class="file-meta"
+                      :class="{ 'search-facts': !isTrashView && factsLabel(file) }"
+                    >
                       <!-- 回收站里这一行改成删除时间：东西已经不在库里了，资产类型
                            不如「哪天删的」有用，而那是这个视图唯一排得上用场的时间 -->
                       <span
@@ -515,6 +518,12 @@
                         class="file-date"
                         :title="t('assetFileList.restore.deletedTime', { time: trashTimeOf(file) })"
                         >{{ formatDate(trashTimeOf(file)) }}</span
+                      >
+                      <span
+                        v-else-if="factsLabel(file)"
+                        class="file-date"
+                        :title="factsLabel(file)"
+                        >{{ factsLabel(file) }}</span
                       >
                       <span
                         v-else
@@ -836,6 +845,7 @@ type FolderItem = {
 }
 
 interface Props {
+  canDiscover?: boolean
   currentPath: string
   files: Array<AssetDataRow | FolderItem>
   loading: boolean
@@ -898,6 +908,7 @@ interface Emits {
   (e: 'import-files'): void
   (e: 'import-folder'): void
   (e: 'clear-filters'): void
+  (e: 'similar', key: string, label: string): void
   /** 这些资产 / 文件夹已从当前列表移除（删除、恢复、彻底删除成功） */
   (e: 'items-removed', keys: string[]): void
 }
@@ -912,6 +923,20 @@ interface DragOverlayStartPayload {
 // emit 事件类型已统一到上方的 Emits 接口
 
 const props = defineProps<Props>()
+function factsLabel(file: unknown): string {
+  const { facts, nearby } = file as {
+    facts?: { zCm?: number; triangles?: number; pixels?: number }
+    nearby?: boolean
+  }
+  return [
+    nearby ? t('assetDiscovery.nearby') : '',
+    facts?.zCm ? `≈ ${facts.zCm / 100} m` : '',
+    facts?.pixels ? `${facts.pixels} px` : '',
+    facts?.triangles != null ? t('assetDiscovery.faces', { n: facts.triangles }) : ''
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
 const initialLoading = useInitialLoading(
   () => props.loading,
   () => props.files.length > 0
@@ -3565,6 +3590,13 @@ const currentContextMenuItems = computed(() => {
 
   // 复制基础菜单
   const menuItems = buildAssetMenuItems(isFavorite)
+  if (props.canDiscover && currentRightClickAsset.value?.assetKey) {
+    menuItems.splice(1, 0, {
+      key: 'discover-similar',
+      label: t('assetDiscovery.similar'),
+      icon: PhImage
+    })
+  }
 
   menuItems.splice(1, 0, {
     key: 'open-local-path',
@@ -4125,6 +4157,12 @@ const handleReimportFolder = async (folderKey: string) => {
 // 处理右键菜单点击
 const handleContextMenuClick = async (key: string, _item: MenuItem) => {
   switch (key) {
+    case 'discover-similar': {
+      const item = currentRightClickAsset.value
+      if (props.canDiscover && item?.assetKey)
+        emit('similar', item.assetKey, item.assetName || item.assetKey)
+      break
+    }
     case 'favorite':
       if (currentRightClickAsset.value) {
         handleToggleFavorite(true)
@@ -7053,6 +7091,16 @@ async function handleAssetDragEnd(event: DragEvent): Promise<void> {
 
           .file-meta {
             display: none;
+
+            &.search-facts {
+              display: block;
+              overflow: hidden;
+              color: var(--color-text-secondary);
+              font-size: var(--font-size-sm);
+              line-height: var(--space-4);
+              white-space: nowrap;
+              text-overflow: ellipsis;
+            }
           }
         }
 

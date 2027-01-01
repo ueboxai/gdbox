@@ -70,7 +70,7 @@ const faux = fauxProvider({ tokensPerSecond: 100000 })
 const models = createModels()
 models.setProvider(faux.provider)
 const write = vi.fn(async () => ({ text: 'written' }))
-const requests: Array<{ system: string; tools: string[] }> = []
+const requests: Array<{ system: string; tools: string[]; prefix: string; key?: string }> = []
 
 beforeEach(() => {
   requests.length = 0
@@ -105,7 +105,12 @@ beforeEach(() => {
   const streamFn: StreamFn = (model, context, options) => {
     requests.push({
       system: getCurrentSystemPrompt(context.messages),
-      tools: getCurrentTools(context.messages).map((tool) => tool.name)
+      tools: getCurrentTools(context.messages).map((tool) => tool.name),
+      prefix: JSON.stringify([
+        getCurrentSystemPrompt(context.messages),
+        getCurrentTools(context.messages)
+      ]),
+      ...(options?.sessionId ? { key: options.sessionId } : {})
     })
     return models.streamSimple(model, context, options)
   }
@@ -241,5 +246,49 @@ describe('工作室模式装配', () => {
     const { tools } = await createUnrealAgent({ sessionId: 'plain', ueConnected: true, skills: [] })
     expect(tools.map((t) => t.name)).not.toEqual(expect.arrayContaining(['team_hire']))
     expect(tools.some((t) => t.name.startsWith('team_'))).toBe(false)
+  })
+
+  it('制作人的系统提示词、工具说明和缓存键：一轮里、队员交过活的下一轮都不变', async () => {
+    const store = createTeamStore({
+      stateDir: join(root, 'prefix', 'state'),
+      workspaceDir: join(root, 'prefix', 'ws')
+    })
+    await store.ensure()
+    // agent 每条用户消息重建一次，和真机一样
+    const turn = async (text: string): Promise<void> => {
+      const { agent } = await createUnrealAgent({
+        sessionId: 'team-prefix',
+        ueConnected: true,
+        skills: [],
+        modelRequest: { role: 'agent' },
+        team: { objective: '做一个塔防游戏', store }
+      })
+      await agent.prompt(text)
+      expect(agent.state.errorMessage).toBeUndefined()
+    }
+    const hire = {
+      name: '地编',
+      role: '搭关卡',
+      model: 'faux/cheap',
+      model_reason: '活简单',
+      namespaces: ['ue.material']
+    }
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('team_hire', hire, { id: 'h' })]),
+      fauxAssistantMessage([
+        fauxToolCall('team_send', { to: '地编', message: '搭地面' }, { id: 's' })
+      ]),
+      fauxAssistantMessage('搭好了'),
+      fauxAssistantMessage('好'),
+      fauxAssistantMessage([fauxToolCall('team_status', {}, { id: 't' })]),
+      fauxAssistantMessage('都在')
+    ])
+    await turn('做一个塔防游戏')
+    await turn('现在怎样')
+
+    const producer = requests.filter((r) => r.tools.includes('team_hire'))
+    expect(producer).toHaveLength(5)
+    expect(new Set(producer.map((r) => r.prefix)).size).toBe(1)
+    expect(new Set(producer.map((r) => r.key)).size).toBe(1)
   })
 })

@@ -388,6 +388,28 @@ First work out why the install failed from the output above. If you can run comm
       saveFailed: 'Save failed'
     }
   },
+  builtinStt: {
+    offer: 'Voice input needs a speech recognition model ({size})',
+    download: 'Download',
+    downloadWithSize: 'Download ({size})',
+    resumeWithSize: 'Resume download ({size})',
+    downloadingPercent: 'Downloading the speech recognition model ({percent}%)',
+    downloaded: 'Speech recognition model downloaded. Voice input is ready',
+    cancel: 'Cancel',
+    missing: 'Model not downloaded',
+    ready: 'Model ready',
+    useFolder: 'Use existing model',
+    noModelInFolder: 'No usable streaming Zipformer or SenseVoice model in this folder',
+    remove: 'Remove',
+    removeTitle: 'Delete the downloaded speech recognition model?',
+    error: {
+      network: 'Download interrupted. Check your network and try again',
+      disk: 'Not enough disk space for the speech recognition model',
+      checksum: 'The downloaded file is incomplete. Download it again',
+      write: 'Cannot write the model file. Check disk permissions',
+      load: 'The model failed to load. Remove it and download again'
+    }
+  },
   aiProvider: {
     title: 'Providers',
     banner: {
@@ -449,7 +471,8 @@ First work out why the install failed from the output above. If you can run comm
       loggedIn: 'Signed in',
       otherRoles: 'Other uses',
       advancedLink: 'Advanced configuration',
-      sameAsMain: 'Same as main model'
+      sameAsMain: 'Same as main model',
+      installGuide: 'How to install'
     },
     list: {
       modelCount: '{count} models',
@@ -460,7 +483,9 @@ First work out why the install failed from the output above. If you can run comm
       keyReady: 'Key configured',
       keyMissing: 'Key missing',
       linked: 'Signed in',
-      noKeyNeeded: 'No key needed'
+      noKeyNeeded: 'No key needed',
+      serviceUp: 'Service running',
+      serviceDown: 'Service not running'
     },
     editor: {
       addTitle: 'New provider',
@@ -576,10 +601,13 @@ First work out why the install failed from the output above. If you can run comm
       },
       musicApi: 'Music API',
       videoApi: 'Video API',
+      relayVideoHint:
+        'Available models depend on the list returned by your relay. Duration, resolution and reference media can affect the cost. Drafts and upgrades are billed separately. Use public URLs or upload local files through your configured object storage.',
       videoApis: {
         'ark-video': 'Volcengine Ark Seedance',
         'minimax-video': 'MiniMax Hailuo',
-        'kling-video': 'Kling AI'
+        'kling-video': 'Kling AI',
+        'relay-video': 'Video relay (/videos/generations)'
       },
       vendorApiDesc:
         'Usually selected from the API URL. For custom gateways, follow the provider instructions.',
@@ -700,6 +728,8 @@ First work out why the install failed from the output above. If you can run comm
         'This provider does not offer a model list. Enter the model ID from its documentation.',
       listUnsupportedProtocol:
         'This protocol has no common model-list endpoint. Enter the model ID by hand.',
+      relayVideoEndpoint:
+        'The model ID alone cannot identify the video protocol. Go back and enter the full endpoint ending in /videos/generations.',
       listUnsupportedCodex:
         'The ChatGPT subscription endpoint does not expose a model list. See the built-in catalog, or enter one from the official announcements.',
       listHttpError: 'Could not fetch the model list.',
@@ -792,8 +822,7 @@ First work out why the install failed from the output above. If you can run comm
       realtimeViaPipeline:
         'Unset: calls are answered by the chat model through speech-to-text and text-to-speech, with slightly more delay.',
       stt: 'Speech to text',
-      sttDesc:
-        'Hold the voice hotkey, speak, and get text in the search box. Falls back to the realtime voice role when unset.',
+      sttDesc: 'Used for voice input. Falls back to the realtime voice role when unset.',
       sttMore:
         'Doubao STT 2.0, Alibaba Qwen-Audio ASR and SiliconFlow SenseVoice are built in — transcription-only endpoints that never talk back. A local SenseVoice or Whisper server that speaks the OpenAI transcription API works too. Dictation still works when this is empty: it falls back to the realtime voice role, but only OpenAI gpt-realtime can turn off the automatic reply there, so a Doubao realtime binding reports that voice is unavailable. Cloud recognition bills by audio duration, far cheaper than transcribing through a chat model; local recognition is free.',
       sttMissing: 'Speech to text unavailable',
@@ -833,6 +862,7 @@ First work out why the install failed from the output above. If you can run comm
       },
       access: {
         free: 'No key needed',
+        local: 'Start the service first',
         oauth: 'Sign-in supported',
         key: 'API key required'
       },
@@ -962,8 +992,8 @@ First work out why the install failed from the output above. If you can run comm
           desc: 'The subscription is off, or renewal failed past the grace period. Sort it out, then send again.'
         },
         quota_exhausted: {
-          title: "This month's usage is maxed out",
-          desc: 'Upgrade the plan, or wait for it to reset.'
+          title: 'Your plan quota is used up',
+          desc: 'Renew or upgrade your plan.'
         },
         daily_limit_reached: {
           title: "Today's quota is used up",
@@ -1010,6 +1040,78 @@ First work out why the install failed from the output above. If you can run comm
     minimize: 'Minimize',
     maximize: 'Maximize',
     close: 'Close'
+  },
+  assetDiscovery: {
+    title: 'Smart search',
+    placeholder: 'Try “street lamp 3m tall”',
+    placeholderImage: 'Try “street lamp 3m tall” or paste an image',
+    remove: 'Remove this condition',
+    byImage: 'Search by image',
+    pending: '{n} pending',
+    index: 'Search index',
+    imageCount: '{n} images',
+    enable: 'Enable visual search',
+    pause: 'Pause indexing',
+    resume: 'Resume indexing',
+    coverage:
+      '{measured} measured, {missing} without dimensions, {images} images, {pending} pending.',
+    modelMissing: 'Visual search is not installed.',
+    install: 'Install visual search ({size})',
+    installResume: 'Resume install ({size})',
+    installShort: 'Install visual search',
+    installStarted: 'Visual search is downloading in the background',
+    installDone: 'Visual search installed',
+    installFailed: 'Visual search install failed',
+    downloadingVisual: 'Downloading visual search',
+    installingVisual: 'Installing visual search',
+    resumeDownload: 'Resume download',
+    cancelDownload: 'Cancel download',
+    dismiss: 'Dismiss',
+    installing: 'Installing',
+    installPercent: 'Downloading {percent}%',
+    installProgress: '{received} / {total} · {speed}/s',
+    switchSource: 'Switch source',
+    cancel: 'Cancel',
+    uninstall: 'Uninstall visual search',
+    uninstallTitle: 'Uninstall visual search and clear image vectors?',
+    discard: 'Delete partial download',
+    discardTitle: 'Delete the partial download?',
+    installError: {
+      network: 'Download interrupted. Check your network and try again.',
+      disk: 'Not enough disk space to install visual search.',
+      checksum: 'The downloaded file is incomplete. Install again.',
+      write: 'Could not write files. Check disk permissions and try again.',
+      load: 'The visual model cannot run. Uninstall it and install again.'
+    },
+    disable: 'Disable and clear image vectors',
+    rebuild: 'Rebuild index',
+    enableVisual: 'Enable visual search in Search index first.',
+    modelFailed: 'Visual model failed. Check the local installation.',
+    modelLoading:
+      'Visual model is loading. Appearance was not matched this time. Try again shortly.',
+    invalidImage: 'Choose a PNG, JPEG or WebP image up to 12 MiB.',
+    missingPreview: 'No preview available for this asset.',
+    indexing: 'Reference image is still being indexed.',
+    vectorUnavailable: 'Vector module unavailable. Check your installation.',
+    textUnavailable: 'Text embeddings unavailable.',
+    readFailed: 'Could not read assets. Try again.',
+    queryTooLong: 'Queries are limited to 1,000 characters.',
+    searchFailed: 'Search failed. Check the index.',
+    found: '{n} matches',
+    nearbyCount: '{n} more near the requested size',
+    nearby: 'Near size',
+    faces: '{n} tris',
+    similar: 'Find similar assets',
+    dimensions: 'Approx. size (X/Y/Z)',
+    triangles: 'Triangles',
+    vertices: 'Vertices',
+    materials: 'Material slots',
+    lods: 'LOD count',
+    collisions: 'Collision primitives',
+    pixels: 'Longest edge (px)',
+    nanite: 'Nanite',
+    on: 'On',
+    off: 'Off'
   },
   assetLib: {
     shortcuts: {
@@ -2478,6 +2580,7 @@ First work out why the install failed from the output above. If you can run comm
     // A message typed mid-run, shown where it happened on the timeline
     steer: {
       pending: 'Not delivered yet',
+      background: 'Running in the background. Results will appear here.',
       applied: 'Sent',
       notApplied: 'Not sent',
       cancel: 'Take back to edit',
@@ -3100,6 +3203,7 @@ First work out why the install failed from the output above. If you can run comm
         grep_local_files: 'Search file contents',
         read_document: 'Read document',
         run_shell_command: 'Run command',
+        codex_permissions: 'Extend Codex access',
         web_search: 'Web search',
         web_read: 'Read web page',
         browser_open: 'Open web page',
@@ -3196,6 +3300,8 @@ First work out why the install failed from the output above. If you can run comm
         'No AI model is available. Add a provider and choose a default model in Preferences → Models.',
       promptTooLarge:
         "This message is longer than the current model accepts in one request, so it wasn't sent. Shorten it, or save the long text as a file and attach it.",
+      codexNotInstalled: 'Codex was not found. Install Codex, sign in, then try again.',
+      codexCommandUnsupported: 'Codex chats do not support /goal, /team or /pm.',
       resume: 'Try again',
       resumeProgress: 'Resuming from where it stopped…',
       resumeFailed: "Couldn't resume: {reason}",
@@ -3277,6 +3383,14 @@ First work out why the install failed from the output above. If you can run comm
     },
     sensitiveAction: {
       title: 'Sensitive Operation Confirmation',
+      fields: {
+        command: 'Command',
+        cwd: 'Working directory',
+        reason: 'Reason',
+        path: 'File',
+        diff: 'Changes',
+        permissions: 'Permissions'
+      },
       actionType: 'Operation Type',
       confirm: 'Confirm',
       reject: 'Reject',
@@ -3557,9 +3671,10 @@ First work out why the install failed from the output above. If you can run comm
       followUpBehavior: 'Messages sent during a task',
 
       followUpBehaviorQueue: 'Handle after completion',
-      followUpBehaviorSteer: 'Steer',
+      followUpBehaviorSteer: 'Steer now',
       followUpBehaviorQueueHint: 'Process after the current task finishes.',
-      followUpBehaviorSteerHint: 'Adjust the task after the current step finishes.',
+      followUpBehaviorSteerHint:
+        'Steer immediately. Any Godot project edit in progress will finish first.',
       agentBrowserMode: 'Browser display',
 
       agentBrowser: {
@@ -3904,7 +4019,17 @@ First work out why the install failed from the output above. If you can run comm
       feedbackConciseHint: 'Respond to questions without proactive progress updates.',
       feedbackDetailedHint: 'Report progress after a minute without feedback during long tasks.',
       autoHangup: 'End unanswered calls automatically',
-      autoHangupDesc: 'End idle calls after three unanswered prompts.'
+      autoHangupDesc: 'End idle calls after three unanswered prompts.',
+      terms: {
+        title: 'Voice input corrections',
+        godot: 'Correct Godot terms automatically',
+        correct: 'Correct spelling',
+        heard: 'Misheard as, separated by commas',
+        add: 'Add',
+        remove: 'Delete',
+        removeLabel: 'Delete "{term}"',
+        saveFailed: 'Failed to save voice input corrections'
+      }
     },
     miniWindow: {
       // The small window's own title bar (meta.title in router/modules/index.ts)
@@ -3942,7 +4067,7 @@ First work out why the install failed from the output above. If you can run comm
       title: 'Object storage',
       enable: 'Enable object storage',
       enableDesc:
-        'Connect your own S3-compatible bucket. Features that need files in the cloud use it; today that is images, video and audio in chat, plus local reference videos for video generation',
+        'Connect your own S3-compatible bucket for images, video and audio in chat and for local reference files used in video generation.',
       connectedSummary: '{provider} · {bucket} ({region})',
       edit: 'Edit',
       advanced: 'Advanced settings',
@@ -4230,7 +4355,7 @@ First work out why the install failed from the output above. If you can run comm
         },
         voice: {
           interrupt: 'Interrupt voice assistant',
-          spotlight_dictate: 'Speak an instruction'
+          spotlight_dictate: 'Voice input'
         }
       }
     }
@@ -5736,6 +5861,15 @@ First work out why the install failed from the output above. If you can run comm
     }
   },
   assistantInputComposer: {
+    dictation: {
+      start: 'Voice input',
+      starting: 'Opening the microphone…',
+      stop: 'Stop voice input',
+      finishing: 'Transcribing…',
+      unheard: "Couldn't make that out. Please say it again",
+      busy: 'A voice call is in progress. Hang up first',
+      unavailable: 'Voice input is unavailable'
+    },
     mediaUploading: 'Uploading {percent}%',
     pathOnlyAttachment:
       '### File: {name}\n\nLocal path: {path}\n\nThis format was not pre-parsed. Open it with a file-reading tool if you need its contents.',
@@ -5826,6 +5960,10 @@ First work out why the install failed from the output above. If you can run comm
       loadFailed: 'Could not load models — click to retry',
       busy: 'You can switch Agent models when this task finishes',
       switched: 'Switched to {model}',
+      runner: 'Runs on',
+      boxRunner: 'GDBox',
+      search: 'Search models',
+      noMatch: 'No matching models',
       switchFailed: 'Could not switch Agent model'
     },
     thinking: {
@@ -5840,8 +5978,14 @@ First work out why the install failed from the output above. If you can run comm
         medium: 'Medium',
         high: 'High',
         xhigh: 'Extra high',
-        max: 'Max'
+        max: 'Max',
+        ultra: 'Ultra',
+        persistent: 'Persistent'
       },
+      ultraDesc: 'Delegate subtasks automatically',
+      persistentDesc: 'Keep working on long tasks',
+      switchToCodex: 'Switch to Codex CLI',
+      newCodexChat: 'To use {modes}, start a new chat and select the same model under Codex CLI.',
       fast: 'Fast',
       fastDesc: 'Faster responses, uses about 2× quota'
     },
@@ -5877,7 +6021,8 @@ First work out why the install failed from the output above. If you can run comm
       empty: 'This chat is empty',
       'too-short': 'This chat is still short — no need to compact yet',
       'already-compact': 'Already compacted — nothing more to compress',
-      'summary-failed': 'Compaction did not succeed. Please try again'
+      'summary-failed': 'Compaction did not succeed. Please try again',
+      codex: 'Codex compacts its own chats automatically'
     },
     compactFailed: 'Compaction failed',
     compactFailedWith: 'Compaction failed: {error}',
@@ -5942,6 +6087,7 @@ First work out why the install failed from the output above. If you can run comm
         'already-compact': 'Already compacted; doing it again only re-summarises the summary',
         'too-short': 'History is still too short to save anything',
         'summary-failed': 'Could not build the summary; history is unchanged',
+        codex: 'Codex compacts its own chats automatically',
         error: 'Compacting failed; history is unchanged'
       },
       imageTooLarge: 'Image is too large. Reduce its size or dimensions.'
@@ -6308,6 +6454,7 @@ First work out why the install failed from the output above. If you can run comm
   // The chat page's activity panel: project, plan, context, changes, outputs, connections
   activityPanel: {
     toggle: 'Activity panel',
+    resize: 'Resize activity panel',
     showAll: 'Show all {count}',
     collapse: 'Show less',
     project: {
@@ -7096,6 +7243,9 @@ First work out why the install failed from the output above. If you can run comm
       busy: 'The voice assistant is in a call. Use the keyboard instead',
       vendorUnsupported:
         'This voice model can only converse. Bind a Speech to text model in Settings → Models to dictate.',
+      serviceDown: 'The local speech recognition service is not running ({address})',
+      modelMissing: 'The speech recognition model is not downloaded. Get it in Settings → Models',
+      modelDownloading: 'The speech recognition model is downloading. Use the keyboard for now',
       micIconLabel: 'Voice input active',
       autoSubmit: 'Sending in {seconds}s. Edit the text to delay'
     }

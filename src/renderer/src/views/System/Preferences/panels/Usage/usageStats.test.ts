@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ChatMessage, ResponseMetadataChange } from '@renderer/store/modules/chatMessages'
+import type { AgentProcessItem } from '@renderer/views/Assistant/components/AgentProcessLog.types'
 
 import {
   average,
@@ -12,6 +13,7 @@ import {
   formatPercent,
   metricValue,
   rangeDays,
+  slimForUsage,
   toLocalDateKey,
   type UsageDay,
   type UsageTotals
@@ -53,6 +55,57 @@ function report(
     ...(projectBySid ? { projectBySid } : {})
   })
 }
+
+describe('主对话和子代理用量', () => {
+  const task = (id: string, input: number, toolName = 'task'): AgentProcessItem => ({
+    type: 'tool-result',
+    timestamp: daysAgo(0),
+    data: {
+      toolName,
+      toolCallId: id,
+      result: { usage: { input, output: 10, cacheRead: 70, cacheWrite: 5, cost: 0.1 } }
+    }
+  })
+
+  it('旧记录先补齐并行子任务，再精简，按天、工程和总览都只算一轮', () => {
+    const original = assistant({
+      responseMetadata: { usage: usage(100) },
+      agentProcess: [task('a', 1), task('b', 2), task('a', 1), task('c', 999, 'generate_video')]
+    })
+    const slim = slimForUsage([original])
+    const result = report({ a: slim }, 1, { a: 'Demo' })
+    expect(result.totals).toMatchObject({
+      input: 103,
+      output: 20,
+      cacheRead: 140,
+      cacheWrite: 10,
+      tokens: 273,
+      turns: 1
+    })
+    expect(result.days[0]).toMatchObject({ tokens: 273, cacheRead: 140, turns: 1 })
+    expect(result.projects[0]).toMatchObject({
+      name: 'Demo',
+      tokens: 273,
+      cacheRead: 140,
+      turns: 1
+    })
+    expect(report({ a: [original] }, 1).totals).toEqual(result.totals)
+    expect(original.responseMetadata?.usage?.total).toBe(100)
+  })
+
+  it('旧回复即使中途停下没有主对话统计，仍保留能核实的子代理用量', () => {
+    const old = assistant({ outcome: 'stopped', agentProcess: [task('a', 15)] })
+    expect(report({ a: slimForUsage([old]) }).totals).toMatchObject({ tokens: 100, turns: 1 })
+  })
+
+  it('新记录已有完整用量，不再叠加工具结果', () => {
+    const current = assistant({
+      responseMetadata: { usage: { ...usage(500)!, includesSubagents: true } },
+      agentProcess: [task('a', 15)]
+    })
+    expect(report({ a: slimForUsage([current]) }).totals.tokens).toBe(500)
+  })
+})
 
 describe('按天汇总', () => {
   it('窗口里每一天都在，没有活动的那天是 0 —— 柱状图要看得出空档', () => {

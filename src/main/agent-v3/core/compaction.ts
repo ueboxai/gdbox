@@ -406,7 +406,11 @@ export function createAutoCompact(deps: CompactionDeps): CompactTransform & {
   compactForOverflow: (signal?: AbortSignal) => Promise<AgentMessage[] | undefined>
   compactHistory: (messages: AgentMessage[], signal?: AbortSignal) => Promise<boolean>
 } {
-  const { transform: compactConversation, compactLatest } = createConversationCompact(deps)
+  const {
+    transform: compactConversation,
+    compactLatest,
+    uncoveredTokens
+  } = createConversationCompact(deps)
   /** 最近一次交进来的完整历史（含 system 消息）。超长补救要拿它当场压 */
   let latest: AgentMessage[] | undefined
   const withHead = (messages: AgentMessage[], projected: AgentMessage[]): AgentMessage[] => {
@@ -442,18 +446,24 @@ export function createAutoCompact(deps: CompactionDeps): CompactTransform & {
     }
   }
   /**
-   * 不看阈值，把一段已有的历史压掉，只留最近 `keepRecentTokens` 那段原文。压了返回 true。
+   * 把一段已有的历史压掉，只留最近 `keepRecentTokens` 那段原文。压了返回 true。
    *
    * 给队员接新活用（`runSubAgent`）：队员记得之前所有活，不压的话第 N 件活的每一步
    * 都要把前 N-1 件活的全过程重发一遍。真机上一个队员干了 6 件活，上下文从 2.4 万
    * 涨到 26.9 万，一共烧掉 900 万 token。最近那段（含上件活的交活报告）还是原文
+   *
+   * 摘要外的原文攒到保留量的两倍才压。压一次要付一次摘要、整段历史的缓存也作废，而压完
+   * 本来就剩满满一份保留量：不设门槛的话，之后每件小活都为省几千 token 重压一遍。
+   * 两倍是拿真机队员历史估算的：等效花费比不设门槛低约 13%，再往上又变贵。
    */
   const compactHistory = async (
     messages: AgentMessage[],
     signal?: AbortSignal
   ): Promise<boolean> => {
     try {
-      return (await compactLatest(withoutSystemMessages(messages), signal)) !== undefined
+      const conversation = withoutSystemMessages(messages)
+      if (uncoveredTokens(conversation) < recentBudget(deps.contextWindow) * 2) return false
+      return (await compactLatest(conversation, signal)) !== undefined
     } catch {
       return false
     }
@@ -467,6 +477,8 @@ function createConversationCompact(deps: CompactionDeps): {
     messages: AgentMessage[],
     signal?: AbortSignal
   ) => Promise<AgentMessage[] | undefined>
+  /** 还没被摘要盖住的原文有多少 token */
+  uncoveredTokens: (messages: AgentMessage[]) => number
 } {
   /**
    * 当前生效的检查点。
@@ -483,6 +495,11 @@ function createConversationCompact(deps: CompactionDeps): {
     if (validated) return
     validated = true
     if (!checkpointApplies(messages, checkpoint, deps.hashMessages)) checkpoint = undefined
+  }
+
+  const uncoveredTokens = (messages: AgentMessage[]): number => {
+    validate(messages)
+    return estimateMessagesTokens(checkpoint ? messages.slice(checkpoint.cutIndex) : messages)
   }
 
   /** 不看阈值当场压。压不动返回 undefined。见 `createAutoCompact` 的 `compactForOverflow` */
@@ -705,7 +722,7 @@ function createConversationCompact(deps: CompactionDeps): {
     return applyCheckpoint(messages, next)
   }
 
-  return { transform, compactLatest }
+  return { transform, compactLatest, uncoveredTokens }
 }
 
 /** 摘要以一条用户消息的形式回到上下文最前面 */

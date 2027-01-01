@@ -10,6 +10,13 @@ import {
 } from '@earendil-works/pi-ai/providers/faux'
 import { z } from 'zod'
 import { defineTool } from '../tools/defineTool'
+import {
+  EMPTY_TURN_USAGE,
+  mergeTurnUsage,
+  toTurnUsage,
+  type AgentTurnUsage
+} from '../../../shared/agentUsage'
+import { createProjectionState, projectEvent } from '../host/eventBridge'
 
 const resolveModel = vi.hoisted(() => vi.fn())
 const buildTools = vi.hoisted(() => vi.fn(() => [] as unknown[]))
@@ -30,7 +37,7 @@ vi.mock('../../appSettingsManager', () => ({
   appSettingsManager: { getSettings: () => ({ agentToolSearchEnabled: false }) }
 }))
 
-import { NoConclusionError, runSubAgent } from './createAgent'
+import { createUnrealAgent, NoConclusionError, runSubAgent } from './createAgent'
 import { createTaskTool, type SubtaskChange } from '../tools/builtin/task'
 
 const faux = fauxProvider({ tokensPerSecond: 100000 })
@@ -100,6 +107,66 @@ describe('真实子任务运行边界', () => {
         content: [{ type: 'text', text: 'done' }]
       })
     }
+  })
+
+  it('主循环调 task，最终用量正好是两次主模型请求与一次子模型请求之和', async () => {
+    const usage: AgentTurnUsage[] = []
+    const { agent } = await createUnrealAgent({
+      ...parent,
+      onSubAgentUsage: (part) => usage.push(part)
+    })
+    const state = createProjectionState()
+    agent.subscribe((event) => {
+      for (const item of projectEvent(event, parent.sessionId, state)) {
+        if (item.channel === 'agent-v3:turn-usage') usage.push(item.payload)
+      }
+    })
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('task', { prompt: 'check', context_mode: 'fresh' })]),
+      fauxAssistantMessage('child result'),
+      fauxAssistantMessage('parent result')
+    ])
+    await agent.prompt('delegate')
+    const main = agent.state.messages.flatMap((message) =>
+      message.role === 'assistant' ? [toTurnUsage(message.usage)] : []
+    )
+    const task = agent.state.messages.find((message) => message.role === 'toolResult')
+    expect(main).toHaveLength(2)
+    expect(usage).toHaveLength(3)
+    const child = usage[1]
+    expect(child.total).toBeGreaterThan(0)
+    expect(task?.details).toMatchObject({ usage: child })
+    expect(usage.reduce(mergeTurnUsage, EMPTY_TURN_USAGE)).toEqual(
+      mergeTurnUsage(mergeTurnUsage(main[0], main[1]), child)
+    )
+  })
+
+  it('并行子任务只上报新回包，继承来的历史和结果汇总不重复计入', async () => {
+    const usage: AgentTurnUsage[] = []
+    const ctx = { ...parent, onSubAgentUsage: (part: AgentTurnUsage) => usage.push(part) }
+    const seed = fauxAssistantMessage('history')
+    seed.usage = { ...seed.usage, input: 999999 }
+    faux.setResponses([fauxAssistantMessage('first'), fauxAssistantMessage('second')])
+    const results = await Promise.all(
+      ['one', 'two'].map((prompt) => runSubAgent(ctx, { prompt, seedMessages: [seed] }))
+    )
+    expect(usage).toHaveLength(2)
+    const total = usage.reduce(mergeTurnUsage, EMPTY_TURN_USAGE)
+    expect(total.total).toBeGreaterThan(0)
+    expect(total.input).toBeLessThan(999999)
+    expect(total).toEqual(mergeTurnUsage(results[0].usage!, results[1].usage!))
+  })
+
+  it('子任务中途报错，之前工具调用的消耗已上报给父对话', async () => {
+    const onSubAgentUsage = vi.fn()
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('missing_tool', {}, { id: 'first' })]),
+      fauxAssistantMessage([], { stopReason: 'error', errorMessage: 'provider failed' })
+    ])
+    await expect(
+      runSubAgent({ ...parent, onSubAgentUsage }, { prompt: 'work', seedMessages: [] })
+    ).rejects.toThrow('provider failed')
+    expect(onSubAgentUsage.mock.calls[0][0].total).toBeGreaterThan(0)
   })
 
   it.each([false, true])(
@@ -384,6 +451,7 @@ describe('真实子任务运行边界', () => {
 
   it('子任务被停下时，已经写下的东西留在调用方给的记录里', async () => {
     const controller = new AbortController()
+    const onSubAgentUsage = vi.fn()
     buildTools.mockReturnValue([
       defineTool({
         name: 'write_state',
@@ -404,14 +472,18 @@ describe('真实子任务运行边界', () => {
     const changes: SubtaskChange[] = []
 
     await expect(
-      runSubAgent(parent, {
-        prompt: 'work',
-        seedMessages: [],
-        changes,
-        signal: controller.signal
-      })
+      runSubAgent(
+        { ...parent, onSubAgentUsage },
+        {
+          prompt: 'work',
+          seedMessages: [],
+          changes,
+          signal: controller.signal
+        }
+      )
     ).rejects.toThrow()
 
+    expect(onSubAgentUsage.mock.calls[0][0].total).toBeGreaterThan(0)
     expect(changes.map((change) => [change.toolName, change.args])).toEqual([
       ['write_state', { path: 'D:/p/a.h' }]
     ])

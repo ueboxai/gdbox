@@ -215,6 +215,15 @@
               </div>
             </div>
 
+            <AppButton
+              v-if="canDiscover"
+              size="small"
+              :variant="smart ? 'primary' : 'soft'"
+              :aria-pressed="smart"
+              @click="toggleSmart"
+            >
+              <PhSparkle />{{ t('assetDiscovery.title') }}
+            </AppButton>
             <!--
               窄的时候搜索框收成一个放大镜，点开再展开 —— 280px 的输入框和
               面包屑抢的是同一条行，面包屑被挤成「... / Materia」的时候，
@@ -232,11 +241,25 @@
               >
                 <PhMagnifyingGlass />
               </button>
-              <div v-if="canQueryCurrentList" class="search-field">
+              <div
+                v-if="canQueryCurrentList"
+                class="search-field"
+                @paste="pastePicture"
+                @dragover="overPicture"
+                @drop="dropPicture"
+              >
                 <a-input
                   ref="searchInputRef"
                   v-model:value="filterForm.keyword"
-                  :placeholder="t('assetLib.search.placeholder')"
+                  :placeholder="
+                    t(
+                      !smart
+                        ? 'assetLib.search.placeholder'
+                        : canFindByImage
+                          ? 'assetDiscovery.placeholderImage'
+                          : 'assetDiscovery.placeholder'
+                    )
+                  "
                   class="search-input"
                   allow-clear
                   @input="handleSearchDebounced"
@@ -443,6 +466,22 @@
             </div>
           </div>
 
+          <AssetDiscoveryBar
+            v-if="smart && canDiscover && currentVault"
+            ref="discoveryBar"
+            :key="currentVault.id"
+            :vault="currentVault.id"
+            :keyword="filterForm.keyword"
+            :reference="referenceLabel"
+            :summary="searchSummary"
+            @clear="clearReference"
+            @refresh="refreshSmart"
+            @installed="checkVisualInstalled"
+            @remove="removeConstraint"
+            @pick="pickImage"
+            @dragover="overPicture"
+            @drop="dropPicture"
+          />
           <AssetFilterBar
             v-if="canQueryCurrentList"
             v-model:file-category="filterForm.fileCategory"
@@ -470,6 +509,7 @@
           <div class="file-list-section">
             <AssetFileList
               ref="assetFileListRef"
+              :can-discover="canFindByImage"
               :current-path="currentPath"
               :files="currentFiles"
               :loading="fileListLoading"
@@ -482,6 +522,7 @@
               :ensure-files-loaded="ensureFilesLoaded"
               :selection-scope="selectionScope"
               :has-query="!!filterForm.keyword?.trim() || activeFilterCount > 0"
+              @similar="findSimilar"
               @import-files="handleUploadFiles"
               @import-folder="handleUploadFolder"
               @clear-filters="handleResetFilter"
@@ -945,6 +986,10 @@ import AppMenuItem from '@renderer/components/AppMenuItem.vue'
 import AppModal from '@renderer/components/AppModal.vue'
 import AppTooltip from '@renderer/components/AppTooltip.vue'
 import AppButton from '@renderer/components/AppButton.vue'
+import { PhSparkle } from '@phosphor-icons/vue'
+import AssetDiscoveryBar from './components/AssetDiscoveryBar.vue'
+import { discoveryAPI, discoveryError } from '@renderer/api/assetDiscovery'
+import type { SearchReference } from '@core/shared/assetDiscovery'
 import { useAssetSideButtons } from './composables/useAssetSideButtons'
 import type { Ref } from 'vue'
 import {
@@ -3382,7 +3427,116 @@ const routingFilterCount = computed((): number => {
   return count
 })
 
-const hasActiveFilters = computed((): boolean => routingFilterCount.value > 0)
+const canDiscover = computed(
+  () =>
+    !!currentVault.value &&
+    libraryCaps.value.vaultFeatures &&
+    !isNetworkVault.value &&
+    !isShowingDeleted.value
+)
+/** 图像模型要另外安装，没装就不显示以图搜图的入口 */
+const visualInstalled = ref(false)
+const canFindByImage = computed(() => canDiscover.value && visualInstalled.value)
+async function checkVisualInstalled(): Promise<void> {
+  visualInstalled.value = await discoveryAPI.visualInstalled().catch(() => false)
+}
+watch(
+  canDiscover,
+  (local) => {
+    if (local) void checkVisualInstalled()
+  },
+  { immediate: true }
+)
+const smart = ref(false)
+const reference = ref<SearchReference>()
+const referenceLabel = ref('')
+const searchSummary = ref('')
+const discoveryBar = ref<InstanceType<typeof AssetDiscoveryBar>>()
+const activeSmart = computed(
+  () => smart.value && canDiscover.value && !!(reference.value || filterForm.keyword?.trim())
+)
+const hasActiveFilters = computed((): boolean => routingFilterCount.value > 0 || activeSmart.value)
+let imageRevision = 0
+function resetReference(): void {
+  imageRevision++
+  reference.value = undefined
+  referenceLabel.value = ''
+  searchSummary.value = ''
+}
+watch([canDiscover, () => currentVault.value?.id], () => {
+  resetReference()
+  smart.value = false
+})
+function refreshSmart(): void {
+  if (activeSmart.value) void handleSearchImmediate()
+}
+function toggleSmart(): void {
+  smart.value = !smart.value
+  void checkVisualInstalled()
+  resetReference()
+  void expandSearch()
+  void handleSearchImmediate()
+}
+function removeConstraint(raw: string): void {
+  filterForm.keyword = filterForm.keyword
+    .normalize('NFKC')
+    .replace(raw, ' ')
+    .replace(/\s+的/g, ' ')
+    .trim()
+  void handleSearchImmediate()
+}
+function clearReference(): void {
+  resetReference()
+  void handleSearchImmediate()
+}
+function findSimilar(key: string, label: string): void {
+  resetReference()
+  smart.value = true
+  reference.value = { assetKey: key }
+  referenceLabel.value = label
+  filterForm.keyword = ''
+  void handleSearchImmediate()
+}
+function pickImage(file: File): void {
+  if (!canFindByImage.value) return
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 12 * 1024 * 1024) {
+    message.warning(t('assetDiscovery.invalidImage'))
+    return
+  }
+  const stamp = ++imageRevision
+  const reader = new FileReader()
+  reader.onload = () => {
+    if (stamp !== imageRevision) return
+    smart.value = true
+    reference.value = { image: String(reader.result).split(',')[1] }
+    referenceLabel.value = file.name
+    filterForm.keyword = ''
+    void handleSearchImmediate()
+  }
+  reader.onerror = () => message.warning(t('assetDiscovery.invalidImage'))
+  reader.readAsDataURL(file)
+}
+function pastePicture(event: ClipboardEvent): void {
+  const file = event.clipboardData?.files[0]
+  if (canFindByImage.value && file?.type.startsWith('image/')) {
+    event.preventDefault()
+    event.stopPropagation()
+    pickImage(file)
+  }
+}
+function overPicture(event: DragEvent): void {
+  if (!canFindByImage.value || !event.dataTransfer?.types.includes('Files')) return
+  event.preventDefault()
+  event.stopPropagation()
+  event.dataTransfer.dropEffect = 'copy'
+}
+function dropPicture(event: DragEvent): void {
+  const file = event.dataTransfer?.files[0]
+  if (!canFindByImage.value || !file) return
+  event.preventDefault()
+  event.stopPropagation()
+  pickImage(file)
+}
 
 /**
  * 徽标上显示的筛选条件数。**和路由那个数分开算。**
@@ -3607,11 +3761,13 @@ const isCancelledQuery = (error: unknown): boolean =>
   Boolean((error as { cancelled?: boolean } | null)?.cancelled)
 
 const searchAssetsWithCriteria = async (criteria: ListCriteria): Promise<SearchedAssetRow[]> => {
-  const rows = (await getActiveLibrarySource().search.assets({
-    ...criteria,
-    // 搜索、收藏、回收站三个视图是同一个列表：新查询来了，排着的旧查询作废
-    queryGroup: 'asset-list'
-  } as never)) as unknown as SearchedAssetRow[]
+  const rows = activeSmart.value
+    ? await queryDiscovery(criteria)
+    : ((await getActiveLibrarySource().search.assets({
+        ...criteria,
+        // 搜索、收藏、回收站三个视图是同一个列表：新查询来了，排着的旧查询作废
+        queryGroup: 'asset-list'
+      } as never)) as unknown as SearchedAssetRow[])
   return rows.map((asset) => ({
     ...asset,
     id: asset.assetKey,
@@ -3630,7 +3786,8 @@ const searchAssetsWithCriteria = async (criteria: ListCriteria): Promise<Searche
  */
 const hasAssetLevelQuery = computed((): boolean =>
   Boolean(
-    filterForm.keyword?.trim() ||
+    activeSmart.value ||
+      filterForm.keyword?.trim() ||
       filterForm.fileCategory ||
       filterForm.assetTypes?.length ||
       filterForm.sizeRange ||
@@ -3660,7 +3817,7 @@ const performSearchWithPagination = async (isLoadMore = false): Promise<void> =>
   // 1. 用户手动开启 includeSubfolders
   // 2. 有关键词搜索时自动递归（用户预期搜索整个目录树）
   // 3. 有筛选条件时自动递归（按类型/标签筛选通常期望搜索全部）
-  const hasActiveSearch = !!filterForm.keyword?.trim()
+  const hasActiveSearch = activeSmart.value || !!filterForm.keyword?.trim()
   const hasActiveFilters = !!(
     filterForm.fileCategory ||
     filterForm.assetTypes?.length ||
@@ -3698,6 +3855,7 @@ const performSearchWithPagination = async (isLoadMore = false): Promise<void> =>
     // 注意：当有资产类型、文件格式、文件大小或标签筛选时，不搜索文件夹，只显示资产
     // （文件夹没有标签；不拦的话空关键字的文件夹搜索会把当前文件夹自己列出来）
     const shouldSearchFolders =
+      !activeSmart.value &&
       !isLoadMore &&
       !criteria.classNameCnFilters?.length &&
       !criteria.fileExtensions?.length &&
@@ -3783,6 +3941,27 @@ const performSearchWithPagination = async (isLoadMore = false): Promise<void> =>
   }
 }
 
+async function queryDiscovery(criteria: ListCriteria): Promise<SearchedAssetRow[]> {
+  const token = browseListRequestToken
+  try {
+    const result = await discoveryAPI.find(criteria, reference.value)
+    if (!isStaleListRequest(token)) {
+      searchSummary.value =
+        t('assetDiscovery.found', { n: result.total }) +
+        (result.nearby ? ' · ' + t('assetDiscovery.nearbyCount', { n: result.nearby }) : '') +
+        (result.warning ? ' · ' + t(discoveryError(result.warning)) : '')
+      if (result.status.pending) void discoveryBar.value?.update()
+    }
+    return result.rows
+  } catch (error) {
+    if (!isStaleListRequest(token) && !isCancelledQuery(error)) {
+      searchSummary.value = t(discoveryError(error))
+      void discoveryBar.value?.update()
+    }
+    if (isCancelledQuery(error)) throw error
+    return []
+  }
+}
 // 输入搜索：递归查询当前文件夹及其子文件夹的文件
 const performRecursiveSearch = async (keyword: string) => {
   const kw = (keyword || '').trim()
@@ -3799,7 +3978,8 @@ const performRecursiveSearch = async (keyword: string) => {
     return
   }
 
-  if (!kw) {
+  if (!kw && !activeSmart.value) {
+    searchSummary.value = ''
     // 检查是否有其他筛选条件
     const hasFilters =
       filterForm.fileCategory ||
@@ -3895,7 +4075,8 @@ const handleSearchBlur = (): void => {
 watch(
   () => filterForm.keyword,
   async (val) => {
-    if (!val || !val.trim()) {
+    if (!val?.trim() && !reference.value) {
+      searchSummary.value = ''
       isSearching.value = false
       await loadCurrentFolderAssets()
     }
@@ -7501,6 +7682,7 @@ const handleFilter = async () => {
 
 const handleResetFilter = async () => {
   try {
+    resetReference()
     // 清空所有筛选与关键字
     filterForm.fileCategory = undefined
     filterForm.assetTypes = []
@@ -7568,6 +7750,7 @@ const handleLocateInFolder = async (folderKey?: string, assetKey?: string) => {
   filterForm.excludeTags = []
   filterForm.tagMatchMode = 'any'
   filterForm.favoriteStatus = 'all'
+  resetReference()
   filterForm.keyword = ''
   isSearching.value = false
   filterPanelExpanded.value = false

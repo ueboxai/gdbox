@@ -159,6 +159,12 @@ export interface AIConfigState {
   agentPermissionMode?: ChatPermissionMode
 
   /**
+   * 上一次选的是 Codex 的哪个模型。**新对话从它起步**，手机上开的也是。
+   * 选了盒子自己的模型就清掉：那时默认模型在「模型」设置里。
+   */
+  newChatCodexModel?: string
+
+  /**
    * 思考程度。缺省是 `auto`（不指定，随模型自己的默认）。
    *
    * 存的是用户的选择本身，不做推导 —— 与审批策略不同，这里没有需要兼容的
@@ -180,7 +186,7 @@ export interface AIConfigState {
   skillLearningMode?: AgentV3SkillLearning
 
   /**
-   * agent 跑着的时候按回车，是排队还是插话。缺省 `queue`。
+   * agent 跑着的时候按回车，是排队还是插话。缺省 `steer`。
    *
    * 存在这里而不是主进程的应用设置里：判定全发生在渲染层（输入框决定这次回车
    * 走哪条路），主进程读不到也用不上。
@@ -432,6 +438,12 @@ export const useAIConfigStore = defineStore(
       config.value.agentPermissionMode = mode
     }
 
+    const newChatCodexModel = computed(() => config.value.newChatCodexModel)
+
+    function setNewChatCodexModel(modelId: string | undefined): void {
+      config.value.newChatCodexModel = modelId
+    }
+
     /**
      * Agent 思考程度。
      *
@@ -472,15 +484,9 @@ export const useAIConfigStore = defineStore(
       config.value.skillLearningMode = mode
     }
 
-    /**
-     * 运行中按回车是排队还是插话（默认 `queue`）。
-     *
-     * 默认取排队而不是沿用老行为（插话）：用户在长任务中途打的字，绝大多数是
-     * 「等你干完顺便再做这个」。按插话处理会让模型把手里那件事丢下 —— 而它
-     * 已经跑了几分钟。想改方向的人还有那颗「插话」按钮，一眼看得见。
-     */
+    // 已经选过排队的用户保留偏好。修饰键仍然可以单次反选。
     const followUpBehavior = computed<AgentFollowUpBehavior>(
-      () => config.value.followUpBehavior ?? 'queue'
+      () => config.value.followUpBehavior ?? 'steer'
     )
 
     function setFollowUpBehavior(behavior: AgentFollowUpBehavior): void {
@@ -673,7 +679,7 @@ export const useAIConfigStore = defineStore(
         agentProvider: 'openai',
         agentPermissionMode: 'auto-edit',
         skillLearningMode: 'ask',
-        followUpBehavior: 'queue',
+        followUpBehavior: 'steer',
         sendShortcut: 'enter',
         editorScreenshotEnabled: true,
         autoRetitleEnabled: false,
@@ -788,7 +794,9 @@ export const useAIConfigStore = defineStore(
       setAgentChatModel,
       setImageModel,
       agentPermissionMode,
+      newChatCodexModel,
       setAgentPermissionMode,
+      setNewChatCodexModel,
       agentThinkingLevel,
       setAgentThinkingLevel,
       agentFastMode,

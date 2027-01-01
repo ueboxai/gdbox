@@ -27,6 +27,7 @@
 export interface SteeringSink {
   steer(message: unknown): void
   clearSteeringQueue(): void
+  peekQueuedMessages?(): unknown[]
   /** 队列里还有没有货。撤回前用它判断这一批是不是已经被读走了 */
   hasQueuedMessages(): boolean
 }
@@ -49,6 +50,25 @@ export type CancelSteerOutcome = 'cancelled' | 'already-sent'
 
 let seq = 0
 
+// 只响应经过宿主校验的用户插话。团队来信也走 pi.steer，但不能抢占模型。
+const userInputs = new WeakMap<object, string>()
+const wakeups = new WeakMap<object, AbortController>()
+
+export function userSteerId(message: unknown): string | undefined {
+  return message && typeof message === 'object' ? userInputs.get(message) : undefined
+}
+
+/** 从入队到 pi 取走前都是已触发状态，覆盖准备请求、审批、切换工具之间的空隙。 */
+export function userSteerSignal(sink: { peekQueuedMessages?(): unknown[] }): AbortSignal {
+  if (sink.peekQueuedMessages?.().some(userSteerId)) return AbortSignal.abort()
+  let wakeup = wakeups.get(sink)
+  if (!wakeup) {
+    wakeup = new AbortController()
+    wakeups.set(sink, wakeup)
+  }
+  return wakeup.signal
+}
+
 /** 队列内唯一就够 —— 它只用来「撤回这一条」，不落盘、不跨进程持久化 */
 function nextId(): string {
   seq += 1
@@ -70,6 +90,10 @@ export function queueSteer(
   const item: PendingSteer = { id: nextId(), text, message }
   pending.push(item)
   sink.steer(message)
+  if (message && typeof message === 'object') userInputs.set(message, item.id)
+  const wakeup = wakeups.get(sink)
+  wakeups.delete(sink)
+  wakeup?.abort()
   return item.id
 }
 
@@ -80,11 +104,11 @@ export function queueSteer(
  * 和界面上 `markSteerApplied` 的匹配规则保持一致，否则两边会认定不同的那一条
  * 已经生效，用户点 x 撤的是另一句。
  */
-export function markSteerDelivered(pending: PendingSteer[], text: string): void {
+export function markSteerDelivered(pending: PendingSteer[], text: string, id?: string): void {
   const target = text.trim()
   if (!target) return
 
-  const index = pending.findIndex((item) => item.text.trim() === target)
+  const index = pending.findIndex((item) => (id ? item.id === id : item.text.trim() === target))
   if (index < 0) return
   pending.splice(index, 1)
 }
@@ -105,6 +129,17 @@ export function cancelSteer(
 ): CancelSteerOutcome {
   const index = pending.findIndex((item) => item.id === id)
   if (index < 0) return 'already-sent'
+
+  // 回执可能还在路上，另一批插话已经入队。只重排此刻仍在内核里的消息，保留团队来信。
+  const queued = sink.peekQueuedMessages?.()
+  if (queued) {
+    const target = pending[index].message
+    if (!queued.includes(target)) return 'already-sent'
+    pending.splice(index, 1)
+    sink.clearSteeringQueue()
+    for (const input of queued) if (input !== target) sink.steer(input)
+    return 'cancelled'
+  }
 
   if (!sink.hasQueuedMessages()) {
     pending.length = 0

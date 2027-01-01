@@ -1,7 +1,7 @@
 /**
  * 听写：把麦克风变成输入法，**只出文字，不出声音**。
  *
- * 全局热键唤起 Spotlight 用的就是这一路。和 `useRealtimeVoice`（语音助手通话）
+ * 全局热键唤起 Spotlight、对话输入框的麦克风用的都是这一路。和 `useRealtimeVoice`（语音助手通话）
  * 相比，两者要的东西几乎不重叠：
  *
  * | | 语音助手 | 听写 |
@@ -40,12 +40,15 @@ import i18n from '@renderer/i18n'
  * - `vendor-unsupported`：回落到实时语音那一路，而绑的是豆包 —— 它做不到
  *   「只转写不回答」。**绑一个「语音识别」模型就能绕过这一条**
  * - `unconfigured`：识别和实时语音两个角色都没绑
+ * - `model-missing` / `model-downloading`：选的是内置识别，模型还没下载 / 正在下载
  * - `failed` / `mic-denied`：连接建不起来 / 麦克风没给权限
  */
 export type DictationFailure =
   | 'busy'
   | 'vendor-unsupported'
   | 'unconfigured'
+  | 'model-missing'
+  | 'model-downloading'
   | 'failed'
   | 'mic-denied'
 
@@ -61,8 +64,9 @@ interface DictationChannel {
     | { ok: true }
     | {
         ok: false
-        reason: 'busy' | 'vendor-unsupported' | 'unconfigured' | 'failed'
+        reason: Exclude<DictationFailure, 'mic-denied'> | 'service-down'
         error?: string
+        address?: string
       }
   >
   /**
@@ -77,6 +81,8 @@ interface DictationChannel {
   stop: () => Promise<unknown>
   sendAudio: (base64: string) => void
   onEvent: (handler: (payload: unknown) => void) => () => void
+  /** 中间结果是一小截一小截的增量（实时语音那条），不是这一句到目前为止的全文 */
+  interimIsDelta?: boolean
 }
 
 export type DictationState =
@@ -118,6 +124,13 @@ export interface VoiceDictation {
 export interface VoiceDictationOptions {
   /** 听清一整句了。**只给终稿** —— 中间态会让输入框在用户眼皮底下反复改写 */
   onText: (text: string) => void
+  /**
+   * 正在说的这一句到目前为止的全文，会被反复改写，直到同一句的 `onText` 到来。
+   *
+   * 对话输入框用它边说边出字；Spotlight 不接 —— 它说完会倒计时自动提交，
+   * 半句话进了输入框就可能被当成整句发出去。整段转写的服务没有中间结果，不会调。
+   */
+  onInterim?: (text: string) => void
   /**
    * 用哪个麦克风（偏好设置 → 语音）。不给就用系统默认那个。
    *
@@ -244,6 +257,8 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
    * 留在主进程里一直开着。
    */
   let channel: DictationChannel | null = null
+  /** 增量的中间结果攒成的这一句（见 `interimIsDelta`） */
+  let interimText = ''
   let readyTimer: ReturnType<typeof setTimeout> | null = null
   /** 响度的发布节流。理由见 `LEVEL_PUBLISH_MS` */
   let levelPeak = 0
@@ -363,6 +378,7 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
     generation += 1
     vendorReady = false
     preroll = []
+    interimText = ''
     if (readyTimer) clearTimeout(readyTimer)
     readyTimer = null
     unsubscribe?.()
@@ -399,9 +415,17 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
       case 'user-text':
         // 只认终稿。中间态写进输入框的话，用户会看着自己的话被改来改去，
         // 而两秒自动提交的倒计时也永远重置不完
-        if (event.final && event.text?.trim()) options.onText(event.text.trim())
+        // 要中间态的走 `onInterim`，见那里
+        if (event.final) {
+          interimText = ''
+          if (event.text?.trim()) options.onText(event.text.trim())
+        } else if (event.text && options.onInterim) {
+          interimText = channel?.interimIsDelta ? interimText + event.text : event.text
+          if (interimText.trim()) options.onInterim(interimText.trim())
+        }
         break
       case 'asr-failed':
+        interimText = ''
         options.onUnheard?.()
         break
       case 'error':
@@ -511,7 +535,8 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
       flush: () => api.commitAudio(),
       stop: () => api.stop(),
       sendAudio: api.sendAudio,
-      onEvent: api.onEvent
+      onEvent: api.onEvent,
+      interimIsDelta: true
     }
   }
 
@@ -584,6 +609,12 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
        */
       if (opened.reason === 'unconfigured' || opened.reason === 'failed') {
         options.onError?.(opened.error || i18n.global.t('spotlightWindow.dictation.unavailable'))
+      }
+      if (opened.reason === 'service-down') {
+        options.onError?.(
+          i18n.global.t('spotlightWindow.dictation.serviceDown', { address: opened.address ?? '' })
+        )
+        return 'failed'
       }
       return opened.reason
     }

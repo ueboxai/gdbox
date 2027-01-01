@@ -16,9 +16,11 @@ vi.mock('electron', () => ({
 
 const setAgentFileAccessScope = vi.fn()
 const setAgentToolSearchEnabled = vi.fn()
+const setSpeechCorrection = vi.fn()
 
 vi.mock('../appSettingsManager', () => ({
   appSettingsManager: {
+    setSpeechCorrection: (change: unknown) => setSpeechCorrection(change),
     setAgentToolSearchEnabled: (enabled: unknown) => setAgentToolSearchEnabled(enabled),
     setAgentFileAccessScope: (scope: unknown) => setAgentFileAccessScope(scope)
   }
@@ -69,6 +71,15 @@ describe('应用图标主题 IPC', () => {
     setAgentFileAccessScope.mockReset()
     await handlers.get('app-settings:set')!({}, { agentFileAccessScope: 'ue_only' })
     expect(setAgentFileAccessScope).not.toHaveBeenCalled()
+  })
+
+  it('纠错词表和Godot 术语开关各改各的，类型不对就不动', async () => {
+    const set = handlers.get('app-settings:set')!
+    await set({}, { speechTerms: 'x', speechGodotTerms: 1 })
+    expect(setSpeechCorrection).not.toHaveBeenCalled()
+    await set({}, { speechTerms: [] })
+    await set({}, { speechGodotTerms: false })
+    expect(setSpeechCorrection.mock.calls).toEqual([[{ terms: [] }], [{ godotTerms: false }]])
   })
 
   it('没传文件访问范围时不动它', async () => {

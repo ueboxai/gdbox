@@ -105,6 +105,14 @@ vi.mock('../../../../sqliteDataBase/services/assetSearchIndexService', () => ({
 }))
 
 import { createSearchAssetsTool } from './searchAssets'
+const { discoverAssets, referenceVector } = vi.hoisted(() => ({
+  discoverAssets: vi.fn(),
+  referenceVector: vi.fn()
+}))
+vi.mock('../../../../sqliteDataBase/services/assetDiscovery', () => ({
+  discoverAssets,
+  referenceVector
+}))
 
 const tool = createSearchAssetsTool()
 const run = (input: Record<string, unknown>): Promise<Record<string, unknown>> =>
@@ -199,6 +207,56 @@ const lastRankedFilter = (): Record<string, unknown> =>
  * 真机上的那一次：用户站在 AIGC 库（155 个 AI 图），搜 horse / grass / SM_Env，
  * 8 次里 7 次首页全是 AIGC 的东西 —— 因为关键词结果也是「当前库排最前、首尾相接」。
  */
+describe('本地智能搜索', () => {
+  it('自动识别尺寸，保留原始条件，尺寸接近的结果不计入命中数', async () => {
+    discoverAssets.mockResolvedValueOnce({
+      total: 1,
+      status: { pending: 5 },
+      rows: [
+        { id: 1, facts: { zCm: 300 }, relevance: 1 },
+        { id: 2, facts: { zCm: 304 }, relevance: 2, nearby: true }
+      ]
+    })
+    const query = '找出3米高的路灯'
+    expect(await run({ query })).toMatchObject({
+      count: 1,
+      assets: [{ facts: { zCm: 300 } }],
+      nearby: [{ facts: { zCm: 304 } }],
+      index_pending: { 默认保管库: 5 }
+    })
+    expect(discoverAssets.mock.calls.at(-1)?.[2]).toMatchObject({ keyword: query })
+  })
+  it('以图搜图不混入普通浏览结果', async () => {
+    const vector = Buffer.from('v')
+    referenceVector.mockResolvedValueOnce(vector)
+    discoverAssets.mockResolvedValueOnce({ total: 0, status: { pending: 0 }, rows: [] })
+    expect(await run({ referenceAssetKey: 'lamp' })).toMatchObject({ count: 0, assets: [] })
+    expect(discoverAssets.mock.calls.at(-1)?.[3]).toEqual({ assetKey: 'lamp', vector })
+    expect(searchAssets).not.toHaveBeenCalled()
+  })
+  it('参考资产只在一个库里：用它的向量搜所有库，不把别的库报成失败', async () => {
+    twoVaults()
+    discoverAssets.mockClear()
+    const vector = Buffer.from('v')
+    referenceVector.mockImplementation(async (db: unknown) => (db === AIGC_DB ? vector : undefined))
+    discoverAssets.mockResolvedValue({ total: 0, status: { pending: 0 }, rows: [] })
+    const result = await run({ referenceAssetKey: 'lamp', vault: 'all' })
+    expect(result.success).toBe(true)
+    expect(result.unsearched_vaults).toBeUndefined()
+    expect(discoverAssets.mock.calls.map((call) => call[3])).toEqual([
+      { assetKey: 'lamp', vector },
+      { assetKey: 'lamp', vector }
+    ])
+  })
+  it('参考资产用不了时说清原因', async () => {
+    referenceVector.mockReset().mockRejectedValueOnce(new Error('enableVisual'))
+    expect(await run({ referenceAssetKey: 'lamp' })).toMatchObject({
+      success: false,
+      error: '参考资产不能用来搜图：这个库没有启用图文搜索'
+    })
+  })
+})
+
 describe('关键词：所有库按相关度统一排序', () => {
   it('另一个库里全中的排在当前库只中一部分的前面', async () => {
     setupVaults([DEFAULT_VAULT, AIGC_VAULT], AIGC_VAULT)

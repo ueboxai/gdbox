@@ -121,6 +121,6 @@ describe('402 quota_exhausted 带压低原因', () => {
     // 原因代码不认识：照旧的文案
     const unknown = planCallError(402, body, new Headers({ 'X-Uebox-Quota-Limited-By': 'x' }))!
     expect(unknown.detail).toEqual({})
-    expect(unknown.message).toContain('升级，或等待额度重置')
+    expect(unknown.message).toContain('续购或升级')
   })
 })

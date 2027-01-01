@@ -63,6 +63,10 @@ beforeEach(async () => {
 })
 
 describe('配置', () => {
+  it('视频分镜 PDF 使用文档类型上传', () => {
+    expect(service.contentTypeFor('storyboard.PDF')).toBe('application/pdf')
+  })
+
   it('Secret 只进不出，读回来只有「有没有」', async () => {
     const view = await service.getObjectStorageView()
     expect(view.hasSecret).toBe(true)

@@ -254,7 +254,7 @@
           :loading="loadingSkills"
           :error="skillLoadError"
           :show-attach="plusMenuOpen && skillQuery === null"
-          :show-commands="skillCommandsEnabled"
+          :show-commands="skillCommandsEnabled && !onCodex"
           @select="handleSelectSkill"
           @select-command="handleSelectCommand"
           @attach="handleMenuAttach"
@@ -453,7 +453,11 @@
               <span class="mode-trigger-glow" />
             </AppButton>
             <Transition name="mode-dropdown">
-              <div v-if="showThinkingDropdown" class="mode-dropdown thinking-dropdown">
+              <div
+                v-if="showThinkingDropdown"
+                class="mode-dropdown thinking-dropdown"
+                :style="{ maxBlockSize: agentModelDropdownMaxHeight }"
+              >
                 <button
                   v-for="opt in thinkingOptions"
                   :key="opt.value"
@@ -467,6 +471,13 @@
                     {{ opt.label }}
                     <!-- 厂商给这一档起了别名时跟在后面，和厂商文档对得上 -->
                     <span v-if="opt.alias" class="thinking-alias">({{ opt.alias }})</span>
+                  </span>
+                  <span v-if="isCodexMode(opt.value)" class="mode-option-desc">
+                    {{
+                      onCodex
+                        ? t(`assistantInputComposer.thinking.${opt.value}Desc`)
+                        : t('assistantInputComposer.thinking.switchToCodex')
+                    }}
                   </span>
                   <div v-if="effectiveThinkingLevel === opt.value" class="mode-option-check">
                     <PhCheck />
@@ -492,6 +503,13 @@
                     <PhCheck />
                   </div>
                 </button>
+                <div v-if="codexAlternative?.started" class="mode-dropdown-note">
+                  {{
+                    t('assistantInputComposer.thinking.newCodexChat', {
+                      modes: codexAlternative.modes.map(thinkingLevelName).join(' / ')
+                    })
+                  }}
+                </div>
               </div>
             </Transition>
           </div>
@@ -566,51 +584,13 @@
                     {{ t('assistantInputComposer.model.configure') }}
                   </button>
                 </template>
-                <template v-else>
-                  <div
-                    v-for="group in agentModelCatalog?.groups ?? []"
-                    :key="group.providerId"
-                    class="agent-model-group"
-                    role="group"
-                  >
-                    <div class="agent-model-group-title">{{ group.providerName }}</div>
-                    <button
-                      v-for="option in group.options"
-                      :key="option.key"
-                      type="button"
-                      class="mode-option agent-model-option"
-                      :class="{
-                        active: option.key === selectedAgentModelKey,
-                        unusable: agentOptionVerdict(option)
-                      }"
-                      role="menuitemradio"
-                      :aria-checked="option.key === selectedAgentModelKey"
-                      :title="option.description"
-                      @click="selectAgentModel(option)"
-                    >
-                      <span class="agent-model-option-name">{{ option.modelName }}</span>
-                      <span v-if="agentOptionVerdict(option)" class="agent-model-option-verdict">
-                        {{
-                          agentOptionVerdict(option) === 'fail'
-                            ? t('aiProvider.simple.optionFail')
-                            : t('aiProvider.simple.optionNoTools')
-                        }}
-                      </span>
-                      <span v-if="option.badge" class="agent-model-option-badge">
-                        {{ option.badge }}
-                      </span>
-                      <span
-                        v-if="option.modelName !== option.modelId && !agentOptionVerdict(option)"
-                        class="mode-option-desc agent-model-option-id"
-                      >
-                        {{ option.modelId }}
-                      </span>
-                      <span v-if="option.key === selectedAgentModelKey" class="mode-option-check">
-                        <PhCheck />
-                      </span>
-                    </button>
-                  </div>
-                </template>
+                <AgentModelList
+                  v-else-if="agentModelCatalog"
+                  :groups="agentModelCatalog.groups"
+                  :selected-key="selectedAgentModelKey"
+                  :verdict-of="agentOptionVerdict"
+                  @select="selectAgentModel"
+                />
               </div>
             </Transition>
           </div>
@@ -621,6 +601,23 @@
             <span class="byok-indicator" :aria-label="t('assistantInputComposer.byokEnabled')">
               <PhSliders />
             </span>
+          </AppTooltip>
+          <!-- 语音输入：说的话实时写进草稿，不自动发送。通话时麦克风归通话 -->
+          <AppTooltip v-if="!voiceVisible" placement="top" :title="dictationLabel">
+            <AppButton
+              shape="circle"
+              class="voice-btn dictate-btn"
+              :class="{ live: dictation.active.value }"
+              :style="{ '--mic-level': dictationLevel }"
+              :aria-label="dictationLabel"
+              :aria-pressed="dictation.active.value"
+              @click="dictation.toggle"
+            >
+              <template #icon>
+                <PhCircleNotch v-if="dictation.state.value === 'finishing'" class="icon-spin" />
+                <PhMicrophone v-else />
+              </template>
+            </AppButton>
           </AppTooltip>
           <!--
           实时语音。点开就一直听着，说完模型直接答；要动引擎时它会把指令
@@ -640,7 +637,7 @@
             <!--
             圆环画在按钮外面，不画在按钮里 —— 通话阶段（连接 / 在听 / 在想 /
             在调工具 / 在说）由它一个人交代，按钮只管颜色和按下去的手感。
-            连接中不再换成 spinner 图标：麦克风图标一直在，外面的环负责表示在忙。
+            连接中不再换成 spinner 图标：声波图标一直在，外面的环负责表示在忙。
           -->
             <span class="voice-slot">
               <VoiceRing :phase="props.voice.phase.value" :level="props.voice.outputLevel.value" />
@@ -659,7 +656,7 @@
                 @click="toggleVoice"
               >
                 <template #icon>
-                  <PhMicrophone />
+                  <PhWaveform />
                 </template>
               </AppButton>
             </span>
@@ -770,6 +767,14 @@ import {
 } from '../composables/thinkingLevels'
 import { buildAgentModelCatalog, type AgentModelOption } from '../composables/agentModelSelection'
 import {
+  bindRememberedCodex,
+  chatModelOf,
+  codexModelSource,
+  loadCodexModels
+} from '../composables/codexModels'
+import { isCodexHarness } from '@core/shared/codexHarness'
+import { CODEX_MODES, isCodexMode } from '@core/shared/thinkingLevels'
+import {
   CHAT_AUDIO_EXTENSIONS,
   CHAT_DOC_EXTENSIONS,
   CHAT_VIDEO_EXTENSIONS,
@@ -811,6 +816,7 @@ import {
   PhUsersThree,
   PhClipboardText,
   PhWarning,
+  PhWaveform,
   PhX,
   PhXCircle,
   PhYoutubeLogo
@@ -839,6 +845,7 @@ import {
 } from '@renderer/utils/imageUpload'
 import { openImageViewer } from '@renderer/services/imageViewer'
 import SkillCommandMenu from './SkillCommandMenu.vue'
+import AgentModelList from './AgentModelList.vue'
 import AttachmentCard from './AttachmentCard.vue'
 import { pointerStillInside } from './dragBounds'
 import { parseSkillSlashQuery, skillMention, skillMenuDraft } from './skillCommands'
@@ -857,6 +864,8 @@ import {
 import VoiceRing from './VoiceRing.vue'
 import type { RealtimeVoiceState } from '../composables/useRealtimeVoice'
 import { startVoiceIn } from '../composables/voiceAssistant'
+import { useComposerDictation } from '../composables/useComposerDictation'
+import { offerBuiltinStt } from '@renderer/composables/builtinSttDownload'
 import type { ModelCheckupView, SettingsView } from '@core/shared/aiProvider'
 
 type PendingImage = ChatImageDraft
@@ -995,10 +1004,10 @@ const content = computed<string>({
 const voiceVisible = computed(() => props.voice.connecting.value || props.voice.active.value)
 
 /**
- * 输入框里的麦克风：**在眼前这条对话上开口**。
+ * 输入框里的语音通话：**在眼前这条对话上开口**。
  *
  * 曾经在这儿直接开语音，对白全落到一条固定的「语音助手」对话里 ——
- * 用户在某条对话里点麦克风，本来是想接着眼前这段上下文往下聊，结果语音既看不见
+ * 用户在某条对话里点通话，本来是想接着眼前这段上下文往下聊，结果语音既看不见
  * 这条对话说过什么，说的话也不写在这儿。绑定见 `voiceAssistant.startVoiceIn`。
  */
 function toggleVoice(): void {
@@ -1035,6 +1044,76 @@ const composerContent = computed<string>({
           ? buildPmCommandDraft(value)
           : value
   }
+})
+
+// ==================== 语音输入 ====================
+function textareaElement(): HTMLTextAreaElement | null {
+  return (
+    textareaRef.value?.$el?.closest?.('textarea') ??
+    textareaRef.value?.$el?.querySelector?.('textarea') ??
+    null
+  )
+}
+
+/** 听写的几种提示共用一个 key：后来的替换前一条，不会叠成一摞 */
+const DICTATION_NOTICE_KEY = 'composer-dictation'
+
+const dictation = useComposerDictation({
+  read: () => composerContent.value,
+  save: (value) => {
+    composerContent.value = value
+  },
+  caret: () => textareaElement()?.selectionEnd ?? null,
+  // 程序改写内容后光标会跳到末尾；用户正在中间改字时要放回去
+  moveCaret: (position) => {
+    void nextTick(() => {
+      const element = textareaElement()
+      if (element && document.activeElement === element) {
+        element.setSelectionRange(position, position)
+      }
+    })
+  },
+  microphoneDeviceId: () => aiConfigStore.voiceMicrophoneDeviceId,
+  onUnheard: () =>
+    message.info({
+      key: DICTATION_NOTICE_KEY,
+      content: t('assistantInputComposer.dictation.unheard')
+    }),
+  onError: (error) =>
+    message.error({
+      key: DICTATION_NOTICE_KEY,
+      content: error || t('assistantInputComposer.dictation.unavailable')
+    }),
+  onBusy: () =>
+    message.info({
+      key: DICTATION_NOTICE_KEY,
+      content: t('assistantInputComposer.dictation.busy')
+    }),
+  onUnconfigured: offerBuiltinStt
+})
+const dictationLabel = computed(() => {
+  switch (dictation.state.value) {
+    case 'idle':
+      return t('assistantInputComposer.dictation.start')
+    case 'starting':
+      return t('assistantInputComposer.dictation.starting')
+    case 'finishing':
+      return t('assistantInputComposer.dictation.finishing')
+    default:
+      return t('assistantInputComposer.dictation.stop')
+  }
+})
+/** 开平方：人耳对响度的感觉是压缩的，线性映射看着太迟钝 */
+const dictationLevel = computed(() => Math.min(1, Math.sqrt(dictation.level.value * 6)).toFixed(3))
+// 换了对话：后面的字不能落进另一条的草稿。sync 是为了赶在下一条识别结果之前
+watch(
+  () => props.chatSid,
+  () => dictation.stop(),
+  { flush: 'sync' }
+)
+// 开始通话：麦克风让给通话
+watch(voiceVisible, (visible) => {
+  if (visible) dictation.stop()
 })
 
 function cancelGoalMode(): void {
@@ -1192,19 +1271,23 @@ const agentModelLoadError = ref(false)
 const agentModelCheckups = ref<ModelCheckupView[]>([])
 const showAgentModelDropdown = ref(false)
 
-/** 模型跟着对话走：这条对话绑过模型就显示它，没绑过（还没发过消息）显示全局默认 */
-const sessionModel = computed(() =>
-  props.chatSid ? chatSessionsStore.getModel(props.chatSid) : undefined
-)
+/** 模型跟着对话走：这条对话绑过模型就显示它，没绑过（还没发过消息）显示新对话的起步模型 */
+const sessionModel = computed(() => chatModelOf(props.chatSid))
+const onCodex = computed(() => isCodexHarness(sessionModel.value))
 const agentModelCatalog = computed(() =>
   agentModelSettings.value
-    ? buildAgentModelCatalog(agentModelSettings.value, sessionModel.value)
+    ? buildAgentModelCatalog(
+        agentModelSettings.value,
+        sessionModel.value,
+        codexModelSource(props.chatSid)
+      )
     : null
 )
 const selectedAgentModelKey = computed(() => agentModelCatalog.value?.selected?.key ?? null)
 const currentAgentModelLabel = computed(() => {
   const catalog = agentModelCatalog.value
-  if (catalog?.selected) return catalog.selected.modelName
+  // 盒子自己也可能有同名的模型，写明是 Codex 在跑
+  if (catalog?.selected) return `${onCodex.value ? 'Codex · ' : ''}${catalog.selected.modelName}`
   if (catalog?.binding) return catalog.binding.modelId
   return t('assistantInputComposer.model.select')
 })
@@ -1264,6 +1347,7 @@ function toggleAgentModelDropdown(): void {
   if (showAgentModelDropdown.value) {
     syncAgentModelDropdownHeight()
     void loadAgentModels()
+    void loadCodexModels()
   }
 }
 
@@ -1294,11 +1378,21 @@ function openModelSettings(): void {
   void router.push({ path: '/preferences', query: { tab: 'models' } })
 }
 
+/** 只换这条对话。Codex 不在「模型」设置里：不用体检，也不能写成别处共用的默认模型 */
+function selectCodexModel({ providerId, modelId, fullLabel }: AgentModelOption): void {
+  if (!props.chatSid) return
+  chatSessionsStore.ensureSession(props.chatSid, t('assistant.chatFlow.unnamedChat'))
+  chatSessionsStore.setModel(props.chatSid, { providerId, modelId })
+  aiConfigStore.setNewChatCodexModel(modelId)
+  message.success(t('assistantInputComposer.model.switched', { model: fullLabel }))
+}
+
 async function selectAgentModel(option: AgentModelOption): Promise<void> {
   const settings = agentModelSettings.value
   if (!settings || option.key === selectedAgentModelKey.value || agentModelSaving.value) return
 
   showAgentModelDropdown.value = false
+  if (isCodexHarness(option)) return selectCodexModel(option)
   agentModelSaving.value = true
   try {
     // 精简配置下先体检选中的模型：能调工具才换，换不了留在原来的模型上并说明原因
@@ -1320,6 +1414,7 @@ async function selectAgentModel(option: AgentModelOption): Promise<void> {
         modelId: option.modelId
       })
     }
+    aiConfigStore.setNewChatCodexModel(undefined)
     agentModelSettings.value = await aiProviderAPI.setAgentRole(
       {
         providerId: option.providerId,
@@ -1350,9 +1445,36 @@ const thinkingSupport = ref<ModelThinkingSupport | null>(null)
 const thinkingLevelName = (level: AgentV3ThinkingLevel): string =>
   t(`assistantInputComposer.thinking.levels.${level}`)
 
-const thinkingOptions = computed(() =>
-  buildThinkingOptions(thinkingSupport.value, thinkingLevelName)
-)
+// 同名的订阅模型走盒子内核。新对话可以明确切换到本机 Codex，已有消息的对话不能换执行端。
+const subscriptionModelId = computed(() => {
+  const binding = agentModelCatalog.value?.binding
+  if (!binding || onCodex.value || binding.modelId !== thinkingSupport.value?.modelId) return
+  const provider = agentModelSettings.value?.providers.find((p) => p.id === binding.providerId)
+  return provider?.protocol === 'openai-codex-responses' ? binding.modelId : undefined
+})
+const codexAlternative = computed(() => {
+  const id = subscriptionModelId.value
+  if (!id || !props.chatSid || props.isImageGenerationMode) return
+  const { models, started } = codexModelSource(props.chatSid)
+  const model = models.find((item) => item.id === id)
+  const modes = CODEX_MODES.filter((mode) => model?.efforts.includes(mode))
+  if (!modes.length) return
+  const option = agentModelCatalog.value?.options.find(
+    (item) => isCodexHarness(item) && item.modelId === id
+  )
+  return { started, modes, option: started || modelSwitchDisabled.value ? undefined : option }
+})
+
+const thinkingOptions = computed(() => {
+  const support = thinkingSupport.value
+  const alternate = codexAlternative.value
+  return buildThinkingOptions(
+    support && alternate?.option
+      ? { ...support, levels: [...support.levels, ...alternate.modes] }
+      : support,
+    thinkingLevelName
+  )
+})
 
 const showThinkingDropdown = ref(false)
 const thinkingLevel = computed(() => aiConfigStore.agentThinkingLevel)
@@ -1383,14 +1505,18 @@ const thinkingTriggerTitle = computed(
 /**
  * 问一次当前绑定的模型支持哪几档。
  *
- * 失败就保持 null（下拉列全集）——这只是为了画一个下拉，
+ * 失败就保持 null（下拉列普通档位）——这只是为了画一个下拉，
  * 不该因为取不到清单就把输入框弄坏。
  */
+let thinkingRequest = 0
 async function loadThinkingSupport(): Promise<void> {
+  const request = ++thinkingRequest
   try {
-    thinkingSupport.value = await agentV3API.thinkingLevels(sessionModel.value)
+    const support = await agentV3API.thinkingLevels(sessionModel.value)
+    if (request === thinkingRequest) thinkingSupport.value = support
   } catch (error) {
-    console.warn('[输入框] 取思考档位清单失败，按全集显示:', error)
+    if (request !== thinkingRequest) return
+    console.warn('[输入框] 取思考档位清单失败，按普通档位显示:', error)
     thinkingSupport.value = null
   }
 }
@@ -1398,8 +1524,15 @@ async function loadThinkingSupport(): Promise<void> {
 // 打开时才问：用户可能在设置页换了模型，缓存住的清单会是上一个模型的
 function toggleThinkingDropdown(): void {
   showThinkingDropdown.value = !showThinkingDropdown.value
-  if (showThinkingDropdown.value) void loadThinkingSupport()
+  if (showThinkingDropdown.value) {
+    syncAgentModelDropdownHeight()
+    void loadThinkingSupport()
+  }
 }
+
+watch([showThinkingDropdown, subscriptionModelId], ([open, id]) => {
+  if (open && id) void loadCodexModels()
+})
 
 onMounted(() => {
   void loadThinkingSupport()
@@ -1425,7 +1558,28 @@ watch(
 // 换了对话或对话换了模型，思考档位清单得按新模型重问
 watch(
   () => [sessionModel.value?.providerId, sessionModel.value?.modelId],
-  () => void loadThinkingSupport()
+  () => {
+    thinkingSupport.value = null
+    void loadThinkingSupport()
+  }
+)
+watch(
+  onCodex,
+  (codex) => {
+    if (codex) void loadCodexModels()
+  },
+  { immediate: true }
+)
+// Codex 开一条新对话要等它自己的工具都起来，常常好几秒。开始打字就让它先开着，发出去时就不用等
+watch(
+  () =>
+    onCodex.value &&
+    content.value.trim().length > 0 &&
+    !chatSessionsStore.getAgentSessionId(props.chatSid ?? '') &&
+    JSON.stringify(chatSessionsStore.getProject(props.chatSid ?? '') ?? {}),
+  (draft) => {
+    if (draft) void agentV3API.prepareCodex(chatSessionsStore.getProject(props.chatSid ?? ''))
+  }
 )
 
 onActivated(() => {
@@ -1438,6 +1592,11 @@ function closeThinkingDropdown(): void {
 
 function selectThinkingLevel(level: AgentV3ThinkingLevel, event: Event): void {
   dismissModeDropdown(event, closeThinkingDropdown)
+  if (isCodexMode(level) && !onCodex.value) {
+    const alternate = codexAlternative.value
+    if (!alternate?.option || !alternate.modes.includes(level)) return
+    selectCodexModel(alternate.option)
+  }
   aiConfigStore.setAgentThinkingLevel(level)
 }
 
@@ -2669,6 +2828,11 @@ function handleSend(event?: Event): void {
     return
   }
 
+  if (props.chatSid && onCodex.value) {
+    chatSessionsStore.ensureSession(props.chatSid, t('assistant.chatFlow.unnamedChat'))
+    bindRememberedCodex(props.chatSid)
+  }
+
   // 收集已上传成功的图片 URL
   const uploadedImages = pendingImages.value
     .filter((img) => img.url && !img.uploading && !img.error)
@@ -2905,6 +3069,13 @@ function handleFollowUpAction(): void {
  * 否则这一下点击会顺手把刚弹出来的模型设置入口又关掉。
  */
 function handlePrimaryAction(event?: Event): void {
+  // 还在听写：等最后一句写进草稿再发
+  if (dictation.active.value) {
+    void dictation.finish().then((done) => {
+      if (done) handlePrimaryAction()
+    })
+    return
+  }
   if (canSendFollowUp.value) {
     handleFollowUpAction()
     return
@@ -3029,8 +3200,13 @@ function handleKeydown(e: KeyboardEvent): void {
 
   if (skillMenuVisible.value && skillCommandMenuRef.value?.onKeydown(e)) return
 
-  // Esc：有菜单先关菜单，没有菜单而在跑就停下这一轮
+  // Esc：在听写先停听写，有菜单先关菜单，都没有而在跑就停下这一轮
   if (e.key === 'Escape') {
+    if (dictation.active.value) {
+      e.preventDefault()
+      dictation.stop()
+      return
+    }
     if (showMentionPopover.value || showWikiPopover.value || showAgentModelDropdown.value) {
       e.preventDefault()
       showMentionPopover.value = false
@@ -3072,7 +3248,17 @@ function handleKeydown(e: KeyboardEvent): void {
   if (keyAction === null || keyAction === 'newline') return
 
   e.preventDefault()
+  // 还在听写：等最后一句写进草稿再发
+  if (dictation.active.value) {
+    void dictation.finish().then((done) => {
+      if (done) submitByKey(keyAction)
+    })
+    return
+  }
+  submitByKey(keyAction)
+}
 
+function submitByKey(keyAction: 'submit' | 'submit-opposite'): void {
   /*
    * 跑着的时候这一下有两种处置，用户在设置里选默认那种，加一个修饰键
    * 对**这一条**反着来。
@@ -3454,6 +3640,15 @@ onMounted(() => {
   animation: voice-icon-engage 260ms var(--easing-bounce) 1;
 }
 
+/* 听写时按钮外的一圈跟着说话声变宽：没有它，用户看不出麦克风到底收到声音没有 */
+.dictate-btn.live {
+  box-shadow: 0 0 0 calc(var(--mic-level, 0) * var(--space-2))
+    color-mix(in srgb, var(--color-danger-solid) 28%, transparent);
+}
+.dictate-btn.live :deep(svg.icon-spin) {
+  animation: spin 1s linear infinite;
+}
+
 /* 一次性的状态交接：图标顶一下再落回，告诉用户"从现在开始在录" */
 @keyframes voice-icon-engage {
   0% {
@@ -3814,6 +4009,10 @@ onMounted(() => {
   white-space: nowrap;
 }
 
+.thinking-dropdown {
+  overflow-y: auto;
+}
+
 .thinking-dropdown .mode-option-desc {
   margin-left: 12px;
   white-space: nowrap;
@@ -3873,7 +4072,7 @@ onMounted(() => {
 }
 
 .agent-model-trigger {
-  max-inline-size: 24ch;
+  max-inline-size: 32ch;
   color: var(--color-text-secondary);
 }
 
@@ -3883,7 +4082,7 @@ onMounted(() => {
 }
 
 .agent-model-trigger-label {
-  max-inline-size: 18ch;
+  max-inline-size: 26ch;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3893,23 +4092,19 @@ onMounted(() => {
   right: 0;
   left: auto;
   max-block-size: 50vh;
-  overflow-y: auto;
 }
 
-.agent-model-group + .agent-model-group {
-  margin-top: var(--space-1);
-  padding-top: var(--space-1);
-  border-top: 1px solid var(--color-border-subtle);
+.agent-model-dropdown:has(> .agent-model-list) {
+  display: flex;
+  flex-direction: column;
+  inline-size: calc(var(--space-16) * 5);
 }
 
-.agent-model-group-title {
-  padding: var(--space-1) var(--space-3);
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  line-height: 1.4;
+/* 弹窗从下往上长，两栏高度不同的话一切换，栏目按钮就从鼠标底下跑开 */
+.agent-model-dropdown:has(.app-segmented) {
+  block-size: 50vh;
 }
 
-.agent-model-option,
 .agent-model-retry,
 .agent-model-settings,
 .approval-dropdown > button,
@@ -3920,60 +4115,6 @@ onMounted(() => {
   color: inherit;
   font: inherit;
   text-align: left;
-}
-
-.agent-model-option-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-}
-
-/* 有标签或「用不了」的原因时紧跟名字，空白让给它后面 */
-.agent-model-option-name:has(+ .agent-model-option-badge),
-.agent-model-option-name:has(+ .agent-model-option-verdict) {
-  flex: 0 1 auto;
-}
-
-/* 套餐清单给的标签（如「Beta」），样式同侧栏的 beta-tag */
-.agent-model-option-badge {
-  flex: none;
-  margin-right: auto;
-  margin-left: var(--space-2);
-  padding: 1px 6px;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 14px;
-  color: var(--color-text-secondary);
-  background: var(--color-bg-surface-hover);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 4px;
-}
-
-.agent-model-option.unusable .agent-model-option-name {
-  color: var(--color-text-muted);
-}
-
-.agent-model-option-verdict {
-  flex: none;
-  margin-right: auto;
-  margin-left: var(--space-1);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-}
-
-.agent-model-option-id {
-  max-inline-size: 20ch;
-  margin-left: var(--space-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--color-text-muted);
-  font-family: var(--font-mono, monospace);
-  font-size: var(--font-size-xs);
 }
 
 .agent-model-status {

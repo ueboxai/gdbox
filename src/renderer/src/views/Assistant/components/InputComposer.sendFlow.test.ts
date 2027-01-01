@@ -1,19 +1,33 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils'
 import { ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import type { RealtimeVoiceState } from '../composables/useRealtimeVoice'
 import type { SettingsView } from '@core/shared/aiProvider'
 
-const mocks = vi.hoisted(() => ({ settings: vi.fn(), push: vi.fn(), info: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  settings: vi.fn(),
+  push: vi.fn(),
+  info: vi.fn(),
+  thinkingLevels: vi.fn(),
+  codexModels: vi.fn()
+}))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
 vi.mock('@/api/aiProvider', () => ({ aiProviderAPI: { getSettings: mocks.settings } }))
 vi.mock('@/api/agentV3', () => ({
-  agentV3API: { thinkingLevels: async () => null, listSkills: async () => ({ skills: [] }) }
+  agentV3API: {
+    thinkingLevels: mocks.thinkingLevels,
+    codexModels: mocks.codexModels,
+    listSkills: async () => ({ skills: [] })
+  }
 }))
-vi.mock('@/utils/messageManager', () => ({ message: { info: mocks.info } }))
+vi.mock('@/utils/messageManager', () => ({ message: { info: mocks.info, success: vi.fn() } }))
 vi.mock('../composables/voiceAssistant', () => ({ startVoiceIn: vi.fn() }))
 
+import { useAIConfigStore } from '@renderer/store/modules/aiConfig'
+import { useChatMessagesStore } from '@renderer/store/modules/chatMessages'
+import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
+import { loadCodexModels } from '../composables/codexModels'
 import InputComposer from './InputComposer.vue'
 
 const empty: SettingsView = {
@@ -43,13 +57,16 @@ const ready: SettingsView = {
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.settings.mockResolvedValue(empty)
+  mocks.thinkingLevels.mockResolvedValue(null)
+  mocks.codexModels.mockResolvedValue([])
   setActivePinia(createPinia())
 })
 
-async function composer(): Promise<VueWrapper> {
+async function composer(chatSid?: string): Promise<VueWrapper> {
   const wrapper = shallowMount(InputComposer, {
     attachTo: document.body,
     props: {
+      chatSid,
       voice: {
         active: ref(false),
         connecting: ref(false),
@@ -73,6 +90,73 @@ async function composer(): Promise<VueWrapper> {
   await flushPromises()
   return wrapper
 }
+
+describe('Codex 运行模式', () => {
+  const modelId = 'gpt-6.3-astra'
+  const binding = { providerId: 'codex-cli', modelId }
+  const choices = ['max', 'ultra', 'persistent']
+
+  beforeEach(() => {
+    mocks.settings.mockResolvedValue({
+      ...ready,
+      providers: [
+        { ...ready.providers[0], protocol: 'openai-codex-responses', models: [{ id: modelId }] }
+      ],
+      roles: { agent: { providerId: 'local', modelId } }
+    })
+    mocks.codexModels.mockResolvedValue([
+      { id: modelId, name: 'GPT-6.3 Astra', efforts: choices, defaultEffort: 'medium' }
+    ])
+    mocks.thinkingLevels.mockImplementation(async (model) => ({
+      modelId,
+      levels: model?.providerId === 'codex-cli' ? choices : ['max'],
+      levelMap: {}
+    }))
+    useChatSessionsStore().ensureSession('chat', '对话')
+  })
+
+  afterEach(async () => {
+    // 清单是所有输入框共享的，不能让模拟的 Codex 留到下一个用例。
+    mocks.codexModels.mockResolvedValue([])
+    await loadCodexModels()
+  })
+
+  it.each([
+    ['ultra', 'Ultra'],
+    ['persistent', '持续模式']
+  ])('新对话可明确切到同名 Codex CLI 模型并选中 %s', async (mode, label) => {
+    const wrapper = await composer('chat')
+    const trigger = wrapper.get('.thinking-selector button.mode-trigger')
+    await trigger.trigger('click')
+    await flushPromises()
+    const option = wrapper
+      .findAll('.thinking-dropdown button')
+      .find((button) => button.text().includes(label))
+    assert(option)
+    expect(option.text()).toContain('切换到 Codex CLI')
+    await option.trigger('click')
+    await flushPromises()
+    expect(useChatSessionsStore().getModel('chat')).toEqual(binding)
+    expect(useAIConfigStore().agentThinkingLevel).toBe(mode)
+    expect(trigger.text()).toContain(label)
+    await trigger.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.thinking-dropdown .active').text()).toContain(label)
+    expect(wrapper.get('.thinking-dropdown').text()).not.toContain('切换到 Codex CLI')
+    wrapper.unmount()
+  })
+
+  it('已有消息时不能切到另一执行端', async () => {
+    useChatMessagesStore().pushUser('chat', 'hello')
+    const wrapper = await composer('chat')
+    await wrapper.get('.thinking-selector button.mode-trigger').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.thinking-dropdown').text()).toContain('请新建对话')
+    expect(wrapper.get('.thinking-dropdown').text()).not.toContain('切换到 Codex CLI')
+    expect(useChatSessionsStore().getModel('chat')).toBeFalsy()
+    wrapper.unmount()
+  })
+})
 
 describe('输入框首次发送与恢复', () => {
   it('权限与思考选项可聚焦，Escape 关闭面板并归还焦点', async () => {

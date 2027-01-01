@@ -23,6 +23,7 @@ import {
 import { OAuthCancelledError, runOAuthLogin, yieldsPermanentKey } from './oauth'
 import { listRemoteModels, testProvider } from './probe'
 import { ensureModelCheckup, listModelCheckups } from './modelCheckup'
+import { localServiceStatus } from './localService'
 import { connectRelay } from './relaySetup'
 import { countRunsUsingProvider } from './providerUsage'
 import { invalidateSettingsCache, readSettings, settingsPath, updateSettings } from './store'
@@ -409,6 +410,15 @@ export function registerAiProviderIPC(): void {
       return await listModelCheckups()
     } catch {
       return []
+    }
+  })
+
+  /** 本机服务起没起来，按服务商 id 回。读不到配置就当没有本机服务 */
+  ipcMain.handle('ai-provider:local-status', async () => {
+    try {
+      return await localServiceStatus((await readSettings()).providers)
+    } catch {
+      return {}
     }
   })
 

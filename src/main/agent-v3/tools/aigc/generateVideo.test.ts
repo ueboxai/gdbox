@@ -1,8 +1,9 @@
 /** @vitest-environment node */
-import { mkdtemp, rm, writeFile } from 'fs/promises'
+import { mkdtemp, rm, truncate, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
-import { join } from 'path'
+import { basename, join } from 'path'
 import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
+import { getSharp } from '../../../utils/sharpLoader'
 
 /**
  * 这一组守的是「花钱的工具别把钱花错地方」：
@@ -314,6 +315,161 @@ describe('参数与前置检查', () => {
   })
 })
 
+describe('ToAPIs Muse Video 2', () => {
+  const muse = {
+    ...VIDEO_PROVIDER,
+    id: 'relay-api-example-video',
+    videoApi: 'relay-video',
+    displayName: '我的中转站',
+    baseUrl: 'https://api.toapis.cn/v1',
+    models: [{ id: 'muse-video-2' }]
+  }
+  const binding = { providerId: muse.id, modelId: muse.models[0].id }
+  const configured = { version: 3, providers: [VIDEO_PROVIDER, muse], roles: { video: binding } }
+  beforeEach(() => {
+    readSettings.mockResolvedValue(configured)
+    generateVideo.mockResolvedValue({
+      url: 'https://cdn.example/out.mp4',
+      job: { id: 'tsk_vid_1', providerId: muse.id },
+      usage: null
+    })
+  })
+
+  it('指定模型时按所选服务商处理，首尾帧可以与多模态参考混用，公网链接无需存储', async () => {
+    readSettings.mockResolvedValue({
+      ...configured,
+      roles: { video: { providerId: VIDEO_PROVIDER.id, modelId: VIDEO_PROVIDER.models[0].id } }
+    })
+    const result = await run({
+      model: 'muse-video-2',
+      prompt: '参考 @Image1 和 @Audio1，按 @File1 修改 @Video1',
+      video_mode: 'edit',
+      reference_images: [
+        { path: 'https://cdn.example/ref.png', role: 'reference' },
+        { path: 'https://cdn.example/last.png', role: 'last_frame' },
+        'https://cdn.example/first.png'
+      ],
+      reference_videos: ['https://cdn.example/clip.mp4'],
+      reference_audios: ['https://cdn.example/audio.wav'],
+      reference_documents: ['https://cdn.example/file.pdf'],
+      audio: false,
+      ratio: '3:2'
+    })
+    expect(generateVideo.mock.calls[0][0]).toMatchObject({
+      ...binding,
+      videoMode: 'edit',
+      images: [
+        { url: 'https://cdn.example/first.png', role: 'first_frame' },
+        { url: 'https://cdn.example/last.png', role: 'last_frame' },
+        { url: 'https://cdn.example/ref.png', role: 'reference' }
+      ],
+      videos: ['https://cdn.example/clip.mp4'],
+      audios: ['https://cdn.example/audio.wav'],
+      documents: ['https://cdn.example/file.pdf'],
+      audio: false,
+      ratio: '3:2'
+    })
+    expect(isObjectStorageReady).not.toHaveBeenCalled()
+    expect(detailsOf(result)).toMatchObject({
+      model: '我的中转站:muse-video-2',
+      job_id: 'relay-api-example-video:tsk_vid_1',
+      asset_key: 'AIGC_video_1'
+    })
+  })
+
+  it('通过已有对象存储上传本地图片、音视频、PDF，复用同一文件并保留引用顺序', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'uebox-muse-'))
+    try {
+      const paths = ['start.webp', 'clip.mov', 'audio.mp3', 'file.pdf'].map((name) =>
+        join(dir, name)
+      )
+      for (const path of paths) await writeFile(path, 'test')
+      const [image, video, audio, pdf] = paths
+      isObjectStorageReady.mockResolvedValue(true)
+      readObjectStorageConfig.mockResolvedValue({ endpoint: 'https://storage.example' })
+      uploadMediaFile.mockImplementation(async (path: string) => ({ key: basename(path) }))
+      mediaUrlFor.mockImplementation(async (key: string) => `https://cdn.example/${key}`)
+      await run({
+        prompt: '用 @File1 续写 @Video1',
+        video_mode: 'extend',
+        reference_images: [image, { path: image, role: 'reference' }],
+        reference_videos: [video, 'https://cdn.example/b.mp4'],
+        reference_audios: [audio],
+        reference_documents: [pdf]
+      })
+      expect(uploadMediaFile.mock.calls.map(([path]) => path)).toEqual(paths)
+      expect(generateVideo.mock.calls[0][0]).toMatchObject({
+        ...binding,
+        videoMode: 'extend',
+        images: [
+          { url: 'https://cdn.example/start.webp', role: 'first_frame' },
+          { url: 'https://cdn.example/start.webp', role: 'reference' }
+        ],
+        videos: ['https://cdn.example/clip.mov', 'https://cdn.example/b.mp4'],
+        audios: ['https://cdn.example/audio.mp3'],
+        documents: ['https://cdn.example/file.pdf']
+      })
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('本地参考图没有存储时明确提示，不能回退 base64', async () => {
+    isObjectStorageReady.mockResolvedValue(false)
+    await expect(
+      run({ prompt: '海浪', reference_images: [join(tmpdir(), 'a.jpg')] })
+    ).rejects.toThrow(/Muse Video 2[\s\S]*偏好设置 → 对象存储/)
+    expect(uploadMediaFile).not.toHaveBeenCalled()
+    expect(generateVideo).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { reference_videos: ['asset://clip'] },
+    { reference_audios: ['http://127.0.0.1/a.wav'] },
+    { reference_documents: [join(tmpdir(), 'script.docx')] },
+    { reference_images: ['data:image/png;base64,YQ=='] },
+    { video_mode: 'extend' },
+    { ratio: '5:4', reference_images: [join(tmpdir(), 'first.png')] },
+    { duration: 31, reference_videos: [join(tmpdir(), 'clip.mp4')] }
+  ])('不合法的素材或组合 %# 在上传之前拦下', async (input) => {
+    await expect(run({ prompt: '海浪', ...input })).rejects.toThrow()
+    expect(isObjectStorageReady).not.toHaveBeenCalled()
+    expect(generateVideo).not.toHaveBeenCalled()
+  })
+
+  it('其他服务商不能静默忽略编辑指令、PDF 或新增比例', async () => {
+    for (const option of [
+      { video_mode: 'edit' },
+      { reference_documents: ['https://cdn.example/a.pdf'] },
+      { ratio: '2:3' }
+    ]) {
+      await expect(run({ model: 'seedance', prompt: '海浪', ...option })).rejects.toThrow(
+        /当前协议不支持.*视频中转型号/
+      )
+    }
+    expect(generateVideo).not.toHaveBeenCalled()
+  })
+
+  it('说明输入时长计费，停止后带回任务令牌，不承诺取消或退款', async () => {
+    readSettingsSync.mockReturnValueOnce(configured)
+    const active = createGenerateVideoTool()
+    expect(active.description).toContain('按输出视频与所有参考视频的总秒数计费')
+    generateVideo.mockImplementationOnce(
+      async (request: { onSubmitted: (token: string) => void }) => {
+        request.onSubmitted('relay-api-example-video:tsk_vid_1')
+        return new Promise(() => {})
+      }
+    )
+    const controller = new AbortController()
+    const pending = active.execute('c1', { prompt: '海浪' }, controller.signal)
+    await vi.waitFor(() => expect(generateVideo).toHaveBeenCalled())
+    controller.abort()
+    await expect(pending).rejects.toThrow(
+      /不会取消任务.*resume_job_id=relay-api-example-video:tsk_vid_1/
+    )
+  })
+})
+
 describe('产出与存盘', () => {
   it('存进素材库并把路径放进 video_path，对话窗口靠它播放', async () => {
     const result = await run({ prompt: '一只猫跳上桌子' })
@@ -444,6 +600,290 @@ describe('套餐任务提交之后按停止', () => {
     await vi.waitFor(() => expect(generateVideo).toHaveBeenCalled())
     controller.abort()
     await expect(pending).rejects.toThrow(/resume_job_id=creator-plan-video:task_1/)
+  })
+})
+
+describe('多型号视频中转', () => {
+  const relay = {
+    ...VIDEO_PROVIDER,
+    id: 'relay-example-video',
+    videoApi: 'relay-video',
+    models: [
+      'seedance-2-5',
+      'seedance-2-6',
+      'kling-v3',
+      'kling-4.0',
+      'viduq3',
+      'grok-video-1.0',
+      'wan3.0-video',
+      'pixverse-v7'
+    ].map((id) => ({ id }))
+  }
+  const configured = {
+    version: 3,
+    providers: [relay],
+    roles: { video: { providerId: relay.id, modelId: 'seedance-2-5' } }
+  }
+  beforeEach(() => {
+    readSettings.mockResolvedValue(configured)
+    generateVideo.mockResolvedValue({
+      url: 'https://cdn.example/out.mp4',
+      job: { id: 't', providerId: relay.id },
+      usage: null
+    })
+  })
+  it('只提示实际可选的型号，模糊指定多个版本时须先选定', async () => {
+    readSettingsSync.mockReturnValueOnce(configured)
+    const active = createGenerateVideoTool()
+    expect(active.description).toContain('seedance-2-6')
+    expect(active.description).not.toContain('viduq3-mix')
+    await expect(run({ prompt: '日出', model: 'seedance' })).rejects.toThrow(
+      /seedance-2-5.*seedance-2-6/
+    )
+    expect(generateVideo).not.toHaveBeenCalled()
+  })
+  it('保留关键帧顺序、分镜时长、主体分组和续写来源', async () => {
+    const path = 'https://cdn.example/look.jpg'
+    const shots = [{ prompt: '转身', duration: 3 }]
+    const subjects = [{ name: '主角', images: [1] }]
+    await run({
+      prompt: '转身',
+      model: 'kling-4.0',
+      reference_images: ['last_frame', 'keyframe', 'first_frame'].map((role) => ({ path, role }))
+    })
+    await run({ prompt: '转身', model: 'kling-v3', shots, resolution: '4k' })
+    await run({
+      prompt: '转身',
+      model: 'viduq3',
+      subjects,
+      reference_images: [{ path, role: 'reference' }]
+    })
+    await run({
+      prompt: '转身',
+      model: 'grok-video-1.0',
+      video_mode: 'extend',
+      source_job_id: relay.id + ':t'
+    })
+    await run({
+      prompt: '日出',
+      model: 'wan3.0-video',
+      reference_link: 'https://example.com/page',
+      duration: -1
+    })
+    await run({ prompt: '日出', model: 'pixverse-v7', duration: 60 })
+    const calls = generateVideo.mock.calls.map(([v]) => v)
+    expect(calls[0].images).toEqual(
+      ['first_frame', 'keyframe', 'last_frame'].map((role) => ({ url: path, role }))
+    )
+    expect(calls[1]).toMatchObject({ shots, resolution: '4k' })
+    expect(calls[2]).toMatchObject({ subjects })
+    expect(calls[3]).toMatchObject({ videoMode: 'extend', sourceJobId: relay.id + ':t' })
+    expect(calls[4]).toMatchObject({ referenceLink: 'https://example.com/page', duration: -1 })
+    expect(calls[5]).toMatchObject({ duration: 60 })
+  })
+  it('无效的分镜、任务来源和草稿选项在上传前拦截', async () => {
+    const reference_images = [join(tmpdir(), 'first.jpg')]
+    await expect(
+      run({
+        prompt: '走路',
+        model: 'kling-v3',
+        reference_images,
+        shots: [{ prompt: '进门', duration: 1 }]
+      })
+    ).rejects.toThrow(/分镜/)
+    await expect(
+      run({
+        prompt: '走路',
+        model: 'grok-video-1.0',
+        reference_images,
+        source_job_id: 'other:t',
+        video_mode: 'extend'
+      })
+    ).rejects.toThrow(/服务商/)
+    await expect(
+      run({ prompt: '走路', draft: true, reference_images, resolution: '4k' })
+    ).rejects.toThrow(/480p/)
+    expect(isObjectStorageReady).not.toHaveBeenCalled()
+    expect(generateVideo).not.toHaveBeenCalled()
+  })
+  it('Seedance 2.5 样片可显式转成 4k，生成样片时不自动提交正片', async () => {
+    const token = relay.id + ':seedance-2-5:t'
+    generateVideo.mockResolvedValueOnce({
+      url: 'https://cdn.example/draft.mp4',
+      job: { id: 't', providerId: relay.id },
+      usage: null,
+      draft: { token, expiresAt: null }
+    })
+    const draft = await run({ prompt: '日出', draft: true })
+    expect(detailsOf(draft).draft_id).toBe(token)
+    expect(textOf(draft)).toContain('4k')
+    expect(generateVideo).toHaveBeenCalledOnce()
+    await run({ draft_id: token, resolution: '4k' })
+    expect(generateVideo.mock.calls[1][0]).toMatchObject({
+      draftId: 't',
+      modelId: 'seedance-2-5',
+      resolution: '4k',
+      providerId: relay.id
+    })
+  })
+})
+
+describe('ToAPIs 可灵 4.5', () => {
+  const modelId = 'kling-4.5-preview'
+  const direct = {
+    ...VIDEO_PROVIDER,
+    id: 'kling-video',
+    displayName: '可灵视频',
+    videoApi: 'kling-video',
+    models: [{ id: modelId }]
+  }
+  const relay = {
+    ...VIDEO_PROVIDER,
+    id: 'relay-api-example-video',
+    displayName: '我的中转站',
+    videoApi: 'relay-video',
+    baseUrl: 'https://api.toapis.cn/v1',
+    models: [{ id: 'muse-video-2' }, { id: modelId }]
+  }
+  const binding = { providerId: relay.id, modelId }
+  const configured = { version: 3, providers: [direct, relay], roles: { video: binding } }
+  beforeEach(() => {
+    readSettings.mockResolvedValue(configured)
+    generateVideo.mockResolvedValue({
+      url: 'https://cdn.example/out.mp4',
+      job: { id: 'task_1', providerId: relay.id },
+      usage: null
+    })
+  })
+
+  it('工具说明不推介特定中转品牌或硬编码服务商 ID', () => {
+    readSettingsSync.mockReturnValueOnce(configured)
+    const active = createGenerateVideoTool()
+    expect(active.description).not.toMatch(/toapis/i)
+    expect(JSON.stringify(active.parameters)).not.toMatch(/toapis/i)
+  })
+
+  it('同名时选择已绑定来源，显式指定时服从服务商 ID 或显示名', async () => {
+    readSettingsSync.mockReturnValueOnce(configured)
+    expect(createGenerateVideoTool().description).toContain('样片与转正片分别收费')
+    await run({ model: modelId, prompt: '云海' })
+    await run({ model: 'kling', prompt: '云海' })
+    await run({ model: 'kling-video:' + modelId, prompt: '云海' })
+    readSettings.mockResolvedValue({
+      ...configured,
+      roles: { video: { providerId: direct.id, modelId } }
+    })
+    await run({ model: '我的中转站:' + modelId, prompt: '云海' })
+    await run({ model: 'relay-api-example-video:' + modelId, prompt: '云海' })
+    expect(generateVideo.mock.calls.map(([request]) => request.providerId)).toEqual([
+      relay.id,
+      relay.id,
+      direct.id,
+      relay.id,
+      relay.id
+    ])
+  })
+
+  it('未绑定时拒绝猜测同名型号的付费来源', async () => {
+    readSettings.mockResolvedValue({ ...configured, roles: {} })
+    await expect(run({ model: modelId, prompt: '云海' })).rejects.toThrow(
+      /kling-video:kling-4.5-preview.*relay-api-example-video:kling-4.5-preview/
+    )
+    expect(generateVideo).not.toHaveBeenCalled()
+  })
+
+  it('公网参考图不走上传，多图保持顺序，样片令牌能用原服务商转正片', async () => {
+    const token = 'relay-api-example-video:kling-4.5-preview:task_1'
+    generateVideo.mockResolvedValueOnce({
+      url: 'https://cdn.example/draft.mp4',
+      job: { id: 'task_1', providerId: relay.id },
+      usage: null,
+      draft: { token, expiresAt: 1893456000000 }
+    })
+    const paths = ['https://cdn.example/b.jpg', 'https://cdn.example/a.png']
+    const draft = await run({
+      prompt: '@image_1 融入 @image_2',
+      resolution: '480p',
+      reference_images: paths.map((path) => ({ path, role: 'reference' }))
+    })
+    expect(generateVideo.mock.calls[0][0]).toMatchObject({
+      ...binding,
+      images: paths.map((url) => ({ url, role: 'reference' }))
+    })
+    expect(isObjectStorageReady).not.toHaveBeenCalled()
+    expect(detailsOf(draft).draft_id).toBe(token)
+    readSettings.mockResolvedValue({
+      ...configured,
+      roles: { video: { providerId: direct.id, modelId } }
+    })
+    await run({ draft_id: token })
+    expect(generateVideo.mock.calls[1][0]).toMatchObject({
+      ...binding,
+      draftId: 'task_1',
+      prompt: '',
+      onSubmitted: expect.any(Function)
+    })
+  })
+
+  it.each([
+    { reference_videos: [join(tmpdir(), 'clip.mp4')] },
+    { reference_audios: ['https://cdn.example/a.mp3'] },
+    { reference_images: [join(tmpdir(), 'a.webp')] },
+    { reference_images: ['data:image/png;base64,YQ=='] },
+    { reference_images: ['http://localhost/a.jpg'] },
+    {
+      reference_images: [
+        join(tmpdir(), 'a.jpg'),
+        { path: join(tmpdir(), 'b.png'), role: 'reference' }
+      ]
+    }
+  ])('不支持的参考素材或组合 %# 在上传前就拒绝', async (args) => {
+    await expect(run({ prompt: '云海', ...args })).rejects.toThrow()
+    expect(isObjectStorageReady).not.toHaveBeenCalled()
+    expect(generateVideo).not.toHaveBeenCalled()
+  })
+
+  it('先检查所有本地图片的格式、体积和尺寸，合规图片才用对象存储公网链接', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'uebox-toapis-kling-'))
+    try {
+      isObjectStorageReady.mockResolvedValue(true)
+      readObjectStorageConfig.mockResolvedValue({ endpoint: 'https://storage.example' })
+      uploadMediaFile.mockResolvedValue({ key: 'first.png' })
+      mediaUrlFor.mockResolvedValue('https://cdn.example/first.png')
+      const first = join(dir, 'first.png')
+      const last = join(dir, 'last.jpg')
+      const sharp = await getSharp()
+      const createImage = (width: number, height: number): Promise<Buffer> =>
+        sharp({ create: { width, height, channels: 3, background: 'black' } })
+          .png()
+          .toBuffer()
+      await writeFile(first, await createImage(300, 750))
+      const frames = {
+        prompt: '推进',
+        reference_images: [first, { path: last, role: 'last_frame' }]
+      }
+      await writeFile(last, 'not an image')
+      await expect(run(frames)).rejects.toThrow(/JPG 或 PNG/)
+      await truncate(last, 30 * 1024 * 1024 + 1)
+      await expect(run(frames)).rejects.toThrow(/30 MB/)
+      for (const [width, height] of [
+        [299, 300],
+        [751, 300]
+      ]) {
+        await writeFile(last, await createImage(width, height))
+        await expect(run(frames)).rejects.toThrow(/宽高/)
+      }
+      expect(uploadMediaFile).not.toHaveBeenCalled()
+      expect(generateVideo).not.toHaveBeenCalled()
+      await run({ prompt: '推进', reference_images: [first] })
+      expect(uploadMediaFile).toHaveBeenCalledOnce()
+      expect(generateVideo.mock.calls[0][0]).toMatchObject({
+        ...binding,
+        images: [{ url: 'https://cdn.example/first.png', role: 'first_frame' }]
+      })
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })
 

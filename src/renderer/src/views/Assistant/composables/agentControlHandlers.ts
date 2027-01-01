@@ -59,7 +59,9 @@ export function isAgentNetworkError(data: { message: string; code?: string }): b
 const STARTUP_ERROR_COPY: Record<string, string> = {
   SESSION_BUSY: 'assistant.agentMode.sessionBusy',
   MODEL_NOT_CONFIGURED: 'assistant.agentMode.modelNotConfigured',
-  PROMPT_TOO_LARGE: 'assistant.agentMode.promptTooLarge'
+  PROMPT_TOO_LARGE: 'assistant.agentMode.promptTooLarge',
+  CODEX_NOT_INSTALLED: 'assistant.agentMode.codexNotInstalled',
+  CODEX_COMMAND_UNSUPPORTED: 'assistant.agentMode.codexCommandUnsupported'
 } satisfies Record<AgentStartRejectionCode, string>
 
 /**

@@ -9,6 +9,8 @@
  */
 
 import { EMBEDDING_MODEL_HINT } from '../../shared/aiProvider'
+import { relayImageSpec } from '../../shared/relayImageModels'
+import { relayVideoSpec } from './relayVideoModels'
 
 export type ListedModelCategory = 'chat' | 'image' | 'embedding' | 'rerank' | 'video' | 'audio'
 
@@ -27,11 +29,13 @@ const NAME_CATEGORY: Array<[RegExp, ListedModelCategory]> = [
     /image|dall-e|flux|seedream|imagen|midjourney|stable-diffusion|\bsdxl\b|kolors|cogview/i,
     'image'
   ],
-  [/sora|\bveo-?\d|seedance|kling|hailuo|cogvideo/i, 'video'],
+  [/sora|\bveo-?\d|seedance|kling|hailuo|cogvideo|\bmuse-video-2\b/i, 'video'],
   [/tts|whisper|transcribe|\bspeech/i, 'audio']
 ]
 
 export function listedModelCategory(id: string, endpoints?: unknown): ListedModelCategory {
+  if (relayImageSpec(id)) return 'image'
+  if (relayVideoSpec(id)) return 'video'
   const types = Array.isArray(endpoints) ? endpoints.map(String) : []
   if (types.length > 0) {
     // 只要有一个端点不是生图/向量/重排/视频，它就能对话

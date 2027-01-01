@@ -19,7 +19,7 @@ describe('InputComposer Agent model selector', () => {
     expect(modelSelector).toBeLessThan(voiceButton)
     expect(composer.slice(rightTools, modelSelector)).toContain('v-if="!isImageGenerationMode"')
     expect(composer).toContain('class="mode-dropdown agent-model-dropdown"')
-    expect(composer).toContain('class="mode-option agent-model-option"')
+    expect(composer).toContain('<AgentModelList')
   })
 
   it('任务执行中锁住切换，选择后同时刷新思考档位', () => {
@@ -51,14 +51,7 @@ describe('InputComposer Agent model selector', () => {
   })
 
   it('测过用不了的模型置灰并写明原因，但仍可点（点了会重测）；体检记录读不到不拖垮列表', () => {
-    expect(composer).toContain('unusable: agentOptionVerdict(option)')
-    expect(composer).toContain("t('aiProvider.simple.optionFail')")
-    expect(composer).toContain("t('aiProvider.simple.optionNoTools')")
-    const option = composer.slice(
-      composer.indexOf('class="mode-option agent-model-option"'),
-      composer.indexOf('@click="selectAgentModel(option)"')
-    )
-    expect(option).not.toContain(':disabled')
+    expect(composer).toContain(':verdict-of="agentOptionVerdict"')
     expect(composer).toMatch(
       /\.then\(\(\) => aiProviderAPI\.checkups\(\)\)\s+\.catch\(\(\) => \[\]\)/
     )

@@ -30,7 +30,7 @@ import { generateImages } from '../../../ai/imageGeneration'
 import { readSettings } from '../../../ai/store'
 import { saveAIGCAssetFromBuffer } from '../../../services/aigc/assetSaver'
 import { describeMissingModel, listImageModels, pickImageModel } from './imageModels'
-import { loadReferenceImages } from './references'
+import { IMAGE_REFERENCE_BUDGET, loadReferenceImages } from './references'
 import type { AiProviderSettings } from '../../../ai/types'
 
 /**
@@ -79,24 +79,43 @@ const GenerateImageInput = z.object({
     .optional()
     .describe(
       '目标像素尺寸，填写 "宽x高"（单位：像素，使用小写英文字母 x），例如 "1024x1024"。' +
-        '不要填写 "1K" / "2K" / "4K" 等档位：部分接口会忽略它们，按默认低分辨率出图。' +
+        '图片中转支持按型号指定档位（如 "1K"、"2K"、"4K"、"8K"）和比例；只支持比例的型号省略 size。' +
         '用户要求 4K 时，结合画面比例填写具体像素，例如 16:9 横图 "3840x2160"、' +
         '1:1 方图 "4096x4096"、2:1 全景图 "3840x1920"；同时填写 aspect_ratio 时应与宽高一致。' +
         '不填使用模型默认尺寸。部分厂商会调整到支持的尺寸或档位，实际分辨率以生成文件为准'
+    ),
+  quality: z
+    .enum(['auto', 'low', 'medium', 'high'])
+    .optional()
+    .describe('仅在模型支持时指定生图质量。'),
+  transparent: z.boolean().optional().describe('仅支持透明背景的中转型号可用。'),
+  mask_url: z
+    .string()
+    .optional()
+    .describe('中转局部编辑用的公网 PNG 遮罩链接，与第一张原图同尺寸。'),
+  long_image: z
+    .enum(['webpage', 'ecommerce'])
+    .optional()
+    .describe('可灵长图。网页可按序传风格图、主体图，商品详情需要 1–3 张商品图。'),
+  midjourney_action: z
+    .enum(['imagine', 'blend', 'edits'])
+    .optional()
+    .describe(
+      'Midjourney 默认 imagine。blend 混合 2–4 张参考图，不发送文字。edits 编辑带透明区域的 PNG。每次可能返回多张。'
     ),
   seed: z
     .number()
     .int()
     .optional()
     .describe(
-      '可选随机种子。当前仅 siliconflow-images / ark-images / modelscope-images 适配器传递，其他适配器不发送。' +
+      '可选随机种子。仅用于支持此参数的型号，例如中转 Seedream 5.0 普通版、Midjourney。' +
         '不能保证构图或身份不变；迭代应带上用户认可的图，并重申保留项'
     ),
   model: z
     .string()
     .optional()
     .describe(
-      '指定生图模型 id（可以只写片段）。不填就用用户在偏好设置里绑定给「生图」的那个 —— ' +
+      '指定模型 id 或「来源名:模型 id」，同名时写明来源。不填就用用户在偏好设置里绑定给「生图」的那个 —— ' +
         '默认不填，除非用户点名要某个模型'
     ),
   name: z.string().optional().describe('存进素材库时的文件名（不含扩展名）。不填按提示词截一段')
@@ -192,12 +211,20 @@ export function createGenerateImageTool(): UnrealAgentTool<GeneratedImageDetails
 要用进 Godot 工程，把文件交给 import_to_project（如放到 \`res://art/\`）；游戏内的精灵和瓦片优先用 gen_sprite / gen_tileset。`,
     input: GenerateImageInput,
     execute: async (args, ctx) => {
-      // 参考图先读 —— 路径写错、文件不在，早一步报出来比等厂商那边超时强
-      const references = await loadReferenceImages(args.reference_images ?? [])
+      // 遮罩依赖原图尺寸，局部编辑依赖透明通道，不能提前缩小或转成 JPEG。
+      const preserveOriginal = args.midjourney_action === 'edits' || !!args.mask_url
+      const references = await loadReferenceImages(
+        args.reference_images ?? [],
+        preserveOriginal
+          ? { ...IMAGE_REFERENCE_BUDGET, maxBytes: Number.MAX_SAFE_INTEGER }
+          : undefined
+      )
 
       const settings = await readSettings()
       const available = listImageModels(settings)
-      const chosen = args.model ? pickImageModel(available, args.model) : undefined
+      const chosen = args.model
+        ? pickImageModel(available, args.model, settings.roles.image)
+        : undefined
       if (args.model && !chosen) {
         return { isError: true, text: describeMissingModel(available, args.model) }
       }
@@ -215,6 +242,11 @@ export function createGenerateImageTool(): UnrealAgentTool<GeneratedImageDetails
         ...(chosen ? { providerId: chosen.providerId, modelId: chosen.modelId } : {}),
         ...(args.size ? { size: args.size } : {}),
         ...(args.aspect_ratio ? { aspectRatio: args.aspect_ratio } : {}),
+        ...(args.quality ? { quality: args.quality } : {}),
+        ...(args.transparent ? { transparent: true } : {}),
+        ...(args.mask_url ? { maskUrl: args.mask_url } : {}),
+        ...(args.long_image ? { longImage: args.long_image } : {}),
+        ...(args.midjourney_action ? { midjourneyAction: args.midjourney_action } : {}),
         ...(typeof args.seed === 'number' ? { seed: args.seed } : {}),
         ...(references.length > 0 ? { referenceImages: references } : {}),
         ...(ctx.signal ? { signal: ctx.signal } : {})

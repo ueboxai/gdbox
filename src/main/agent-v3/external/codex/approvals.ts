@@ -1,0 +1,298 @@
+/**
+ * Codex 停下来问人的几种请求 → 盒子的审批卡片、提问卡片，再把答复翻回去。
+ *
+ * 能不能做由 Codex 自己的审批策略和沙盒判断（见 `permissionsFor`），这里不另加一套规则，
+ * 只处理它决定要问的那些。用户中途换了档位则当场生效：切到只读一律拒，切到全部放行一律批。
+ */
+
+import type { AgentQuestion } from '../../../../shared/agentQuestion'
+import { DELEGATED_ANSWER } from '../../../../shared/agentQuestion'
+import type { ApprovalRequest, ApprovalVerdict } from '../../core/approval'
+import type { QuestionOutcome, QuestionRequest } from '../../host/questionChannel'
+
+import type {
+  CodexApprovalPolicy,
+  CodexItem,
+  CodexSandboxMode,
+  CodexSandboxPolicy,
+  CodexServerRequest
+} from './protocol'
+import { BOX_MCP_SERVER, toolCallsOf, unwrapShell } from './translate'
+
+export type CodexPermissionMode = 'read-only' | 'ask' | 'auto-edit' | 'yolo'
+
+export interface CodexPermissions {
+  approvalPolicy: CodexApprovalPolicy
+  sandbox: CodexSandboxMode
+  sandboxPolicy: CodexSandboxPolicy
+}
+
+/** 盒子的权限档位 → Codex 自带的审批策略和沙盒 */
+export function permissionsFor(mode: CodexPermissionMode): CodexPermissions {
+  switch (mode) {
+    case 'yolo':
+      return {
+        approvalPolicy: 'never',
+        sandbox: 'danger-full-access',
+        sandboxPolicy: { type: 'dangerFullAccess' }
+      }
+    case 'auto-edit':
+      return {
+        approvalPolicy: 'on-request',
+        sandbox: 'workspace-write',
+        sandboxPolicy: {
+          type: 'workspaceWrite',
+          writableRoots: [],
+          networkAccess: false,
+          excludeTmpdirEnvVar: false,
+          excludeSlashTmp: false
+        }
+      }
+    // 只读和「每次都问」在 Codex 里是同一套设置，差别在问过来之后：只读一律拒
+    default:
+      return {
+        approvalPolicy: 'untrusted',
+        sandbox: 'read-only',
+        sandboxPolicy: { type: 'readOnly', networkAccess: false }
+      }
+  }
+}
+
+export interface CodexApprovalDeps {
+  sessionId: string
+  /** 每次现读：用户可能在这一轮中途换档 */
+  mode: () => CodexPermissionMode
+  itemById: (id: string) => CodexItem | undefined
+  requestApproval: (req: ApprovalRequest, signal?: AbortSignal) => Promise<ApprovalVerdict>
+  requestQuestion: (req: QuestionRequest, signal?: AbortSignal) => Promise<QuestionOutcome>
+  signal: AbortSignal
+}
+
+type Asked = Pick<ApprovalRequest, 'toolCallId' | 'toolName' | 'args' | 'allowAlways'> &
+  Partial<Pick<ApprovalRequest, 'risk' | 'namespace'>>
+
+async function ask(deps: CodexApprovalDeps, asked: Asked): Promise<ApprovalVerdict> {
+  const mode = deps.mode()
+  if (mode === 'read-only') return 'reject'
+  if (mode === 'yolo') return 'approve'
+  return deps.requestApproval(
+    {
+      sessionId: deps.sessionId,
+      namespace: 'codex',
+      risk: 'mutating',
+      // 「以后都允许」记的是盒子自己的名单，管不到 Codex
+      allowForever: false,
+      ...asked
+    },
+    deps.signal
+  )
+}
+
+const record = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}
+
+const withReason = (args: Record<string, unknown>, reason: unknown): Record<string, unknown> =>
+  typeof reason === 'string' && reason.trim() ? { reason, ...args } : args
+
+export async function answerCodexRequest(
+  request: CodexServerRequest,
+  deps: CodexApprovalDeps
+): Promise<unknown> {
+  const { params } = request
+  switch (request.method) {
+    case 'item/commandExecution/requestApproval': {
+      const decisions = params.availableDecisions
+      const verdict = await ask(deps, {
+        toolCallId: String(params.approvalId ?? params.itemId),
+        toolName: 'run_shell_command',
+        risk: 'destructive',
+        args: withReason(
+          {
+            command: unwrapShell(String(params.command ?? '')),
+            ...(params.cwd ? { cwd: params.cwd } : {})
+          },
+          params.reason
+        ),
+        allowAlways: Array.isArray(decisions) ? decisions.includes('acceptForSession') : true
+      })
+      return { decision: decisionOf(verdict) }
+    }
+    case 'item/fileChange/requestApproval': {
+      const item = deps.itemById(String(params.itemId))
+      const calls = item ? toolCallsOf(item) : []
+      const verdict = await ask(deps, {
+        toolCallId: String(params.itemId),
+        toolName: calls.length === 1 ? calls[0].toolName : 'edit_local_file',
+        args: withReason(
+          calls.length === 1
+            ? calls[0].args
+            : {
+                path: calls.map((call) => call.args.path).join('\n'),
+                diff: calls.map((call) => `${call.args.path}\n${call.args.diff ?? ''}`).join('\n\n')
+              },
+          params.reason
+        ),
+        allowAlways: true
+      })
+      return { decision: decisionOf(verdict) }
+    }
+    case 'item/permissions/requestApproval': {
+      const verdict = await ask(deps, {
+        toolCallId: String(params.itemId),
+        toolName: 'codex_permissions',
+        risk: 'destructive',
+        args: withReason({ permissions: params.permissions }, params.reason),
+        allowAlways: true
+      })
+      return verdict === 'reject'
+        ? { permissions: {}, scope: 'turn' }
+        : { permissions: params.permissions, scope: verdict === 'approve' ? 'turn' : 'session' }
+    }
+    case 'item/tool/requestUserInput':
+      return answerUserInput(request, deps)
+    case 'mcpServer/elicitation/request':
+      return answerElicitation(request, deps)
+    default:
+      throw new Error(`Unsupported request: ${request.method}`)
+  }
+}
+
+function decisionOf(verdict: ApprovalVerdict): 'accept' | 'acceptForSession' | 'decline' {
+  if (verdict === 'reject') return 'decline'
+  return verdict === 'approve' ? 'accept' : 'acceptForSession'
+}
+
+interface UserInputQuestion {
+  id: string
+  header?: string
+  question?: string
+  isSecret?: boolean
+  options?: Array<{ label: string; description?: string }> | null
+}
+
+async function answerUserInput(
+  request: CodexServerRequest,
+  deps: CodexApprovalDeps
+): Promise<unknown> {
+  const questions = (request.params.questions as UserInputQuestion[] | undefined) ?? []
+  // 密码、密钥不经过聊天卡片，它会留在对话记录里
+  if (questions.length === 0 || questions.some((question) => question.isSecret)) {
+    return { answers: {} }
+  }
+  const outcome = await deps.requestQuestion(
+    {
+      sessionId: deps.sessionId,
+      toolCallId: String(request.params.itemId),
+      questions: questions.map((question) => ({
+        header: question.header ?? '',
+        question: question.question ?? '',
+        multiSelect: false,
+        options: (question.options ?? []).map((option) => ({
+          label: option.label,
+          description: option.description ?? ''
+        }))
+      }))
+    },
+    deps.signal
+  )
+  const answers: Record<string, { answers: string[] }> = {}
+  if (outcome.action === 'accept') {
+    questions.forEach((question, index) => {
+      const answer = outcome.answers?.[index]
+      if (answer && answer !== DELEGATED_ANSWER) answers[question.id] = { answers: [answer] }
+    })
+  }
+  return { answers }
+}
+
+interface FormField {
+  type?: string
+  title?: string
+  description?: string
+  enum?: string[]
+  enumNames?: string[]
+  oneOf?: Array<{ const: string; title?: string }>
+  items?: { enum?: string[]; anyOf?: Array<{ const: string; title?: string }> }
+}
+
+/** 表单字段的可选值：`label` 给人看，`value` 回给对方 */
+function fieldChoices(field: FormField): Array<{ value: unknown; label: string }> {
+  if (field.type === 'boolean') {
+    return [
+      { value: true, label: 'Yes' },
+      { value: false, label: 'No' }
+    ]
+  }
+  const titled = field.oneOf ?? field.items?.anyOf
+  if (titled)
+    return titled.map((option) => ({ value: option.const, label: option.title ?? option.const }))
+  return (field.enum ?? field.items?.enum ?? []).map((value, index) => ({
+    value,
+    label: field.enumNames?.[index] ?? value
+  }))
+}
+
+const CANCELLED = { action: 'cancel', content: null, _meta: null }
+
+/**
+ * MCP 服务的询问。两种用途走的是同一个请求：
+ * 表单是空的 = 「能不能调这个工具」，画成审批；有字段 = 真的在问用户，画成提问。
+ */
+async function answerElicitation(
+  request: CodexServerRequest,
+  deps: CodexApprovalDeps
+): Promise<unknown> {
+  const { params } = request
+  const toolCallId = `codex-elicitation-${request.id}`
+  const schema = record(params.requestedSchema)
+  if (params.mode === 'url' || schema.type !== 'object') return CANCELLED
+
+  const fields = Object.entries(record(schema.properties)) as Array<[string, FormField]>
+  if (fields.length === 0) {
+    const meta = record(params._meta)
+    const persist = [meta.persist].flat()
+    const server = String(params.serverName ?? '')
+    const tool = typeof meta.tool_name === 'string' ? meta.tool_name : ''
+    const verdict = await ask(deps, {
+      toolCallId,
+      toolName: server === BOX_MCP_SERVER && tool ? tool : `mcp_${server}_${tool}`,
+      args: tool ? record(meta.tool_params) : { message: params.message },
+      allowAlways: persist.includes('session')
+    })
+    if (verdict === 'reject') return { action: 'decline', content: null, _meta: null }
+    return {
+      action: 'accept',
+      content: {},
+      _meta: verdict === 'approve' ? null : { persist: 'session' }
+    }
+  }
+
+  const questions = fields.map(([name, field]): AgentQuestion => {
+    const text = field.description ?? field.title ?? name
+    return {
+      header: (field.title ?? name).slice(0, 12),
+      question: fields.length === 1 ? String(params.message ?? text) : text,
+      multiSelect: field.type === 'array',
+      options: fieldChoices(field).map((choice) => ({ label: choice.label, description: '' }))
+    }
+  })
+  const outcome = await deps.requestQuestion(
+    { sessionId: deps.sessionId, toolCallId, questions },
+    deps.signal
+  )
+  if (outcome.action !== 'accept') return { ...CANCELLED, action: outcome.action }
+  const content: Record<string, unknown> = {}
+  fields.forEach(([name, field], index) => {
+    const answer = outcome.answers?.[index]
+    if (!answer || answer === DELEGATED_ANSWER) return
+    const choices = fieldChoices(field)
+    const valueOf = (label: string): unknown =>
+      choices.find((choice) => choice.label === label)?.value ?? label
+    if (field.type === 'array') content[name] = answer.split(', ').map(valueOf)
+    else if (field.type === 'number' || field.type === 'integer') content[name] = Number(answer)
+    else content[name] = valueOf(answer)
+  })
+  return { action: 'accept', content, _meta: null }
+}

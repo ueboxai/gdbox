@@ -81,6 +81,7 @@ import {
 } from '@phosphor-icons/vue'
 import type { Component } from 'vue'
 import { spotlightAPI } from '@renderer/api/spotlight'
+import { HOLD_TAP_THRESHOLD_MS, useHoldWatch } from '@renderer/composables/useHoldWatch'
 import { useVoiceDictation } from '@renderer/composables/useVoiceDictation'
 import { useAIConfigStore } from '@renderer/store/modules/aiConfig'
 import { readVoiceMicrophoneDeviceId } from '@renderer/views/MiniChat/composables/miniVoiceAutoPlay'
@@ -156,38 +157,15 @@ let submitRound = 0
  * 两秒倒计时。长短的分界见 `HOLD_TAP_THRESHOLD_MS`。
  */
 
-/**
- * 按下到松开短于这么久，当成「点一下」而不是「按住说话」。
- *
- * 350ms 是「手指没停就弹起来」和「有意按住」之间比较稳的一条线：人有意按住
- * 最短也有半秒，而无意识的一按通常一百多毫秒。
- *
- * 给小了的代价是点一下被当成按住 —— 那会当场提交一句没说完的话（多半是空的）；
- * 给大了的代价只是按住说话的人头 350 毫秒说的话走的是 VAD 那条路，照样收得到。
- * 两边不对称，所以宁可给大。
- */
-const HOLD_TAP_THRESHOLD_MS = 350
-
-/**
- * 超过这么久没收到「还按着」的信号，就当松手了。
- *
- * 只在 keyup 收不到时才走到（窗口没抢到焦点）。比主进程那边的重复窗口
- * （1100ms，盖住系统里最慢那档首次重复延迟）再宽一点：主进程判「还是同一次按住」
- * 用的是它，这边判「松手了」要晚于它，否则会出现「主进程还认为按着、界面已经发出去了」。
- */
-const HOLD_RELEASE_GRACE_MS = 1_300
-
-/**
- * 正按着热键。松手（或兜底超时）时置假。
- *
- * 用 `ref` 是因为状态条要跟着它变：按着的时候说「松开即发送」，
- * 点一下那条路说「说完自动提交」—— 两句话指向的操作完全不同。
- */
-const holdingHint = ref(false)
-let holdStartedAt = 0
-/** 最后一次收到「还按着」的时刻。收不到 keyup 时靠它判按了多久（见 `releaseHold`） */
-let lastHoldSignalAt = 0
-let holdTimer: ReturnType<typeof setTimeout> | null = null
+const hold = useHoldWatch({
+  onKeyUp: () => spotlightAPI.holdReleased(),
+  // 短按走原来那条路（继续听 + VAD + 两秒倒计时）；长按就是「按住说话」，当场收尾并把话交出去
+  onRelease: (heldMs) => {
+    if (heldMs >= HOLD_TAP_THRESHOLD_MS) void submitHeld()
+  }
+})
+/** 状态条要跟着它变：按着的时候说「松开即发送」，点一下那条路说「说完自动提交」 */
+const holdingHint = hold.holding
 
 const dictation = useVoiceDictation({
   // 和语音通话读同一个偏好。不带的话浏览器给系统默认设备，用户挑的那个麦白挑了。
@@ -295,7 +273,7 @@ async function submitDictated(): Promise<void> {
 async function endDictation(): Promise<void> {
   submitRound += 1
   clearSubmitCountdown()
-  releaseHoldWatch()
+  hold.cancel()
   submitArmed = false
   dictating.value = false
   if (dictation.state.value === 'idle') return
@@ -324,66 +302,13 @@ async function beginDictation(): Promise<void> {
   if (failure === 'vendor-unsupported') {
     dictationNotice.value = t('spotlightWindow.dictation.vendorUnsupported')
   }
+  if (failure === 'model-missing') {
+    dictationNotice.value = t('spotlightWindow.dictation.modelMissing')
+  }
+  if (failure === 'model-downloading') {
+    dictationNotice.value = t('spotlightWindow.dictation.modelDownloading')
+  }
   // 其余几类 `start` 已经通过 onError 把话说清楚了，这里不再覆盖它
-}
-
-/** 开始盯着「还按着没有」。热键唤起时调一次 */
-function watchHold(): void {
-  releaseHoldWatch()
-  holdingHint.value = true
-  holdStartedAt = Date.now()
-  lastHoldSignalAt = holdStartedAt
-  armHoldTimeout()
-  // 捕获阶段：别让输入框自己的处理把这一下吃掉
-  window.addEventListener('keyup', onHoldKeyUp, true)
-}
-
-function armHoldTimeout(): void {
-  if (holdTimer) clearTimeout(holdTimer)
-  // 兜底闹钟响 = 收不到 keyup、重复也不来了。按了多久只能按最后一次「还按着」算 ——
-  // 拿「现在」算的话，一次轻点也会被算成按了 1.3 秒，当成按住说话在半句处收麦
-  holdTimer = setTimeout(() => releaseHold(lastHoldSignalAt), HOLD_RELEASE_GRACE_MS)
-}
-
-function releaseHoldWatch(): void {
-  holdingHint.value = false
-  if (holdTimer) clearTimeout(holdTimer)
-  holdTimer = null
-  window.removeEventListener('keyup', onHoldKeyUp, true)
-}
-
-/**
- * 任意一个键弹起来就算松手。
- *
- * **不去认「是不是 Q」**：热键是用户自己配的，渲染层不知道它是哪个组合。
- * 而按住说话期间用户不会在键盘上干别的，所以「第一个弹起来的键」就是
- * 这个和弦里的某一个 —— 实测先到的是 `up q`，然后才是 `up Alt`。
- */
-function onHoldKeyUp(): void {
-  // 真松手了：告诉主进程，下一次按下立刻算新的一轮，不用等它的重复窗口过去
-  if (holdingHint.value) spotlightAPI.holdReleased()
-  releaseHold()
-}
-
-/** 主进程说还按着（键盘自动重复）。把兜底闹钟往后推 */
-function handleHold(): void {
-  if (!holdingHint.value) return
-  lastHoldSignalAt = Date.now()
-  armHoldTimeout()
-}
-
-/**
- * 松手了。
- *
- * 短按走原来那条路（继续听 + VAD + 两秒倒计时）；长按就是「按住说话」，
- * 当场收尾并把话交出去。
- */
-function releaseHold(releasedAt = Date.now()): void {
-  if (!holdingHint.value) return
-  const heldMs = releasedAt - holdStartedAt
-  releaseHoldWatch()
-  if (heldMs < HOLD_TAP_THRESHOLD_MS) return
-  void submitHeld()
 }
 
 /**
@@ -609,7 +534,7 @@ function handleShow(payload: { dictate: boolean }): void {
   if (payload.dictate) {
     // 先开始盯松手，再开麦：反过来的话，用户按一下就松（短按）时，
     // 那一下 keyup 会落在「还没开始盯」的空档里，于是永远等不到松手
-    watchHold()
+    hold.start()
     void beginDictation()
   } else {
     void endDictation()
@@ -634,7 +559,7 @@ onMounted(() => {
   unsubscribeShow = spotlightAPI.onShow(handleShow)
   unsubscribeHide = spotlightAPI.onHide(handleHide)
   // 键盘自动重复推过来的「还按着」。keyup 收不到时靠它判松手
-  unsubscribeHold = spotlightAPI.onHold(handleHold)
+  unsubscribeHold = spotlightAPI.onHold(hold.signal)
 })
 
 onUnmounted(() => {

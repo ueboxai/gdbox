@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
 
+const storage = vi.hoisted(() => ({ prepare: vi.fn(), urlFor: vi.fn() }))
+vi.mock('../agent-v3/core/promptMedia', () => ({ preparePromptImages: storage.prepare }))
+vi.mock('../services/objectStorage/objectStorageService', () => ({ mediaUrlFor: storage.urlFor }))
+
 vi.mock('electron', () => ({
   app: { getPath: () => '/tmp' },
   safeStorage: {
@@ -140,6 +144,87 @@ beforeEach(() => {
   sent = []
   vi.unstubAllGlobals()
   stubFetch()
+})
+
+describe('图片中转的实际发包', () => {
+  it('混合直链和本地参考图按序发送，仅失败的一张回落到同源上传，拆批不重复上传', async () => {
+    settings.providers[0].baseUrl = 'https://api.toapis.cn/'
+    useModel('gpt-images', 'gpt-image-2')
+    storage.prepare
+      .mockResolvedValueOnce({ refs: [{ key: 'a' }] })
+      .mockRejectedValueOnce(new Error('storage offline'))
+    storage.urlFor.mockResolvedValueOnce('https://cdn.example.org/a.png')
+    stubFetch((url) =>
+      Response.json(
+        url.endsWith('/uploads/images')
+          ? { data: { url: 'https://cdn.example.org/c.png' } }
+          : { data: [{ b64_json: 'AAAA' }] }
+      )
+    )
+    const result = await generateImages({
+      prompt: 'paint',
+      count: 2,
+      referenceImages: ['data:image/png;base64,AQID', 'https://cdn.example.org/b.png', 'BAUG'],
+      size: '4K',
+      aspectRatio: '3:2'
+    })
+    expect(result).toHaveLength(2)
+    expect(storage.prepare).toHaveBeenCalledTimes(2)
+    expect(sent.map((s) => s.url)).toEqual([
+      'https://api.toapis.cn/v1/uploads/images',
+      'https://api.toapis.cn/v1/images/generations',
+      'https://api.toapis.cn/v1/images/generations'
+    ])
+    expect(sent[0].form?.has('file')).toBe(true)
+    for (const req of sent.slice(1))
+      expect(req.json).toEqual({
+        model: 'gpt-image-2',
+        prompt: 'paint',
+        n: 1,
+        resolution: '4k',
+        size: '3:2',
+        reference_images: [
+          'https://cdn.example.org/a.png',
+          'https://cdn.example.org/b.png',
+          'https://cdn.example.org/c.png'
+        ]
+      })
+  })
+  it('兼容网关不借用别家的上传接口，纯链接也不重复上传', async () => {
+    useModel('relay-images', 'muse-image')
+    storage.prepare.mockResolvedValueOnce({ refs: [] })
+    await expect(generateImages({ prompt: 'p', referenceImages: ['AAAA'] })).rejects.toThrow(
+      /上传接口/
+    )
+    expect(sent).toEqual([])
+    settings.providers[0].baseUrl = 'https://gateway.example.com/v1/images/generations/'
+    await generateImages({ prompt: 'p', referenceImages: ['https://cdn.example.org/a.png'] })
+    expect(lastRequest().url).toBe('https://gateway.example.com/v1/images/generations')
+  })
+  it('数量和尺寸错误在任何上传或生成之前被拒绝', async () => {
+    useModel('relay-images', 'flux-kontext-pro')
+    const prepare = storage.prepare.mockClear()
+    await expect(
+      generateImages({ prompt: 'p', referenceImages: ['AAAA', 'BBBB'] })
+    ).rejects.toThrow(/参考图/)
+    await expect(
+      generateImages({ prompt: 'p', referenceImages: ['AAAA'], size: '4K' })
+    ).rejects.toThrow(/分辨率/)
+    await expect(
+      generateImages({ prompt: 'p', referenceImages: ['http://127.0.0.1/photo'] })
+    ).rejects.toThrow(/参考图/)
+    expect(prepare).not.toHaveBeenCalled()
+    expect(sent).toEqual([])
+  })
+  it('多图结果缺失或链接不安全时只保留成功图并报告缺口', async () => {
+    useModel('relay-images', 'minimax-h3-image')
+    const onPartialFailure = vi.fn()
+    stubFetch(() => Response.json({ data: [{ b64_json: 'AQID' }, { url: 'http://127.0.0.1/x' }] }))
+    expect(await generateImages({ prompt: 'p', count: 3, onPartialFailure })).toHaveLength(1)
+    expect(sent).toHaveLength(1)
+    expect(sent[0].json.n).toBe(3)
+    expect(onPartialFailure.mock.calls[0][0]).toHaveLength(2)
+  })
 })
 
 describe('可选参考图上传', () => {
@@ -1423,6 +1508,68 @@ describe('异步任务式的中转站', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('中转任务按提交的来源和鉴权轮询，官方版档位保持在 quality', async () => {
+    useModel('relay-images', 'gemini-nano-banana-3-official')
+    vi.stubEnv('IMAGE_RELAY_TEST_KEY', 'fake')
+    settings.providers[0].apiKey = { kind: 'env', name: 'IMAGE_RELAY_TEST_KEY' }
+    stubTaskGateway([
+      {
+        body: {
+          id: TASK_ID,
+          status: 'completed',
+          result: { data: [{ url: 'https://cdn.example.com/a.png' }] }
+        }
+      }
+    ])
+    try {
+      expect(await settle(generateImages({ prompt: 'p', size: '8K' }))).toHaveLength(1)
+      expect(sent.map((s) => s.url)).toEqual([
+        'https://gateway.example.com/v1/images/generations',
+        POLL_URL
+      ])
+      expect(sent[0].json).toMatchObject({ quality: '8K' })
+      for (const req of sent) expect(req.headers.Authorization).toBe('Bearer fake')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+  it('Midjourney 的独立轮询地址返回所有单图，缺少列表才取四宫格', async () => {
+    useModel('relay-images', 'midjourney')
+    stubTaskGateway([
+      {
+        body: {
+          id: TASK_ID,
+          status: 'completed',
+          grid_image_url: 'https://cdn.example.com/grid.png',
+          image_urls: ['https://cdn.example.com/1.png', 'https://cdn.example.com/2.png']
+        }
+      }
+    ])
+    expect(await settle(generateImages({ prompt: 'p' }))).toHaveLength(2)
+    expect(sent.map((s) => s.url)).toEqual([
+      'https://gateway.example.com/v1/midjourney/generations/imagine',
+      'https://gateway.example.com/v1/midjourney/' + TASK_ID
+    ])
+    stubTaskGateway([
+      {
+        body: {
+          id: TASK_ID,
+          status: 'completed',
+          grid_image_url: 'https://cdn.example.com/grid.png'
+        }
+      }
+    ])
+    expect(await settle(generateImages({ prompt: 'p' }))).toHaveLength(1)
+  })
+  it('等待用户遮罩的任务带任务号中断，不再扣费重试', async () => {
+    useModel('relay-images', 'midjourney')
+    stubTaskGateway([{ body: { id: TASK_ID, status: 'MODAL', modal_required: true } }])
+    const error = await settleError(generateImages({ prompt: 'p' }))
+    expect(String(error)).toContain('遮罩')
+    expect(String(error)).toContain(TASK_ID)
+    expect(sent).toHaveLength(2)
   })
 
   it('提交只拿到任务号时接着轮询，完成后把图取回来', async () => {

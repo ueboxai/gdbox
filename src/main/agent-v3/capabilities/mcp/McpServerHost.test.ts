@@ -631,7 +631,10 @@ describe('McpServerHost 目标工程', () => {
     projects.length = 0
   })
 
-  async function connected(tools: UnrealAgentTool<never>[] = TOOLS): Promise<Client> {
+  async function connected(
+    tools: UnrealAgentTool<never>[] = TOOLS,
+    headers: Record<string, string> = {}
+  ): Promise<Client> {
     const host = new McpServerHost()
     hosts.push(host)
     const status = await startFetchable(host, tools, {})
@@ -639,7 +642,7 @@ describe('McpServerHost 目标工程', () => {
     clients.push(client)
     await client.connect(
       new StreamableHTTPClientTransport(new URL(status.url!), {
-        requestInit: { headers: { Authorization: `Bearer ${status.token!}` } }
+        requestInit: { headers: { Authorization: `Bearer ${status.token!}`, ...headers } }
       })
     )
     return client
@@ -776,6 +779,25 @@ describe('McpServerHost 目标工程', () => {
     const other = await connected([...TOOLS, openProject])
     expect(JSON.stringify((await callWithTarget(other, undefined)).content)).toContain(
       '目标=undefined'
+    )
+  }, 30_000)
+
+  it('请求头指定了工程：不用先 open_project，路径里的中文也认得', async () => {
+    projects.push({ connectionId: 'conn-a', projectPath: 'D:/Games/Demo', isConnected: true })
+    projects.push({ connectionId: 'conn-b', projectPath: 'D:/游戏/塔防', isConnected: true })
+    const pinned = await connected(TOOLS, {
+      'x-unreal-box-project': encodeURIComponent('D:/游戏/塔防')
+    })
+    expect(JSON.stringify((await callWithTarget(pinned, undefined)).content)).toContain(
+      '目标=conn-b'
+    )
+
+    // 指定的工程没开着：不能改发给旁边开着的那个
+    const offline = await connected(TOOLS, {
+      'x-unreal-box-project': encodeURIComponent('D:/Games/Closed')
+    })
+    expect(JSON.stringify((await callWithTarget(offline, undefined)).content)).toContain(
+      '目标=offline:D:/Games/Closed'
     )
   }, 30_000)
 

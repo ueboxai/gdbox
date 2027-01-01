@@ -171,7 +171,7 @@ describe('内置 Provider 目录', () => {
   /**
    * OpenCode 一个 Key 下混着三种协议，Claude / GPT / Grok / Gemini / MiniMax / Muse
    * 不走 chat/completions。预置进来，用户一选就是 404。
-   * MiniMax M3.1 Flash 例外：上游把它挂在 /openai/v1 端点上。
+   * MiniMax M3.1 Flash、M4 例外：上游把它们挂在 /openai/v1 端点上。
    */
   it('OpenCode Go / Zen 只预置走 chat/completions 的模型', () => {
     for (const id of ['opencode-go', 'opencode-zen']) {
@@ -181,7 +181,7 @@ describe('内置 Provider 目录', () => {
       const wrong = entry.models.filter(
         (m) =>
           /^(claude|gpt|grok|gemini|minimax|muse)-/.test(m.id) &&
-          !m.id.startsWith('minimax-m3.1-flash')
+          !/^minimax-(m3\.1-flash|m4)/.test(m.id)
       )
       expect(
         wrong.map((m) => m.id),

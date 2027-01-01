@@ -97,6 +97,8 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     'spotlight.askAi': '与 AI 对话：{query}',
     'spotlight.askAiDesc': '发送此消息给 AI 助手',
 
+    'codex.historyLost': 'Codex 中已没有此对话的记录，本轮从头开始',
+
     // 内嵌浏览器网页里的右键菜单（原生菜单，渲染层画不了）
     'browser.openLinkInNewTab': '在新标签页中打开链接',
     'browser.openLinkInSystemBrowser': '在默认浏览器中打开链接',
@@ -164,6 +166,8 @@ const STRINGS: Record<Lang, Record<string, string>> = {
 
     'spotlight.askAi': 'Ask the AI: {query}',
     'spotlight.askAiDesc': 'Send this message to the AI assistant',
+
+    'codex.historyLost': 'Codex no longer has this chat. This turn starts from scratch',
 
     'browser.openLinkInNewTab': 'Open link in new tab',
     'browser.openLinkInSystemBrowser': 'Open link in default browser',

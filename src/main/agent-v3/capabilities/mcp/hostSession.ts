@@ -86,6 +86,7 @@ import { createTeamStore } from '../../core/team/teamStore'
 import {
   canChooseModels,
   describeCandidates,
+  describeTrackRecords,
   loadTeamModels,
   pickModel
 } from '../../core/team/teamModels'
@@ -97,7 +98,7 @@ import { readUserInstructions } from '../userInstructions'
 import { createTeamSnapshots } from '../../../ipc/teamSnapshots'
 import { experienceHomeContext } from '../../experience/scheduler'
 import { elicitQuestions } from './elicitQuestions'
-import { ExternalTargetError, normalizeProjectPath, resolveExternalTarget } from './externalTarget'
+import { normalizeProjectPath, pinnedProjectTarget } from './externalTarget'
 import { ensureConnected } from './index'
 import type { McpSessionRequest, McpSessionSetup } from './McpServerHost'
 
@@ -188,22 +189,6 @@ function buildMcpInstructions(
 }
 
 /**
- * 外部团队的工程 → 执行流上的目标。
- *
- * 编辑器连着就认那条连接。没连着也不能留空：留空的话「恰好一个连接就回退」那条路会把
- * 编辑器命令发进旁边另一个连着的工程。给一个认不出来的 id 加上工程路径，编辑器连上时
- * `getTargetConnectionId()` 会按路径认回来，连不上时报「不存在或已断开」—— 看得见的失败。
- */
-function externalTeamTarget(projectPath: string): TargetProjectRef {
-  try {
-    return resolveExternalTarget({ projectPath }) ?? { projectPath }
-  } catch (error) {
-    if (!(error instanceof ExternalTargetError)) throw error
-    return { connectionId: `offline:${projectPath}`, projectPath }
-  }
-}
-
-/**
  * 装配一条外部会话。
  *
  * 每条 MCP 会话调一次（握手时），之后这条会话的工具清单就定了 —— 和盒子助手
@@ -266,7 +251,9 @@ export async function setupMcpSession(request: McpSessionRequest): Promise<McpSe
     ...(canChooseModels(models)
       ? {
           models: {
-            catalog: describeCandidates(models),
+            catalog: [describeCandidates(models), await describeTrackRecords(models)]
+              .filter(Boolean)
+              .join('\n'),
             resolve: (key: string) => pickModel(models, key)
           }
         }
@@ -287,7 +274,7 @@ export async function setupMcpSession(request: McpSessionRequest): Promise<McpSe
     namespaces: [...new Set(boxTools.map((tool) => tool.unrealBox.namespace))]
       .filter((ns) => ns !== 'core')
       .sort(),
-    resolveTarget: externalTeamTarget,
+    resolveTarget: pinnedProjectTarget,
     hybrid: HYBRID_GATE
   })
   const tools = team.guard([...boxTools, ...team.tools])
@@ -408,7 +395,7 @@ function hybridEngine(record: ExternalTeamRecord): HybridEngine {
     ...(sessionProject ? { sessionProject } : {}),
     ...(others.length ? { outOfScopeProjects: others } : {}),
     runtime,
-    ...(record.projectPath ? { target: externalTeamTarget(record.projectPath) } : {})
+    ...(record.projectPath ? { target: pinnedProjectTarget(record.projectPath) } : {})
   }
 }
 
@@ -454,7 +441,7 @@ async function startHybridHost(
       runWithEditorScreenshotScope(EDITOR_SCREENSHOT_DEFAULT, () =>
         runWithEditorKey(() =>
           current.projectPath && !getCallTargetProjectPath()
-            ? runWithTargetConnectionId(externalTeamTarget(current.projectPath), fn)
+            ? runWithTargetConnectionId(pinnedProjectTarget(current.projectPath), fn)
             : fn()
         )
       ),
@@ -500,7 +487,7 @@ async function setupProducerSession(): Promise<McpSessionSetup> {
       ),
     snapshots: createTeamSnapshots(),
     namespaces,
-    resolveTarget: externalTeamTarget,
+    resolveTarget: pinnedProjectTarget,
     hybrid: HYBRID_GATE,
     hosted: {
       brief: async (record) => {
@@ -510,7 +497,7 @@ async function setupProducerSession(): Promise<McpSessionSetup> {
             objective: record.objective,
             workspaceDir: registry.dirsFor(record.id).workspaceDir,
             hybrid: { teamId: record.id }
-          }).trimStart() + hybridHireCatalog(models)
+          }).trimStart() + (await hybridHireCatalog(models))
         )
       }
     }

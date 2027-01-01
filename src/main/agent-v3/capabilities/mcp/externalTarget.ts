@@ -205,3 +205,19 @@ function resolveByProjectPath(projectPath: string): TargetProjectRef {
   // 它靠这个路径认回新连接（见 core/projectTargetContext.ts）
   return { connectionId: candidates[0].connectionId, projectPath: candidates[0].projectPath }
 }
+
+/**
+ * 钉住的工程 → 执行流上的目标。
+ *
+ * 编辑器连着就认那条连接。没连着也不能留空：留空的话「恰好一个连接就回退」那条路会把
+ * 编辑器命令发进旁边另一个连着的工程。给一个认不出来的 id 加上工程路径，编辑器连上时
+ * `getTargetConnectionId()` 会按路径认回来，连不上时报「不存在或已断开」—— 看得见的失败。
+ */
+export function pinnedProjectTarget(projectPath: string): TargetProjectRef {
+  try {
+    return resolveExternalTarget({ projectPath }) ?? { projectPath }
+  } catch (error) {
+    if (!(error instanceof ExternalTargetError)) throw error
+    return { connectionId: `offline:${projectPath}`, projectPath }
+  }
+}

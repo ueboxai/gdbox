@@ -1,7 +1,10 @@
 import { resolveApiKey } from './credentials'
 import { ModelNotConfiguredError } from './resolveModel'
 import { readSettings } from './store'
-import type { VideoApi } from '../../shared/aiProvider'
+import { isPublicVideoUrl, relayOnlyOption, relayVideoProblem } from './relayVideo'
+import { RELAY_KLING, SEEDANCE_DRAFT } from './relayVideoModels'
+import { relayVideoRequest } from './relayVideoRequest'
+import { isKnownMediaRelay, type VideoApi } from '../../shared/aiProvider'
 import type { ModelConfig, ProviderConfig } from './types'
 import {
   filesOfRole,
@@ -34,9 +37,8 @@ import {
  *
  * ## 参考图收本地文件
  *
- * 两家都接受 `data:image/...;base64,...`（方舟文档明写这一条，MiniMax 只是
- * 建议大文件走直链）。所以「白盒截图 → 生成视频」这条路是通的 ——
- * 上层用 `tools/aigc/references.ts` 把本地路径读成 data URI，与生图共用一份。
+ * 方舟、MiniMax 和可灵能接收内联图片。视频中转只接收公网链接，
+ * 上层工具通过用户配置的对象存储处理本地参考素材。
  *
  * ## 参考视频 / 参考音频（方舟 Seedance 2.x 全模态参考）
  *
@@ -251,10 +253,23 @@ export class VideoNoOutputError extends Error {
  * 用档而不是像素：各家的档名不一样（方舟是 `480p/720p/1080p`，MiniMax 是
  * `480P/768P/2K`），换算留在适配器里。
  */
-export type VideoResolution = '480p' | '720p' | '1080p' | '2k'
+type DirectResolution = '480p' | '720p' | '1080p' | '2k'
+export type VideoResolution = DirectResolution | '360p' | '512p' | '540p' | '768p' | '4k'
 
 /** 宽高比。`adaptive` 表示交给厂商按输入自己定 */
-export type VideoRatio = 'adaptive' | '21:9' | '16:9' | '4:3' | '1:1' | '3:4' | '9:16'
+export type VideoRatio =
+  | 'adaptive'
+  | '21:9'
+  | '16:9'
+  | '4:3'
+  | '1:1'
+  | '3:4'
+  | '9:16'
+  | '3:2'
+  | '2:3'
+  | '5:4'
+  | '4:5'
+  | '9:21'
 
 /**
  * 参考图的用法。
@@ -262,15 +277,13 @@ export type VideoRatio = 'adaptive' | '21:9' | '16:9' | '4:3' | '1:1' | '3:4' | 
  * 这一位不能省：同一张图当「首帧」还是当「风格参考」，出来的东西完全不同，
  * 而两家都是靠 `role` 区分的。
  */
-export type VideoImageRole = 'first_frame' | 'last_frame' | 'reference'
+export type VideoImageRole = 'first_frame' | 'last_frame' | 'reference' | 'keyframe'
 
 export interface VideoImageInput {
   /**
    * 公网直链或 `data:` URI。
    *
-   * **两家都收 base64**（方舟文档明写 `data:image/<格式>;base64,<编码>`，
-   * MiniMax 只是建议大文件走直链）。所以本地截图能直接用 ——
-   * 「白盒截图 → 生成视频」这条路不需要用户先把图传到公网上去。
+   * 视频中转只收公网链接，其他直连协议可用 data URI。
    *
    * 直链不计入请求体，base64 计入，见 `MAX_INLINE_PAYLOAD_BYTES`。
    */
@@ -289,26 +302,36 @@ export type VideoReferenceUrl = string
 export type AudioReferenceUrl = string
 
 export interface GenerateVideoRequest {
-  /** 提示词。**必填** —— 各家都不接受只有图没有文字的请求 */
+  /** 除样片转正片以外必填。 */
   prompt: string
   /** 参考图。不给就是文生视频 */
   images?: VideoImageInput[]
-  /** 参考视频（全模态参考）。只有方舟有 */
+  /** 参考视频（全模态参考）。 */
   videos?: VideoReferenceUrl[]
-  /** 参考音频（全模态参考）。只有方舟有 */
+  /** 参考音频（全模态参考）。 */
   audios?: AudioReferenceUrl[]
+  /** 支持分镜文件的型号接收 PDF，万相 3.0 还可使用一条公开网页。 */
+  documents?: string[]
+  referenceLink?: string
+  videoMode?: 'edit' | 'extend'
+  /** Grok 混音或续写的源任务。提交前与当前服务商核对。 */
+  sourceJobId?: string
+  keepOriginalSound?: boolean
+  draft?: boolean
+  shots?: Array<{ prompt: string; duration: number }>
+  subjects?: Array<{ name: string; images: number[] }>
   providerId?: string
   modelId?: string
   /** 时长（秒）。不给时 MiniMax 会用缺省 5，方舟交给模型自己定 */
   duration?: number
   resolution?: VideoResolution
   ratio?: VideoRatio
-  /** 生成有声视频。方舟支持，MiniMax 不支持这个开关 */
+  /** 生成有声视频。 */
   audio?: boolean
   /** 随机种子 */
   seed?: number
   /**
-   * 把一条 480p 样片转成 1080p 正片（只有可灵 4.5 Preview 有）。给了它就不收提示词和
+   * 把一条 480p 样片转成可灵 4.5 或 Seedance 2.5 正片。给了它就不收提示词和
    * 其余参数 —— 画面、时长、比例都沿用样片。
    */
   draftId?: string
@@ -317,6 +340,8 @@ export interface GenerateVideoRequest {
 
 /** 一次已经提交出去的任务 */
 export interface VideoJob {
+  /** 有的中转站在任务完成时省略 generation 字段。 */
+  seedanceDraft?: boolean
   /** 任务号。两段共用同一个 */
   id: string
   /**
@@ -394,18 +419,11 @@ export interface GeneratedVideo {
 
 // ── 适配器 ─────────────────────────────────────────────────────────────────
 
-interface AdapterInput {
+interface AdapterInput extends Omit<GenerateVideoRequest, 'providerId' | 'signal'> {
   modelId: string
-  prompt: string
   images: VideoImageInput[]
   videos: VideoReferenceUrl[]
   audios: AudioReferenceUrl[]
-  duration?: number
-  resolution?: VideoResolution
-  ratio?: VideoRatio
-  audio?: boolean
-  seed?: number
-  draftId?: string
 }
 
 interface HttpRequest {
@@ -423,7 +441,7 @@ interface JobProgress {
   url?: string
   usage?: number | null
   /** 产物是可以转正片的样片时，样片 ID 和截止时间 */
-  draft?: { id: string; expiresAt: number | null }
+  draft?: { id: string; modelId?: string; expiresAt: number | null }
 }
 
 interface VideoAdapter {
@@ -433,7 +451,7 @@ interface VideoAdapter {
   /** 从提交响应里取任务号。取不到返回 null */
   job(payload: unknown): VideoJob | null
   poll(job: VideoJob): HttpRequest
-  progress(payload: unknown): JobProgress
+  progress(payload: unknown, job: VideoJob): JobProgress
 }
 
 /**
@@ -460,7 +478,7 @@ function contentArray(
 }
 
 /** 各家把我们的分辨率档叫什么 */
-const ARK_RESOLUTION: Readonly<Record<VideoResolution, string>> = Object.freeze({
+const ARK_RESOLUTION: Readonly<Partial<Record<VideoResolution, string>>> = Object.freeze({
   '480p': '480p',
   '720p': '720p',
   '1080p': '1080p',
@@ -468,7 +486,7 @@ const ARK_RESOLUTION: Readonly<Record<VideoResolution, string>> = Object.freeze(
   '2k': '2k'
 })
 
-const MINIMAX_RESOLUTION: Readonly<Record<VideoResolution, string>> = Object.freeze({
+const MINIMAX_RESOLUTION: Readonly<Partial<Record<VideoResolution, string>>> = Object.freeze({
   '480p': '480P',
   // MiniMax 没有 720P，它那一档叫 768P
   '720p': '768P',
@@ -505,6 +523,88 @@ function klingDraftToVideo(input: AdapterInput): HttpRequest {
 
 /** Box Plan（`uebox-tasks`）不走这张表，走共用的任务客户端，见文件末尾 */
 const ADAPTERS: Record<Exclude<VideoApi, 'uebox-tasks'>, VideoAdapter> = {
+  'relay-video': {
+    doc: 'https://docs.toapis.cn/docs/zh/api-reference/videos',
+
+    submit: relayVideoRequest,
+
+    job(payload) {
+      const task = payload as {
+        id?: unknown
+        task_id?: unknown
+        status?: unknown
+        error?: { message?: string }
+      }
+      if (task?.status === 'failed') throw new VideoJobFailedError(task.error?.message ?? '')
+      if (task?.error?.message) throw new VideoRequestError(200, 'submit', task.error.message)
+      const id = task?.id ?? task?.task_id
+      return typeof id === 'string' && id.trim() ? { id: id.trim() } : null
+    },
+
+    poll(job) {
+      return { method: 'GET', path: `/videos/generations/${encodeURIComponent(job.id)}` }
+    },
+
+    progress(payload, job) {
+      const task = payload as {
+        model?: string
+        created_at?: number
+        generation?: { draft?: boolean }
+        metadata?: { draft_expires_at?: unknown }
+        status?: string
+        progress?: number
+        error?: { message?: string }
+        result?: { data?: Array<{ url?: unknown; fallback_url?: unknown }> }
+      }
+      const status = task?.status
+      if (status === 'completed') {
+        const item = task.result?.data?.[0]
+        const url = isPublicVideoUrl(item?.url) ? item.url : item?.fallback_url
+        // 续查时可能已换绑，不能依赖当前默认型号来识别样片。
+        const expires = task.metadata?.draft_expires_at
+        let draft: JobProgress['draft']
+        if (
+          job.seedanceDraft ||
+          (task.model?.toLowerCase() === SEEDANCE_DRAFT && task.generation?.draft)
+        ) {
+          draft = {
+            id: job.id,
+            modelId: SEEDANCE_DRAFT,
+            expiresAt:
+              task.created_at && Number.isFinite(task.created_at)
+                ? (task.created_at + 14 * 86400) * 1000
+                : null
+          }
+        } else if (
+          (!task.model || task.model.toLowerCase() === RELAY_KLING) &&
+          typeof expires === 'number' &&
+          Number.isFinite(expires) &&
+          expires > 0
+        )
+          draft = { id: job.id, modelId: RELAY_KLING, expiresAt: expires * 1000 }
+        return {
+          done: true,
+          failed: false,
+          note: status,
+          draft,
+          url: isPublicVideoUrl(url) ? url : undefined
+        }
+      }
+      if (status === 'failed' || status === 'cancelled' || status === 'canceled') {
+        return { done: false, failed: true, note: task.error?.message || status }
+      }
+      if (status !== 'queued' && status !== 'in_progress') {
+        throw new VideoRequestError(200, 'poll', task?.error?.message || '没有有效的视频任务状态')
+      }
+      const percent = typeof task.progress === 'number' ? ` ${task.progress}%` : ''
+      return {
+        done: false,
+        failed: false,
+        note: (status === 'queued' ? '排队中' : '生成中') + percent
+      }
+    }
+  },
+
   /**
    * 火山方舟内容生成任务（Seedance 2.5 / 2.0）。
    *
@@ -867,7 +967,14 @@ async function send(
 ): Promise<unknown> {
   const apiKey = await resolveApiKey(provider.apiKey)
   const method = request.method ?? 'POST'
-  const url = `${provider.baseUrl.replace(/\/+$/, '')}${request.path}`
+  let base = provider.baseUrl.replace(/\/+$/, '')
+  if (provider.videoApi === 'relay-video') {
+    if (isKnownMediaRelay(base) && !/\/v1$/i.test(base)) base += '/v1'
+    else base = base.replace(/\/videos\/generations$/i, '')
+  }
+  const url = `${base}${request.path}`
+  // 视频中转不保证重复提交幂等。响应丢失时不要再发一笔按秒计费的任务。
+  const relaySubmit = provider.videoApi === 'relay-video' && method === 'POST'
 
   /*
    * **网络异常也要重试**。`fetch` 在连接层出问题时是抛异常而不是返回状态码，
@@ -896,6 +1003,7 @@ async function send(
       response = null
     }
     if (response && (response.ok || !isRetryable(response.status))) break
+    if (relaySubmit && response?.status !== 429) break
     if (attempt === NETWORK_ATTEMPTS - 1) break
     await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt))
   }
@@ -904,7 +1012,10 @@ async function send(
     throw new VideoRequestError(
       0,
       `${method} ${request.path}`,
-      `连了 ${NETWORK_ATTEMPTS} 次都没连上：${networkError instanceof Error ? networkError.message : String(networkError)}`,
+      (relaySubmit
+        ? '提交结果未知，请先在中转站控制台查任务，避免重复扣费。'
+        : `连了 ${NETWORK_ATTEMPTS} 次都没连上：`) +
+        (networkError instanceof Error ? networkError.message : String(networkError)),
       url
     )
   }
@@ -946,19 +1057,58 @@ export async function submitVideo(
   const adapter = adapterOf(provider)
 
   const draftId = String(request.draftId ?? '').trim()
-  if (draftId && provider.videoApi !== 'kling-video') {
+  if (draftId && provider.videoApi !== 'kling-video' && provider.videoApi !== 'relay-video') {
     throw new VideoParamUnsupportedError(
       provider.videoApi ?? provider.id,
       '样片转正片',
-      '只有可灵 4.5 Preview 有样片模式。'
+      '请使用支持样片的可灵 4.5 Preview 或 Seedance 2.5。'
     )
   }
   const prompt = String(request.prompt ?? '').trim()
   if (!prompt && !draftId) throw new VideoEmptyPromptError()
+  if (provider.videoApi === 'relay-video') {
+    // 先检查再过滤空链接，防止带图请求悄悄变成文生视频。
+    const problem = relayVideoProblem({
+      ...request,
+      providerId: provider.id,
+      modelId,
+      prompt,
+      draftId
+    })
+    if (problem) throw new VideoParamUnsupportedError('relay-video', '当前生成参数', problem)
+  }
 
-  const images = (request.images ?? []).filter((item) => String(item?.url || '').trim())
+  const images = (request.images ?? [])
+    .filter((item) => String(item?.url || '').trim())
+    .map((image) => ({ ...image, url: image.url.trim() }))
+  const videos = (request.videos ?? []).map((url) => String(url || '').trim()).filter(Boolean)
+  const audios = (request.audios ?? []).map((url) => String(url || '').trim()).filter(Boolean)
+  const documents = (request.documents ?? []).map((url) => String(url || '').trim()).filter(Boolean)
+  const input: AdapterInput = {
+    ...request,
+    modelId,
+    prompt,
+    images,
+    videos,
+    audios,
+    documents,
+    draftId: draftId || undefined
+  }
+  if (provider.videoApi === 'relay-video') {
+    if (input.sourceJobId) input.sourceJobId = decodeVideoJob(input.sourceJobId).id
+    const urls = [...images.map((image) => image.url), ...videos, ...audios, ...documents]
+    if (!urls.every(isPublicVideoUrl)) {
+      throw new VideoParamUnsupportedError(
+        'relay-video',
+        '非公网参考素材',
+        '请使用公网 HTTP(S) 链接。本地素材需要先通过对象存储上传。'
+      )
+    }
+  } else {
+    rejectRelayOnlyOptions(provider.videoApi, request)
+  }
   for (const image of images) {
-    const url = image.url.trim()
+    const url = image.url
     if (!/^https?:\/\//i.test(url) && !/^data:image\//i.test(url)) {
       throw new VideoRequestError(
         0,
@@ -968,7 +1118,6 @@ export async function submitVideo(
       )
     }
   }
-  const videos = (request.videos ?? []).map((url) => String(url || '').trim()).filter(Boolean)
   for (const url of videos) {
     // 方舟不收视频的 base64，本地文件更不用说 —— 在这里拦掉，别等厂商几十秒后回一句 400
     if (!/^https?:\/\//i.test(url) && !/^asset:\/\//i.test(url)) {
@@ -980,7 +1129,6 @@ export async function submitVideo(
       )
     }
   }
-  const audios = (request.audios ?? []).map((url) => String(url || '').trim()).filter(Boolean)
   for (const url of audios) {
     if (!/^https?:\/\//i.test(url) && !/^asset:\/\//i.test(url) && !/^data:audio\//i.test(url)) {
       throw new VideoRequestError(
@@ -1001,19 +1149,7 @@ export async function submitVideo(
   }
 
   const signal = withTimeout(request.signal, SUBMIT_TIMEOUT_MS)
-  const httpRequest = adapter.submit({
-    modelId,
-    prompt,
-    images,
-    videos,
-    audios,
-    duration: request.duration,
-    resolution: request.resolution,
-    ratio: request.ratio,
-    audio: request.audio,
-    seed: request.seed,
-    ...(draftId ? { draftId } : {})
-  })
+  const httpRequest = adapter.submit(input)
 
   const payload = await send(provider, httpRequest, signal)
   const parsed = adapter.job(payload)
@@ -1025,7 +1161,14 @@ export async function submitVideo(
       '提交成功但响应里没有任务号（厂商可能改了响应结构）'
     )
   }
+  if (provider.videoApi === 'relay-video' && request.draft) return { ...job, seedanceDraft: true }
   return job
+}
+
+function rejectRelayOnlyOptions(api: VideoApi | undefined, request: GenerateVideoRequest): void {
+  const option = relayOnlyOption(request)
+  if (option)
+    throw new VideoParamUnsupportedError(api ?? '', option, '请使用支持该参数的视频中转型号。')
 }
 
 /** 查一次任务状态。不阻塞、不重试 —— 循环由调用方掌握 */
@@ -1036,7 +1179,7 @@ export async function pollVideo(
 ): Promise<JobProgress> {
   const adapter = adapterOf(provider)
   const payload = await send(provider, adapter.poll(job), withTimeout(signal, POLL_TIMEOUT_MS))
-  return adapter.progress(payload)
+  return adapter.progress(payload, job)
 }
 
 /** 任务完成后的结果。产物是样片时把转正片的令牌一起带出去；不知道型号就不带 */
@@ -1048,9 +1191,10 @@ function finishedVideo(
   modelId: string
 ): GeneratedVideo {
   const result: GeneratedVideo = { url, job, usage: progress.usage ?? null }
-  if (progress.draft && modelId) {
+  const draftModelId = progress.draft?.modelId ?? modelId
+  if (progress.draft && draftModelId) {
     result.draft = {
-      token: encodeVideoDraft({ providerId, modelId, id: progress.draft.id }),
+      token: encodeVideoDraft({ providerId, modelId: draftModelId, id: progress.draft.id }),
       expiresAt: progress.draft.expiresAt
     }
   }
@@ -1105,13 +1249,14 @@ async function resolveVideoBinding(request: { providerId?: string; modelId?: str
 export async function generateVideo(
   request: GenerateVideoRequest & {
     onProgress?: (note: string) => void
-    /** 套餐任务提交之后回一次任务令牌：调用方据此在「用户按停止」时报出任务号 */
+    /** 提交之后回一次任务令牌，调用方据此在用户按停止时报出任务号。 */
     onSubmitted?: (jobToken: string) => void
   }
 ): Promise<GeneratedVideo> {
   const { provider, modelId } = await resolveVideoBinding(request)
   if (provider.videoApi === 'uebox-tasks') return runPlanVideo(provider, modelId, request)
   const job = await submitVideo(provider, modelId, request)
+  if (provider.videoApi === 'relay-video') request.onSubmitted?.(encodeVideoJob(job))
   const draftModelId = modelId
 
   const deadline = Date.now() + JOB_TIMEOUT_MS
@@ -1261,6 +1406,7 @@ export function planVideoBody(
   modelId: string,
   request: Omit<GenerateVideoRequest, 'providerId' | 'modelId'>
 ): PlanTaskBody {
+  rejectRelayOnlyOptions('uebox-tasks', request)
   if (request.draftId) {
     throw new VideoParamUnsupportedError(
       'uebox-tasks',

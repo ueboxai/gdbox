@@ -2,7 +2,8 @@
 /**
  * 精简界面的「添加服务商」：先挑一家，再填地址和密钥（官方服务商只填密钥），点连接。
  *
- * 顺序按用户实际在用的：Box Plan（没连时）> 中转站 > 订阅服务 > 本机 > 国内 > 国际 > 自建网关。
+ * 顺序按用户实际在用的：Box Plan（没连时）> 中转站 > 订阅服务 > 本机 > 国内 > 国际 > 自建网关 > 语音识别。
+ * 语音识别也列在这里：输入框的语音输入没配模型时会把人带到这一页。
  * Box Plan 不在这里连，点了交回设置页顶部的套餐卡片去走它自己的登录。
  *
  * 中转站走主进程 relayConnect：拉模型列表、按端点类型拆来源、给空着的角色挑模型。
@@ -15,8 +16,8 @@ import AppModal from '@renderer/components/AppModal.vue'
 import { message } from '@renderer/utils/messageManager'
 import { aiProviderAPI } from '@renderer/api/aiProvider'
 import { isPlanProvider } from '@core/shared/creatorPlan'
-import { BUILTIN_BROWSER_PROVIDER_ID, type CatalogEntry } from '@core/shared/aiProvider'
-import { TAB_SECTIONS, sectionOf, type SectionKey } from './providerCatalogSections'
+import { isBuiltinProvider, type CatalogEntry } from '@core/shared/aiProvider'
+import { TAB_SECTIONS, isLocalEntry, sectionOf, type SectionKey } from './providerCatalogSections'
 import type { AiProvidersState } from './useAiProviders'
 import { describeProbeFailure } from './probeCopy'
 import { catalogLogoUrl, logoFallbackText } from './providerLogos'
@@ -95,8 +96,8 @@ const officialEntries = computed(() => {
   const q = keyword.value.trim().toLowerCase()
   return props.state.catalog.value.filter(
     (item) =>
-      item.kind === 'chat' &&
-      item.id !== BUILTIN_BROWSER_PROVIDER_ID &&
+      (item.kind === 'chat' || item.kind === 'stt') &&
+      !isBuiltinProvider(item.id) &&
       !isPlanProvider(item.id) &&
       (!q || item.displayName.toLowerCase().includes(q) || item.id.includes(q))
   )
@@ -104,7 +105,7 @@ const officialEntries = computed(() => {
 
 /** 按完整目录的分区分组（订阅服务排第一），分区标题和完整界面用同一套 */
 const officialGroups = computed(() =>
-  TAB_SECTIONS.chat
+  [...TAB_SECTIONS.chat, 'stt' as const]
     .map((key: SectionKey) => ({
       key,
       entries: officialEntries.value.filter((item) => sectionOf(item) === key)
@@ -138,6 +139,7 @@ function pickRelay(): void {
 function pickOfficial(item: CatalogEntry): void {
   reset()
   entry.value = item
+  if (isLocalEntry(item)) baseUrl.value = item.baseUrl
   step.value = 'official'
 }
 
@@ -170,6 +172,9 @@ const canConnect = computed(() => {
   if (busy.value) return false
   if (step.value === 'relay') {
     return !!baseUrl.value.trim() && (!needsModelId.value || !!modelId.value.trim())
+  }
+  if (step.value === 'official' && entry.value && isLocalEntry(entry.value)) {
+    return !!baseUrl.value.trim()
   }
   if (step.value === 'official' && entry.value?.requiresApiKey && !entry.value.supportsOAuth) {
     return !!apiKey.value.trim()
@@ -240,6 +245,7 @@ async function connectOfficial(): Promise<void> {
     }
 
     draft.apiKeyInput = apiKey.value.trim()
+    if (isLocalEntry(item)) draft.baseUrl = baseUrl.value.trim()
     const firstModel = draft.models[0]?.id
     if (firstModel) {
       const probe = await props.state.test(firstModel)
@@ -252,6 +258,10 @@ async function connectOfficial(): Promise<void> {
     if (!saved.ok) {
       error.value = saved.error || t('aiProvider.messages.saveFailed')
       return
+    }
+    // 添加语音识别就是为了用它，不用再去「默认模型」里选一遍；已经选了别家的不动
+    if (item.kind === 'stt' && firstModel && !props.state.roles.value.stt) {
+      await props.state.setRole('stt', { providerId: draft.id, modelId: firstModel })
     }
     emit('added', [draft.id])
   } finally {
@@ -463,7 +473,28 @@ const connectLabel = computed(() => {
         </template>
       </template>
 
-      <template v-else-if="entry && !entry.supportsOAuth && entry.requiresApiKey">
+      <label v-if="step === 'official' && entry && isLocalEntry(entry)" class="field">
+        <span class="field-label field-label-row">
+          {{ $t('aiProvider.simple.baseUrl') }}
+          <a
+            v-if="entry.apiKeyUrl"
+            class="link"
+            :href="entry.apiKeyUrl"
+            target="_blank"
+            rel="noreferrer"
+          >
+            {{ $t('aiProvider.simple.installGuide') }} ↗
+          </a>
+        </span>
+        <input
+          v-model="baseUrl"
+          type="text"
+          class="field-input"
+          :placeholder="entry.baseUrl"
+          data-testid="local-base-url"
+        />
+      </label>
+      <template v-if="entry && !entry.supportsOAuth && entry.requiresApiKey">
         <label class="field">
           <span class="field-label field-label-row">
             {{ $t('aiProvider.simple.apiKey') }}

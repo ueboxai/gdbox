@@ -107,8 +107,9 @@ export type TargetStore = TargetProjectStore
 /** 会话级的那几份：它们记的是「上次选的工程」，不是这一次调用点名的工程 */
 const sessionStores = new WeakSet<TargetProjectStore>()
 
-export function createTargetStore(): TargetStore {
-  const store: TargetStore = { connectionId: undefined }
+/** `initial`：会话一开始就选定的工程，不给就是还没选 */
+export function createTargetStore(initial?: TargetProjectRef): TargetStore {
+  const store: TargetStore = { connectionId: undefined, ...initial }
   sessionStores.add(store)
   return store
 }

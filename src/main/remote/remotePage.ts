@@ -47,6 +47,7 @@ main { padding: 12px 14px 120px; max-width: 760px; margin: 0 auto; }
 .msg.user { background: var(--user); margin-left: 12%; }
 .tools { color: var(--muted); font-size: 12px; margin-top: 6px; }
 .card { margin: 10px 0; padding: 12px; border-radius: 12px; border: 1px solid var(--accent); background: var(--panel); }
+.card pre { margin: 8px 0; max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .card .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .option.selected { border-color: var(--accent); color: var(--accent); }
 footer { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
@@ -275,6 +276,9 @@ footer textarea { resize: none; height: 44px; }
     return el('div', { class: 'card' }, [
       el('div', { class: 'meta', text: T.approval }),
       el('div', { text: item.toolName + (item.risk ? ' · ' + item.risk : '') }),
+      item.reason ? el('div', { class: 'meta', text: item.reason }) : null,
+      item.detail ? el('pre', { text: item.detail }) : null,
+      item.cwd ? el('div', { class: 'meta', text: item.cwd }) : null,
       state.scope === 'operate' ? row : null
     ]);
   }

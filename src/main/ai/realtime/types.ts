@@ -35,7 +35,7 @@ export type VoiceSessionEvent =
    * 这一层不执行 —— 抛出去，由上层决定要不要先问用户、交给谁跑。
    * 执行完必须回一次 `sendToolResult`，否则模型会一直等着。
    */
-  | { type: 'tool-call'; callId: string; name: string; args: string }
+  | { type: 'tool-call'; callId: string; name: string; args: string; direct?: boolean }
   /**
    * 用户插话了，**立刻停掉正在播的那一段**。
    *

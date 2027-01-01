@@ -12,7 +12,7 @@ const failedDbs = new WeakSet<Database.Database>()
  * 获取 sqlite-vec 原生模块的正确路径
  * 打包后需要从 app.asar.unpacked 目录加载
  */
-function getSqliteVecPath(): string | null {
+export function getSqliteVecPath(): string | null {
   const platform = process.platform
   const arch = process.arch
 

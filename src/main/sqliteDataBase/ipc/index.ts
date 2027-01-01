@@ -8,6 +8,7 @@ import { VaultManager } from '../VaultManager'
 import { registerAssetTagIPC } from './assetTag'
 import { registerFolderTagIPC } from './folderTag'
 import { registerAssetSearchIPC } from './assetSearch'
+import { registerVisualPackIPC } from './visualPack'
 import { registerAssetSemanticIPC } from './assetSemantic'
 import { registerProjectIPC } from './project'
 import { registerProjectCollectionIPC } from './projectCollection'
@@ -54,6 +55,7 @@ export const registerDatabaseIPC = (): void => {
 
   // 注册统一资产搜索相关的IPC处理函数（保管库数据库）
   registerAssetSearchIPC()
+  registerVisualPackIPC()
   registerAssetSemanticIPC()
 
   // 注册项目相关的IPC处理函数（公共数据库）

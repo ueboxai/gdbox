@@ -1,6 +1,6 @@
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import {
-  BUILTIN_BROWSER_PROVIDER_ID,
+  isBuiltinProvider,
   ROLE_KIND,
   mergeListedModel,
   modelAllowsRole,
@@ -317,7 +317,7 @@ export function useAiProviders(): AiProvidersState {
 
   // 内置浏览器免添加：老配置里加过的也不在列表里露面，角色菜单另行补上
   const providers = computed(() =>
-    (settings.value?.providers ?? []).filter((item) => item.id !== BUILTIN_BROWSER_PROVIDER_ID)
+    (settings.value?.providers ?? []).filter((item) => !isBuiltinProvider(item.id))
   )
   const disabledProviders = computed(() => settings.value?.disabledProviders ?? [])
   const disabledIds = computed(() => new Set(disabledProviders.value.map((item) => item.id)))

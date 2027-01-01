@@ -14,13 +14,14 @@ interface GltfNode {
   scale?: number[]
 }
 
-interface Gltf {
+export interface Gltf {
   scene?: number
   scenes?: { nodes?: number[] }[]
   nodes?: GltfNode[]
   meshes?: { primitives: { attributes: Record<string, number>; indices?: number }[] }[]
   accessors?: { count: number; min?: number[]; max?: number[] }[]
   images?: unknown[]
+  materials?: unknown[]
 }
 
 export interface GlbInfo {
@@ -28,6 +29,8 @@ export interface GlbInfo {
   max: [number, number, number]
   size: [number, number, number]
   triangles: number
+  vertices: number
+  materials: number
   images: number
 }
 
@@ -88,10 +91,14 @@ function transformPoint(m: Mat4, p: number[]): number[] {
 }
 
 export function glbInfo(glb: Buffer): GlbInfo {
-  const gltf = readGlbJson(glb)
+  return gltfInfo(readGlbJson(glb))
+}
+
+export function gltfInfo(gltf: Gltf): GlbInfo {
   const min = [Infinity, Infinity, Infinity]
   const max = [-Infinity, -Infinity, -Infinity]
   let triangles = 0
+  let vertices = 0
 
   const visit = (index: number, parent: Mat4): void => {
     const node = gltf.nodes?.[index]
@@ -114,6 +121,7 @@ export function glbInfo(glb: Buffer): GlbInfo {
         const count =
           prim.indices !== undefined ? gltf.accessors?.[prim.indices]?.count : pos?.count
         triangles += Math.floor((count ?? 0) / 3)
+        vertices += pos?.count ?? 0
       }
     }
     for (const child of node.children ?? []) visit(child, world)
@@ -127,6 +135,8 @@ export function glbInfo(glb: Buffer): GlbInfo {
     max: max as GlbInfo['max'],
     size,
     triangles,
+    vertices,
+    materials: gltf.materials?.length ?? 0,
     images: gltf.images?.length ?? 0
   }
 }

@@ -209,7 +209,8 @@ describe('ProviderCatalogModal 卡片副标题', () => {
         .get('.catalog-card-desc')
         .text()
 
-    expect(descOf('Ollama')).toContain('aiProvider.catalog.access.free')
+    // 本机服务不用密钥，但不启动就连不上，不能写「免配置」
+    expect(descOf('Ollama')).toContain('aiProvider.catalog.access.local')
     expect(descOf('OpenAI')).toContain('aiProvider.catalog.access.key')
     expect(descOf('OpenAI')).toContain('aiProvider.catalog.noPresetModelsShort')
     expect(descOf('Moonshot AI')).toContain('aiProvider.catalog.modelCountShort')

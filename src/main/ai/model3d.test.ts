@@ -1,7 +1,7 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('electron', () => ({
-  app: { getPath: () => '/tmp' },
+  app: { getPath: () => '/tmp', getVersion: () => '1.2.3' },
   safeStorage: {
     isEncryptionAvailable: () => true,
     encryptString: (s: string) => Buffer.from(s),
@@ -40,6 +40,7 @@ const {
   pollModel3d,
   fetchModel3dFiles,
   generateModel3d,
+  resumeModel3d,
   getModel3dStatus,
   Model3dApiUnknownError,
   Model3dEmptyInputError,
@@ -70,14 +71,15 @@ let sent: SentRequest[] = []
  * 每个端点回什么，由各用例自己覆盖。
  *
  * 键是 `「方法 路径前缀」`，按**最长前缀**匹配 —— 光靠路径分不开这两条：
- *   POST /openapi/v1/image-to-3d        创建任务
- *   GET  /openapi/v1/image-to-3d/{id}   查任务
+ *   POST /openapi/v2/image-to-3d        创建任务
+ *   GET  /openapi/v2/tasks/{id}         查任务
  */
 let responders: Record<string, () => Response>
 
-function jsonResponse(payload: unknown): Response {
+function jsonResponse(payload: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(payload), {
-    headers: { 'content-type': 'application/json' }
+    ...init,
+    headers: { 'content-type': 'application/json', ...init.headers }
   })
 }
 
@@ -136,9 +138,9 @@ beforeEach(() => {
         code: 0,
         data: { status: 'success', output: { model_url: 'https://cdn/a.glb' } }
       }),
-    'POST /openapi/v1/': () => jsonResponse({ result: 'task-1' }),
-    'GET /openapi/v1/': () =>
-      jsonResponse({ status: 'SUCCEEDED', model_urls: { glb: 'https://cdn/a.glb' } })
+    'POST /openapi/v2/': () => jsonResponse({ id: 'task-1' }, { status: 202 }),
+    'GET /openapi/v2/tasks/': () =>
+      jsonResponse({ status: 'SUCCEEDED', output: { model_urls: { glb: 'https://cdn/a.glb' } } })
   }
   vi.unstubAllGlobals()
   vi.useRealTimers()
@@ -707,7 +709,7 @@ describe('meshy 的静默坑', () => {
       quality: 'low'
     })
 
-    const body = requestAt('/openapi/v1/image-to-3d').json
+    const body = requestAt('/openapi/v2/image-to-3d').json
     expect(body.should_remesh).toBe(true)
     expect(body.target_polycount).toBe(10_000)
   })
@@ -715,7 +717,7 @@ describe('meshy 的静默坑', () => {
   it('没给精度也没给拓扑时不动 should_remesh，走厂商缺省', async () => {
     await submitModel3d(provider(), 'meshy-7', { images: ['data:image/png;base64,aGk='] })
 
-    expect(requestAt('/openapi/v1/image-to-3d').json).not.toHaveProperty('should_remesh')
+    expect(requestAt('/openapi/v2/image-to-3d').json).not.toHaveProperty('should_remesh')
   })
 
   it('面数落在官方 remesh 区间 100–300,000 内', async () => {
@@ -725,7 +727,7 @@ describe('meshy 的静默坑', () => {
         images: ['data:image/png;base64,aGk='],
         quality
       })
-      const count = requestAt('/openapi/v1/image-to-3d').json.target_polycount as number
+      const count = requestAt('/openapi/v2/image-to-3d').json.target_polycount as number
       expect(count).toBeGreaterThanOrEqual(100)
       expect(count).toBeLessThanOrEqual(300_000)
     }
@@ -734,44 +736,87 @@ describe('meshy 的静默坑', () => {
 
 describe('meshy 适配器', () => {
   beforeEach(() => useApi('meshy', 'meshy-7'))
-
-  it('图生走 image-to-3d，参考图内联成 data URI', async () => {
-    responders['POST /openapi/v1/image-to-3d'] = () => jsonResponse({ result: 'task-1' })
-    const job = await submitModel3d(provider(), 'meshy-7', {
-      images: ['data:image/png;base64,aGVsbG8='],
-      quality: 'low'
-    })
-
-    const request = requestAt('/openapi/v1/image-to-3d')
-    expect(request.json.ai_model).toBe('meshy-7')
-    expect(String(request.json.image_url)).toMatch(/^data:image\/png;base64,/)
-    expect(request.json.target_polycount).toBe(10_000)
-    // 轮询端点按类型分叉，所以类型要跟着 job 存下来
-    expect(job.download).toBe('image-to-3d')
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.useRealTimers()
   })
 
-  /**
-   * 这一条以前测的是「文生走 /openapi/v1/text-to-3d」—— 两处都错：
-   * 文生在 **v2**（`/openapi/v2/text-to-3d`），而且是两步流程。
-   * 现在文生被明确拒绝，轮询只剩图生这一条路。
-   */
-  it('轮询打回图生那条端点，任务类型跟着 job 存下来', async () => {
+  it('图生走 image-to-3d，参考图内联成 data URI', async () => {
+    vi.stubEnv('UEBOX_TEST_MESHY_KEY', 'test-key')
+    const configuredProvider: Provider = {
+      ...provider(),
+      baseUrl: 'https://api.meshy.ai',
+      headers: { 'user-agent': 'old', 'X-Client': 'test' },
+      apiKey: { kind: 'env', name: 'UEBOX_TEST_MESHY_KEY' }
+    }
+    const job = await submitModel3d(configuredProvider, 'latest', {
+      images: ['data:image/png;base64,aGVsbG8='],
+      quality: 'low',
+      prompt: '战斧'
+    })
+
+    const request = requestAt('/openapi/v2/image-to-3d')
+    expect(request.url).toBe('https://api.meshy.ai/openapi/v2/image-to-3d')
+    expect(request.headers).toMatchObject({
+      Authorization: 'Bearer test-key',
+      'X-Client': 'test',
+      'User-Agent': 'gdbox/1.2.3'
+    })
+    expect(request.headers).not.toHaveProperty('user-agent')
+    expect(request.json.target_formats).toEqual(['glb'])
+    expect(request.json).not.toHaveProperty('image_urls')
+    expect(request.json.ai_model).toBe('latest')
+    expect(request.json.texture_model).toBe('meshy-7')
+    expect(request.json.texture_prompt).toBe('战斧')
+    expect(String(request.json.image_url)).toMatch(/^data:image\/png;base64,/)
+    expect(request.json.target_polycount).toBe(10_000)
+    expect(job).toMatchObject({ poll: 'task-1', download: 'task-1' })
+  })
+
+  it('gltf 不属于 Meshy 可导出的格式，在提交前拒绝', async () => {
+    await expect(
+      submitModel3d(provider(), 'latest', { images: [localImage('front')], format: 'gltf' })
+    ).rejects.toThrow(/gltf.*glb/)
+    expect(sent).toHaveLength(0)
+  })
+
+  it('创建响应缺少 v2 任务号时不拿旧字段猜测，也不重复提交', async () => {
+    responders['POST /openapi/v2/'] = () => jsonResponse({ result: 'old', id: '  ' })
+    await expect(
+      submitModel3d(provider(), 'latest', { images: [localImage('front')] })
+    ).rejects.toThrow(/没有任务号/)
+    expect(sent).toHaveLength(1)
+  })
+
+  it('单图任务使用统一的轮询端点', async () => {
     const job = await submitModel3d(provider(), 'meshy-7', {
       images: ['data:image/png;base64,aGk=']
     })
-    expect(job.download).toBe('image-to-3d')
+    expect(job.download).toBe('task-1')
 
-    responders['GET /openapi/v1/image-to-3d/'] = () =>
+    responders['GET /openapi/v2/tasks/'] = () =>
       jsonResponse({ status: 'IN_PROGRESS', progress: 30 })
-    await pollModel3d(provider(), job)
-    expect(requestAt(`/openapi/v1/image-to-3d/${job.poll}`).method).toBe('GET')
+    expect(await pollModel3d(provider(), job)).toMatchObject({ done: false, note: '30%' })
+    const request = requestAt(`/openapi/v2/tasks/${job.poll}`)
+    expect(request.method).toBe('GET')
+    expect(request.headers['User-Agent']).toBe('gdbox/1.2.3')
   })
 
-  it('model_urls 是「格式 → 地址」的字典，只列真的生成了的格式', async () => {
-    responders['GET /openapi/v1/image-to-3d/'] = () =>
+  it('output.model_urls 是「格式 → 地址」的字典，只列真的生成了的格式', async () => {
+    responders['GET /openapi/v2/tasks/'] = () =>
       jsonResponse({
         status: 'SUCCEEDED',
-        model_urls: { glb: 'https://cdn/m.glb', fbx: 'https://cdn/m.fbx' }
+        model_urls: { glb: 'https://cdn/stale.glb' },
+        output: {
+          model_urls: {
+            glb: 'https://cdn/m.glb',
+            fbx: 'https://cdn/m.fbx',
+            obj: null,
+            stl: '',
+            usdz: 'file:///invalid',
+            unknown: 'https://cdn/unknown'
+          }
+        }
       })
     const job = { poll: 'task-1', download: 'image-to-3d', cost: null }
 
@@ -782,13 +827,162 @@ describe('meshy 适配器', () => {
   })
 
   it('CANCELED 也算失败，不是「还没好」', async () => {
-    responders['GET /openapi/v1/image-to-3d/'] = () =>
-      jsonResponse({ status: 'CANCELED', task_error: '余额不足' })
+    responders['GET /openapi/v2/tasks/'] = () =>
+      jsonResponse({ status: 'CANCELED', task_error: { message: '余额不足' } })
     const job = { poll: 'task-1', download: 'image-to-3d', cost: null }
 
     const progress = await pollModel3d(provider(), job)
     expect(progress.failed).toBe(true)
     expect(progress.note).toBe('余额不足')
+  })
+
+  it.each([
+    ['meshy-5', 'latest'],
+    ['meshy-6', 'meshy-7.5'],
+    ['meshy-7', 'meshy-7.1'],
+    ['custom-geometry', 'custom-geometry'],
+    ['meshy-7.5', 'meshy-7.5']
+  ])('几何模型 %s 使用 v2 模型 %s，不给灰模指定贴图模型', async (selected, expected) => {
+    await submitModel3d(provider(), selected, {
+      images: ['data:image/png;base64,aGk='],
+      material: 'shaded',
+      prompt: '战斧'
+    })
+
+    const { json } = requestAt('/openapi/v2/image-to-3d')
+    expect(json).toMatchObject({ ai_model: expected, should_texture: false, enable_pbr: false })
+    expect(json).not.toHaveProperty('texture_model')
+    expect(json).not.toHaveProperty('texture_prompt')
+  })
+
+  it('按提交和轮询响应的 Retry-After 等待，再用已取得的文件', async () => {
+    responders['POST /openapi/v2/image-to-3d'] = () =>
+      jsonResponse({ id: 'task-1' }, { status: 202, headers: { 'Retry-After': '8' } })
+    let polls = 0
+    responders['GET /openapi/v2/tasks/'] = () => {
+      if (++polls === 1) {
+        return jsonResponse(
+          { status: 'IN_PROGRESS', output: null },
+          { headers: { 'Retry-After': '7' } }
+        )
+      }
+      return jsonResponse({
+        status: 'SUCCEEDED',
+        output: { model_urls: { glb: 'https://cdn/a.glb' } }
+      })
+    }
+    vi.useFakeTimers()
+    const result = generateModel3d({ images: ['data:image/png;base64,aGk='] })
+    await vi.advanceTimersByTimeAsync(7999)
+    expect(polls).toBe(0)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(polls).toBe(1)
+    await vi.advanceTimersByTimeAsync(6999)
+    expect(polls).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect((await result).files).toEqual([{ url: 'https://cdn/a.glb', name: 'model.glb' }])
+    expect(polls).toBe(2)
+  })
+
+  it('不重发可能已经计费的提交', async () => {
+    let calls = 0
+    vi.stubGlobal('fetch', async () => {
+      calls += 1
+      throw new TypeError('fetch failed')
+    })
+    await expect(
+      submitModel3d(provider(), 'latest', { images: ['data:image/png;base64,aGk='] })
+    ).rejects.toThrow(Model3dRequestError)
+    expect(calls).toBe(1)
+  })
+
+  it('创建时收到 5xx 不重发，查询时遇到 5xx 只重试 GET', async () => {
+    const unavailable = (): Response => jsonResponse({ message: 'busy' }, { status: 503 })
+    responders['POST /openapi/v2/'] = unavailable
+    await expect(
+      submitModel3d(provider(), 'latest', { images: [localImage('front')] })
+    ).rejects.toThrow(/503.*busy/)
+    expect(sent).toHaveLength(1)
+    vi.useFakeTimers()
+    responders['GET /openapi/v2/tasks/'] = () =>
+      sent.length === 2 ? unavailable() : jsonResponse({ status: 'PENDING' })
+    const result = pollModel3d(provider(), decodeModel3dJob('task-1'))
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(await result).toMatchObject({ done: false, failed: false })
+    expect(sent.map((call) => call.method)).toEqual(['POST', 'GET', 'GET'])
+  })
+
+  it('旧多图任务只发 GET，限流和后续进度均按 Retry-After 等待', async () => {
+    vi.useFakeTimers()
+    const url = 'https://cdn/model?format=fbx&sig=abc'
+    responders['GET /openapi/v2/tasks/'] = () => {
+      if (sent.length === 1)
+        return jsonResponse({}, { status: 429, headers: { 'Retry-After': '45' } })
+      if (sent.length === 2)
+        return jsonResponse({ status: 'PENDING' }, { headers: { 'Retry-After': '2' } })
+      return jsonResponse({ status: 'SUCCEEDED', output: { model_urls: { fbx: url } } })
+    }
+    const result = resumeModel3d({ jobToken: 'hyper3d:old/1~multi-image-to-3d' })
+    await vi.advanceTimersByTimeAsync(44999)
+    expect(sent).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(sent).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect((await result).files).toEqual([{ name: 'model.fbx', url }])
+    expect(sent).toHaveLength(3)
+    for (const call of sent) {
+      expect(call.method).toBe('GET')
+      expect(call.url).toMatch(/\/openapi\/v2\/tasks\/old%2F1$/)
+    }
+  })
+
+  it('旧单图任务失败时保留厂商原因，成功却无网格时保留任务号', async () => {
+    const request = { jobToken: 'task-1~image-to-3d' }
+    responders['GET /openapi/v2/tasks/'] = () =>
+      jsonResponse({ status: 'FAILED', task_error: { message: 'bad image' } })
+    await expect(resumeModel3d(request)).rejects.toThrow(/任务失败.*bad image/)
+    responders['GET /openapi/v2/tasks/'] = () =>
+      jsonResponse({ status: 'SUCCEEDED', output: { model_urls: { mtl: 'https://cdn/m.mtl' } } })
+    await expect(resumeModel3d(request)).rejects.toThrow(/没有可下载.*task-1/)
+    expect(sent).toHaveLength(2)
+  })
+
+  it('等待期间取消立即带回任务号，超长轮询间隔受总时限约束', async () => {
+    vi.useFakeTimers()
+    responders['POST /openapi/v2/'] = () =>
+      jsonResponse({ id: 'long' }, { status: 202, headers: { 'Retry-After': '3600' } })
+    const controller = new AbortController()
+    const images = [localImage('front')]
+    const onSubmitted = vi.fn()
+    const cancelled = expect(
+      generateModel3d({ images, signal: controller.signal, onSubmitted })
+    ).rejects.toThrow(/已停止等待.*long/)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(onSubmitted).toHaveBeenCalledWith('hyper3d:long~long', 'meshy')
+    controller.abort()
+    await cancelled
+    const timedOut = expect(generateModel3d({ images })).rejects.toThrow(/超过 600 秒.*long/)
+    await vi.advanceTimersByTimeAsync(600_000)
+    await timedOut
+    expect(sent.map((call) => call.method)).toEqual(['POST', 'POST'])
+  })
+
+  it('提交收到 429 时按 Retry-After 重试', async () => {
+    let attempts = 0
+    responders['POST /openapi/v2/image-to-3d'] = () =>
+      ++attempts === 1
+        ? jsonResponse(
+            { code: 'rate_limit_exceeded' },
+            { status: 429, headers: { 'Retry-After': '3' } }
+          )
+        : jsonResponse({ id: 'task-1' }, { status: 202 })
+    vi.useFakeTimers()
+    const result = submitModel3d(provider(), 'latest', { images: ['data:image/png;base64,aGk='] })
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(attempts).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect((await result).poll).toBe('task-1')
+    expect(attempts).toBe(2)
   })
 })
 
@@ -801,7 +995,7 @@ describe('meshy 的多图', () => {
       images: ['front', 'left', 'back'].map(localImage)
     })
 
-    const request = requestAt('/openapi/v1/multi-image-to-3d')
+    const request = requestAt('/openapi/v2/multi-image-to-3d')
     const urls = request.json.image_urls as string[]
     expect(urls).toHaveLength(3)
     for (const url of urls) expect(url).toMatch(/^data:image\/png;base64,/)
@@ -809,32 +1003,47 @@ describe('meshy 的多图', () => {
     expect(new Set(urls).size).toBe(3)
     // 单数那一位是单图端点的入参
     expect(request.json).not.toHaveProperty('image_url')
-    // 轮询端点按类型分叉，类型要跟着 job 存下来
-    expect(job.download).toBe('multi-image-to-3d')
+    expect(request.json.texture_model).toBe('meshy-7')
+    expect(job.download).toBe('task-1')
   })
 
-  it('轮询打回 multi-image-to-3d 那一条，不是图生那一条', async () => {
+  it('多图任务用统一轮询端点获取文件', async () => {
     const job = await submitModel3d(provider(), 'meshy-7', {
       images: ['front', 'left'].map(localImage)
     })
-    responders['GET /openapi/v1/multi-image-to-3d/'] = () =>
-      jsonResponse({ status: 'SUCCEEDED', model_urls: { glb: 'https://cdn/m.glb' } })
+    responders['GET /openapi/v2/tasks/'] = () =>
+      jsonResponse({ status: 'SUCCEEDED', output: { model_urls: { glb: 'https://cdn/m.glb' } } })
 
     expect(await fetchModel3dFiles(provider(), job)).toEqual([
       { url: 'https://cdn/m.glb', name: 'model.glb' }
     ])
-    // 用错端点拿到的是 404，看上去像 task id 过期了
-    expect(requestAt(`/openapi/v1/multi-image-to-3d/${job.poll}`).method).toBe('GET')
+    expect(requestAt(`/openapi/v2/tasks/${job.poll}`).method).toBe('GET')
   })
 
-  it('精度与拓扑那几位在多图端点上照样发', async () => {
-    await submitModel3d(provider(), 'meshy-7', {
-      images: ['front', 'left'].map(localImage),
+  it('四视图保持顺序，旧地址不重复拼路径，传递导出格式、精度、拓扑和材质', async () => {
+    const images = ['front', 'left', 'back', 'right'].map(localImage)
+    const legacy = { ...provider(), baseUrl: 'https://api.meshy.ai/openapi/v1/' }
+    await submitModel3d(legacy, 'meshy-7', {
+      images,
+      format: 'fbx',
+      material: 'pbr',
+      restPose: true,
       quality: 'low',
       topology: 'quad'
     })
 
-    const body = requestAt('/openapi/v1/multi-image-to-3d').json
+    const request = requestAt('/openapi/v2/multi-image-to-3d')
+    expect(request.url).toBe('https://api.meshy.ai/openapi/v2/multi-image-to-3d')
+    const body = request.json
+    expect(body).toMatchObject({
+      image_urls: images,
+      target_formats: ['fbx'],
+      ai_model: 'meshy-7.1',
+      texture_model: 'meshy-7',
+      should_texture: true,
+      enable_pbr: true,
+      pose_mode: 't-pose'
+    })
     expect(body.should_remesh).toBe(true)
     expect(body.target_polycount).toBe(10_000)
     expect(body.topology).toBe('quad')

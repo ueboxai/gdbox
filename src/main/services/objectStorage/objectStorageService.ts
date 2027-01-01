@@ -238,6 +238,7 @@ export async function isObjectRemoved(key: string): Promise<boolean> {
 // ==================== 上传与链接 ====================
 
 const CONTENT_TYPES: Record<string, string> = {
+  '.pdf': 'application/pdf',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',

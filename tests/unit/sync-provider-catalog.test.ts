@@ -161,6 +161,16 @@ describe('provider catalog generation', () => {
     }
   })
 
+  it('lists current Meshy geometry models with the latest alias first', () => {
+    const item = CURATED.find((p) => p.id === 'meshy')
+    expect(Object.keys(sourceFor(item, {}).models)).toEqual([
+      'latest',
+      'meshy-7.5',
+      'meshy-7.1',
+      'meshy-6-lite'
+    ])
+  })
+
   it('keeps the newest tool models first and enforces the per-provider cap', () => {
     const input = models(
       ...Array.from({ length: 14 }, (_, index) =>

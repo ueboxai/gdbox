@@ -22,6 +22,7 @@ describe('listedModelCategory', () => {
     expect(listedModelCategory('BAAI/bge-reranker-v2-m3')).toBe('rerank')
     expect(listedModelCategory('BAAI/bge-m3')).toBe('embedding')
     expect(listedModelCategory('doubao-seedance-1-0-pro')).toBe('video')
+    expect(listedModelCategory('muse-video-2')).toBe('video')
     expect(listedModelCategory('gpt-4o-mini-tts')).toBe('audio')
   })
 

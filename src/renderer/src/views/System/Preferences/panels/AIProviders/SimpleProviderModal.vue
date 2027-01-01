@@ -63,7 +63,7 @@ interface Row {
 }
 
 const KIND_ORDER: ProviderKind[] = ['chat', 'image', 'embedding']
-const TAGGED_ROLES: ModelRole[] = ['chat', 'image', 'embedding', 'vision', 'summary']
+const TAGGED_ROLES: ModelRole[] = ['chat', 'image', 'embedding', 'vision', 'summary', 'video']
 
 const rows = computed<Row[]>(() => {
   const group = props.group
@@ -108,6 +108,7 @@ function rank(kind: ProviderKind): number {
 }
 
 function kindLabel(kind: ProviderKind): string {
+  if (kind === 'video') return t('aiProvider.field.kinds.video')
   return KIND_ORDER.includes(kind)
     ? t(`aiProvider.simple.groups.${kind}`)
     : t('aiProvider.simple.groups.other')

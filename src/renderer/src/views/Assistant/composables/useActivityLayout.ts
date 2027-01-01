@@ -1,7 +1,9 @@
 import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
 
-/** 活动面板固定时的宽度 */
+/** 活动面板的默认宽度，悬浮时恒为这个宽度 */
 export const ACTIVITY_PANEL_WIDTH = 300
+/** 固定成一列时最窄能拖到多少 */
+export const ACTIVITY_PANEL_MIN_WIDTH = 240
 /** 聊天区最少留这么宽，再窄消息和输入框就不好用了 */
 export const CHAT_MIN_WIDTH = 480
 
@@ -9,7 +11,7 @@ export const CHAT_MIN_WIDTH = 480
  * 固定成一列还是悬浮：对话区（聊天 + 面板 + 内嵌页面那一整行）扣掉内嵌页面和面板，
  * 聊天区还剩不少于 480 就固定，不然悬浮。纯函数，方便测。
  *
- * 面板自己的状态不参与判断（宽度恒按 300 算），否则固定 → 聊天区变窄 → 悬浮 →
+ * 面板自己的状态不参与判断（用户拖过也恒按 300 算），否则固定 → 聊天区变窄 → 悬浮 →
  * 聊天区变宽 → 固定，会来回抖。
  */
 export function shouldFloat(shellWidth: number, embeddedWidth: number): boolean {

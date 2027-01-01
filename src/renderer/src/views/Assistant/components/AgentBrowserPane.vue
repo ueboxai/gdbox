@@ -295,7 +295,7 @@ import {
   type BrowserToolbarAction
 } from '../../../../../shared/agentBrowser'
 import { filePathOfUrl } from '../../../../../shared/localPreview'
-import { useBrowserPaneResize } from '../composables/useBrowserPaneResize'
+import { usePaneResize } from '../composables/usePaneResize'
 import type { TeamReportTab } from '../composables/useTeamTab'
 
 const props = defineProps<{
@@ -627,7 +627,11 @@ const {
   start: startResize,
   reset: resetWidth,
   keydown: resizeKeydown
-} = useBrowserPaneResize(paneRef, paneShown)
+} = usePaneResize('browser', paneRef, paneShown, (available) => {
+  // 窄窗口下两侧各保留一半，避免挤出横向滚动
+  const min = Math.min(360, available / 2)
+  return { min, max: available - min, fallback: Math.min(available * 0.52, 900) }
+})
 
 // WebContentsView 在 DOM 上方，拖动时先隐藏，避免移到网页上丢失鼠标事件。
 // 松手后 ResizeObserver/measure 按最终矩形恢复，页面实例和滚动位置都保留。

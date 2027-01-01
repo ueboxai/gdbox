@@ -194,6 +194,7 @@ describe('asset review fixes', () => {
         hasMore: ref(false),
         currentFolderCounts: { folders: 0, files: 0 },
         resetPagination: vi.fn(),
+        resetReference: vi.fn(),
         localStorage: { getItem: () => null },
         sortConfig: { sortBy: 'assetName', sortOrder: 'asc' },
         assetFolderAPI: { getChildCount: async () => 0 },
@@ -229,6 +230,7 @@ describe('asset review fixes', () => {
         context
       )
       const pending = api.handleResetFilter()
+      expect(context.resetReference).toHaveBeenCalledOnce()
       await vi.waitFor(() => expect(loadAssetsByFolder).toHaveBeenCalled())
       expect(loadAssetsByFolder.mock.calls[0]).toEqual(['A', 'assetName', 'asc', true, 50, 0])
       selectedKeys.value = ['B']

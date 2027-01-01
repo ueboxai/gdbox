@@ -27,7 +27,7 @@ import { contentInventory, formatCounts } from './inventory'
 import type { TeamSnapshots } from './snapshots'
 import type { TeamLive } from './teamLive'
 import type { TeamStore } from './teamStore'
-import { canChooseModels, modelLabel, type TeamModels } from './teamModels'
+import { canChooseModels, describeTrackRecords, modelLabel, type TeamModels } from './teamModels'
 
 /** 「进行中」多久没更新就提醒一句可能是过期备注 */
 const STALE_TASK_MS = 15 * 60_000
@@ -111,6 +111,10 @@ export async function buildTeamStatus(deps: TeamStatusDeps): Promise<string> {
       ].join('\n')
     )
   }
+
+  // ── 模型履历 ── 只放这里，不放 `team_hire` 的说明里，见 `describeCandidates`
+  const trackRecords = canChooseModels(deps.models) ? await describeTrackRecords(deps.models) : ''
+  if (trackRecords) sections.push(`【模型履历】\n${trackRecords}`)
 
   // ── 锁 ──
   const locks = listLocks()
@@ -213,7 +217,8 @@ export function createStatusTool(deps: TeamStatusDeps): UnrealAgentTool<unknown>
     concurrency: 'parallel',
     description:
       '团队此刻的现状，一次查全：磁盘上的工程文件概况和最近存过的文件、谁在干什么、谁占着哪些文件（已占多久）、' +
-      '最近实际改了什么（按写操作记账）、最近交回和停下的活（带 id）、任务板上很久没更新的项、最近的快照。' +
+      '最近实际改了什么（按写操作记账）、最近交回和停下的活（带 id）、任务板上很久没更新的项、最近的快照' +
+      (canChooseModels(deps.models) ? '、各模型的履历和体检问题（招人、换模型前看）。' : '。') +
       '队员说的和你查的对不上时，以这里为准；派活前先看一眼，别给队员发过期的现状。',
     input: statusInput,
     execute: async () => ({ text: await buildTeamStatus(deps) })

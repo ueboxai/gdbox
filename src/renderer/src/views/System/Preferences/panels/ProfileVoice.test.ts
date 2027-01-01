@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAIConfigStore } from '@renderer/store/modules/aiConfig'
 import ProfileVoice from './ProfileVoice.vue'
 
+vi.mock('./SpeechTerms.vue', () => ({ default: { template: '<i />' } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 
 beforeEach(() => setActivePinia(createPinia()))

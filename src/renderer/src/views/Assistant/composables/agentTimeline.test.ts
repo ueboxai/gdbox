@@ -341,6 +341,16 @@ describe('agentStream 把正文记进时间线', () => {
     expect(store.getAgentProcess(CHAT)[0].data.applied).toBe(true)
   })
 
+  it('同文插话的回执先于界面插入时，只标记正确的那一条', () => {
+    setActivePinia(createPinia())
+    const store = useAgentStreamStore()
+    store.initStream(CHAT, SESSION, 'typing-1')
+    store.pushUserSteer(SESSION, '快点', 'first')
+    store.markSteerApplied(SESSION, '快点', 'second')
+    store.pushUserSteer(SESSION, '快点', 'second')
+    expect(store.getAgentProcess(CHAT).map((item) => item.data.applied)).toEqual([false, true])
+  })
+
   it('同一句话插两次时先进的先生效', () => {
     setActivePinia(createPinia())
     const store = useAgentStreamStore()

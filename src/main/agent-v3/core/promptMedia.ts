@@ -163,6 +163,7 @@ export function modelTakesMediaUrl(
   const provider = settings.providers.find((item) => item.id === providerId)
   const model = provider?.models.find((item) => item.id === modelId)
   if (provider?.protocol !== 'openai-completions' || !model) return false
+  if (provider.kind === 'image' && model.imageApi === 'relay-images') return kind === 'image'
   return kind === 'image' ? model.supportsVision === true : model.supportsVideo === true
 }
 

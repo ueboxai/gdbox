@@ -33,6 +33,8 @@ import {
 } from '../models/assetSearchCore'
 import type { AssetQueryRequest, AssetQueryResponse } from './assetQueryProtocol'
 import { WATCHED_WAL_AUTOCHECKPOINT } from '../vaultConnectionPragmas'
+import { rankDiscovery, type DiscoveryInput, type DiscoveryPage } from '../models/assetDiscovery'
+import { getSqliteVecPath, ensureSqliteVecLoaded } from '../sqliteVec'
 
 const MAX_WORKER_FAILURES = 3
 /** 让 worker 放手最多等这么久，等不到就结束它（结束也要等它手上那条原生查询跑完） */
@@ -80,6 +82,8 @@ export class AssetQueryRunner {
   private failures = 0
   private disabled = false
   private queue: Job[] = []
+  /** 每组最近一次请求的序号，见 `claim` */
+  private latest = new Map<string, number>()
   private inFlight: Job | null = null
   /** 已经放手的主进程连接：再拿它来查一律拒绝，见文件头 */
   private retired = new WeakSet<Database.Database>()
@@ -100,6 +104,7 @@ export class AssetQueryRunner {
     publicDb: Database.Database | null,
     group?: string
   ): Promise<AssetData[]> {
+    if (group) this.claim(group)
     return this.query('search', db, criteria, publicDb, group)
   }
 
@@ -112,12 +117,42 @@ export class AssetQueryRunner {
     return this.query('engine-facet', db, criteria, publicDb)
   }
 
+  /**
+   * 请求一到就在组里占位。智能搜索排队之前还要算向量，等排队时才算先后的话，
+   * 先来的旧搜索会晚到，反把后来的新搜索作废。
+   */
+  claim(group: string): number {
+    const ticket = (this.latest.get(group) ?? 0) + 1
+    this.latest.set(group, ticket)
+    return ticket
+  }
+
+  /** 占位之后同组又来了新请求，就到此为止 */
+  assertLatest(group: string | undefined, ticket: number | undefined): void {
+    if (group && ticket !== undefined && this.latest.get(group) !== ticket) {
+      throw new QueryCancelledError('被同一列表的新查询取代')
+    }
+  }
+
+  async discover(
+    db: Database.Database,
+    criteria: AssetSearchCriteria,
+    publicDb: Database.Database | null,
+    input: DiscoveryInput,
+    group?: string,
+    ticket?: number
+  ): Promise<DiscoveryPage> {
+    this.assertLatest(group, ticket)
+    return this.query('search', db, criteria, publicDb, group, input)
+  }
+
   private async query<T>(
     op: 'search' | 'engine-facet',
     db: Database.Database,
     criteria: AssetSearchCriteria,
     publicDb: Database.Database | null,
-    group?: string
+    group?: string,
+    discovery?: DiscoveryInput
   ): Promise<T> {
     if (this.retired.has(db) || !db.open) {
       throw new QueryCancelledError('保管库连接已关闭')
@@ -132,6 +167,12 @@ export class AssetQueryRunner {
             // 主连接开了内存映射（库在本机 userData 下）worker 才跟着开，见 vaultConnectionPragmas
             mmap: Number(db.pragma('mmap_size', { simple: true })) > 0,
             publicDbPath: fileBackedPath(publicDb),
+            ...(discovery
+              ? {
+                  discovery,
+                  vecPath: discovery.textVector || discovery.picture ? getSqliteVecPath() : null
+                }
+              : {}),
             criteria
           },
           group
@@ -142,6 +183,10 @@ export class AssetQueryRunner {
         if (!(error instanceof WorkerUnavailableError)) throw error
         console.warn('[资产查询] worker 不可用，这一次在主进程查询:', error.message)
       }
+    }
+    if (discovery) {
+      if (discovery.picture || discovery.textVector) ensureSqliteVecLoaded(db)
+      return rankDiscovery(db, criteria, discovery, { publicDb }) as T
     }
     const inProcess = op === 'engine-facet' ? countAssetsByEngineVersion : searchInProcess
     return inProcess(db, criteria, { publicDb }) as T
@@ -361,6 +406,9 @@ export class AssetQueryRunner {
 }
 
 const runner = new AssetQueryRunner(() => createAssetQueryWorker({}))
+export const discoverOffMainThread = runner.discover.bind(runner)
+export const claimQueryGroup = runner.claim.bind(runner)
+export const assertLatestQuery = runner.assertLatest.bind(runner)
 
 export function searchAssetsOffMainThread(
   db: Database.Database,

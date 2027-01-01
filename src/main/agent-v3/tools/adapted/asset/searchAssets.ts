@@ -18,6 +18,11 @@
 import { defineV2Tool, type V2Tool } from '../../adaptV2Tool'
 import { z } from 'zod'
 import {
+  namesField,
+  parseAssetQuery,
+  type SearchReference
+} from '../../../../../shared/assetDiscovery'
+import {
   attachTagNames,
   buildSearchCriteria,
   searchAssets
@@ -226,6 +231,20 @@ interface Pass {
  * 创建资产搜索工具
  * @returns 资产搜索工具实例
  */
+/** 智能搜索抛的是错误码，换成模型能转述给用户的话。其他错误原样返回 */
+const DISCOVERY_REASONS: Record<string, string> = {
+  enableVisual: '这个库没有启用图文搜索',
+  modelMissing: '本机没有安装图像模型',
+  modelFailed: '图像模型运行失败',
+  modelTimeout: '图像模型运行超时',
+  missingPreview: '参考资产没有预览图',
+  indexing: '参考资产的图像还在索引',
+  invalidImage: '参考图无法读取',
+  vectorUnavailable: '向量模块不可用'
+}
+const discoveryReason = (error: string | undefined): string =>
+  DISCOVERY_REASONS[error ?? ''] ?? error ?? ''
+
 export function createSearchAssetsTool(): V2Tool {
   return defineV2Tool({
     description: `搜索或浏览**盒子素材库**里的资产（跨工程的素材仓库，不是某个 Godot 工程）。
@@ -265,6 +284,7 @@ export function createSearchAssetsTool(): V2Tool {
   中文关键词搜不到时**不用自己猜英文词**：这个工具会自动去掉关键词再查一次，
   在 library_sample 里把库里真实存在的资产回给你，照着挑就行。
   中文**标签**是搜得到的 —— 只有名字是英文。
+【智能搜索】按外观、颜色、中文描述找本地资产时传 smart=true，query 保留用户的尺寸和面数原话，例如“高度不超过3米的路灯，三角形低于一万”。也支持 referenceAssetKey 或 referenceImagePath 以图搜图。尺寸取未缩放网格的本地 XYZ 包围盒近似厘米数。nearby 只供比较。图片相关性需要看缩略图核对。索引未完成时不可断言库里没有。
 【semantic_matches】开了语义搜索的库里「意思相近、但字面上没命中」的资产单独列在这里，
   不算进 count。它们可能不相关，用之前先看名字和类型核对。
 【index_pending】某个库刚导入了一大批、还没建完索引时会出现：那些资产这次没搜到，过一会儿再搜。
@@ -274,6 +294,22 @@ export function createSearchAssetsTool(): V2Tool {
 - 磁盘上的散装文件用 find_local_files`,
     inputSchema: z.object({
       query: z.string().optional().describe('搜索关键词（英文资产名效果最好）。留空则浏览全库。'),
+      smart: z
+        .boolean()
+        .optional()
+        .describe('智能检索本地保管库。外观描述、以图搜图或按尺寸筛选时使用。'),
+      referenceAssetKey: z
+        .string()
+        .trim()
+        .min(1)
+        .optional()
+        .describe('以本库资产缩略图查相似，排除自身。'),
+      referenceImagePath: z
+        .string()
+        .trim()
+        .min(1)
+        .optional()
+        .describe('参考图片的本地绝对路径，限可访问范围。'),
       vault: z.string().optional().describe(VAULT_SCOPE_DESCRIPTION),
       fileFormat: z
         .union([z.string(), z.array(z.string())])
@@ -330,6 +366,9 @@ export function createSearchAssetsTool(): V2Tool {
         const otherFilters = (
           [
             'query',
+            'smart',
+            'referenceAssetKey',
+            'referenceImagePath',
             'fileFormat',
             'assetType',
             'fileSize',
@@ -434,6 +473,59 @@ export function createSearchAssetsTool(): V2Tool {
         }
       }
 
+      const parsed = parseAssetQuery(input.query ?? '')
+      const smart = Boolean(
+        input.smart ||
+          input.referenceAssetKey ||
+          input.referenceImagePath ||
+          (input.smart !== false && parsed.constraints.some(namesField))
+      )
+      let reference: (SearchReference & { vector?: Uint8Array }) | undefined
+      if (input.referenceImagePath && input.referenceAssetKey)
+        return { success: false, error: '只能指定一张参考图。' }
+      if (input.referenceImagePath) {
+        const { assertPathAllowed } = await import('../../builtin/pathBoundary')
+        const { assertInAccessScope } = await import('../../builtin/accessScope')
+        const denied =
+          assertPathAllowed(input.referenceImagePath) ||
+          (await assertInAccessScope(input.referenceImagePath))
+        if (denied) return { success: false, error: denied }
+        const { localPicture } = await import(
+          '../../../../sqliteDataBase/services/assetMeasurements'
+        )
+        try {
+          reference = { image: await localPicture(input.referenceImagePath) }
+        } catch {
+          return { success: false, error: '无法读取本机参考图，请使用 12 MiB 以内的图片。' }
+        }
+      } else if (input.referenceAssetKey) {
+        // 只有拥有这个资产的库算得出它的向量，先取出来，再拿去搜每个库
+        const assetKey = input.referenceAssetKey
+        const { referenceVector } = await import(
+          '../../../../sqliteDataBase/services/assetDiscovery'
+        )
+        let vector: Uint8Array | undefined
+        const { runs, error } = await runAcrossVaults<void>(
+          input.vault,
+          async (db) => {
+            vector ??= await referenceVector(db, assetKey)
+          },
+          { localOnly: true }
+        )
+        if (error) return { success: false, error }
+        if (!vector) {
+          const reason = runs.find((run) => run.error)?.error
+          return {
+            success: false,
+            error: reason
+              ? `参考资产不能用来搜图：${discoveryReason(reason)}`
+              : '本地保管库里没有这个参考资产。'
+          }
+        }
+        reference = { assetKey, vector }
+      }
+      const coverage: Record<string, unknown> = {}
+      const nearby: Record<string, unknown>[] = []
       // 有能搜的字符才走相关度；全是标点之类的，当浏览处理（和原来一样）
       const rankedQuery =
         input.query && buildFtsTerms(input.query).length > 0 ? input.query : undefined
@@ -492,6 +584,50 @@ export function createSearchAssetsTool(): V2Tool {
                 resolved.folder?.fullPath || resolved.folder?.folderName || resolved.folderKey
             }
 
+            if (smart) {
+              const { discoverAssets } = await import(
+                '../../../../sqliteDataBase/services/assetDiscovery'
+              )
+              const result = await discoverAssets(
+                db,
+                safePublicDb() ?? null,
+                {
+                  ...buildSearchCriteria(scoped),
+                  keyword: input.query,
+                  vaultId: vault.id,
+                  offset: 0,
+                  limit: need
+                },
+                reference
+              )
+              pass.total += result.total
+              pass.perVault[vault.name] = result.total
+              coverage[vault.name] = { ...result.status, warning: result.warning }
+              if (result.status.pending) pass.indexPending[vault.name] = result.status.pending
+              attachTagNames(result.rows)
+              const formatted = formatAssets(result.rows, { vaultPath: vault.path })
+              result.rows.forEach((row, i) => {
+                const asset = {
+                  ...formatted[i],
+                  vault: vault.name,
+                  facts: row.facts,
+                  match: row.match
+                }
+                if (row.nearby) {
+                  if (nearby.length < 10) nearby.push(asset)
+                  return
+                }
+                pass.items.push({
+                  id: row.id!,
+                  vaultId: vault.id,
+                  order: vaultOrder,
+                  tier: 1,
+                  score: -row.relevance,
+                  preformatted: asset
+                })
+              })
+              return
+            }
             if (rankedQuery) {
               const filter = buildSearchCriteria(scoped)
               const ranked = rankedSearchVault(db, {
@@ -577,7 +713,8 @@ export function createSearchAssetsTool(): V2Tool {
               pass.browsePage.push(...taken)
             }
             skip = Math.max(0, skip - count)
-          }
+          },
+          { localOnly: smart }
         )
 
         pass.runs = runs
@@ -588,6 +725,7 @@ export function createSearchAssetsTool(): V2Tool {
 
       let pass = await runPass(params)
       if (pass.scopeError) return { success: false, error: pass.scopeError }
+      if (smart && !pass.runs.length) return { success: false, error: '智能搜索仅支持本地保管库。' }
 
       // 一个库都认不出这个文件夹才算失败 —— 只在其中一个库里存在是正常的
       if (input.folder && !pass.folderLabel) {
@@ -624,7 +762,7 @@ export function createSearchAssetsTool(): V2Tool {
         return {
           success: false,
           error: `所有保管库都没能搜到：${failedOf(pass)
-            .map((r) => `${r.vault.name}：${r.error}`)
+            .map((r) => `${r.vault.name}：${discoveryReason(r.error)}`)
             .join('；')}`
         }
       }
@@ -632,7 +770,11 @@ export function createSearchAssetsTool(): V2Tool {
       // ── 放宽：所有库合计为 0 才做，而且只做一次 ─────────────────────────
       // 逐库放宽的话，一个库有真命中、另一个库落空放宽，不相干的资产就混进来了
       let relaxed = false
-      if (pass.total === 0 && (params.assetType !== undefined || params.fileFormat !== undefined)) {
+      if (
+        !smart &&
+        pass.total === 0 &&
+        (params.assetType !== undefined || params.fileFormat !== undefined)
+      ) {
         const loose = { ...params }
         delete loose.assetType
         delete loose.fileFormat
@@ -653,7 +795,9 @@ export function createSearchAssetsTool(): V2Tool {
         ...(failed.length > 0
           ? {
               // 哪个库没搜成必须说出来。不说的话「没找到」和「没搜」长得一模一样
-              unsearched_vaults: failed.map((run) => `${run.vault.name}：${run.error}`)
+              unsearched_vaults: failed.map(
+                (run) => `${run.vault.name}：${discoveryReason(run.error)}`
+              )
             }
           : {}),
         ...(Object.keys(pass.indexPending).length > 0 ? { index_pending: pass.indexPending } : {}),
@@ -679,6 +823,29 @@ export function createSearchAssetsTool(): V2Tool {
       let pageHasAigc = false
       const vaultById = new Map(pass.runs.map((run) => [run.vault.id, run.vault]))
 
+      if (smart) {
+        const items = pass.items
+          .sort((a, b) => a.score - b.score || a.order - b.order || a.id - b.id)
+          .slice(offset, offset + limit)
+        const nextOffset = offset + items.length
+        return {
+          success: true,
+          count: pass.total,
+          returnedCount: items.length,
+          offset,
+          limit,
+          ...(nextOffset < pass.total ? { hasMore: true, nextOffset } : {}),
+          assets: items.map((i) => i.preformatted),
+          nearby,
+          conditions: parsed,
+          coverage,
+          ...extras,
+          message:
+            '尺寸是未缩放网格的本地包围盒近似值（厘米），图片和语义匹配仅供选材。' +
+            (Object.keys(pass.indexPending).length ? '部分资产正在索引，请稍后重查。' : '') +
+            (failed.length ? '有库未能搜索，请检查 unsearched_vaults。' : '')
+        }
+      }
       if (rankedQuery) {
         const page = [...pass.items].sort(compareItems).slice(offset, offset + limit)
         const semantic = [...pass.semantic]

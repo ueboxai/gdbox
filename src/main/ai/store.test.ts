@@ -8,6 +8,105 @@ import { PROVIDER_CATALOG } from './catalog'
  * 好配置还在」。
  */
 describe('models.json 解析', () => {
+  it('旧中转生图和直连同名时仅升级中转来源，持久化非标准档位及原有绑定', () => {
+    const image = { providerId: 'relay-image', modelId: 'gpt-image-2' }
+    const provider = {
+      id: image.providerId,
+      kind: 'image',
+      displayName: 'My images',
+      protocol: 'openai-completions',
+      baseUrl: 'https://api.toapis.com/v1',
+      apiKey: { kind: 'none' },
+      models: [
+        { id: 'gpt-image-2', imageApi: 'gpt-images', displayName: 'My GPT' },
+        { id: 'doubao-seedream-5-5' },
+        { id: 'gemini-3.1-flash-image-official' }
+      ]
+    }
+    const normalized = normalizeSettings({
+      version: 3,
+      providers: [
+        provider,
+        { ...provider, id: 'direct', baseUrl: 'https://api.toapis.com.example.org/v1' }
+      ],
+      roles: { image }
+    })
+    const saved = normalizeSettings(JSON.parse(JSON.stringify(normalized)))
+    expect(saved.roles.image).toEqual(image)
+    const [relay, direct] = saved.providers
+    expect(relay.models[0]).toMatchObject({
+      displayName: 'My GPT',
+      imageApi: 'relay-images',
+      imageSizes: ['1K', '2K', '4K']
+    })
+    expect(relay.models[1].imageSizes).toEqual(['1K', '1.5K', '2K', '3K'])
+    expect(relay.models[2].imageSizes).toContain('512')
+    expect(direct.models[0].imageApi).toBe('gpt-images')
+    expect(PROVIDER_CATALOG.some((p) => p.models.some((m) => m.imageApi === 'relay-images'))).toBe(
+      false
+    )
+  })
+  it('中转协议不注册内置品牌、专属模型或密钥入口，保留可灵官方直连', () => {
+    expect(JSON.stringify(PROVIDER_CATALOG)).not.toMatch(/toapis|muse-video-2/i)
+    expect(PROVIDER_CATALOG.some((entry) => entry.videoApi === 'relay-video')).toBe(false)
+    expect(PROVIDER_CATALOG.find((entry) => entry.id === 'kling-video')).toMatchObject({
+      videoApi: 'kling-video',
+      models: expect.arrayContaining([expect.objectContaining({ id: 'kling-4.5-preview' })])
+    })
+  })
+
+  it.each(['muse-video-2', 'kling-4.5-preview'])(
+    '旧视频来源重载后仍然保留原 ID、密钥引用和 %s 绑定',
+    (modelId) => {
+      const preset = {
+        id: 'toapis-video',
+        catalogId: 'toapis-video',
+        displayName: '自选视频接口',
+        kind: 'video',
+        protocol: 'openai-completions',
+        videoApi: 'toapis-video',
+        baseUrl: 'https://api.toapis.cn/v1',
+        apiKey: { kind: 'literal', id: 'provider:toapis-video' },
+        models: [{ id: 'muse-video-2' }, { id: 'kling-4.5-preview' }]
+      }
+      const video = { providerId: preset.id, modelId }
+      const raw = { version: 3, providers: [preset], roles: { video } }
+      const saved = normalizeSettings(JSON.parse(JSON.stringify(normalizeSettings(raw))))
+      expect(saved.roles.video).toEqual(video)
+      expect(saved.providers[0]).toMatchObject({
+        id: preset.id,
+        displayName: preset.displayName,
+        apiKey: preset.apiKey,
+        videoApi: 'relay-video'
+      })
+      expect(saved.providers[0].catalogId).toBeUndefined()
+      expect(saved.providers[0].models.map((model) => model.id)).toEqual([
+        'muse-video-2',
+        'kling-4.5-preview'
+      ])
+    }
+  )
+
+  it.each(['https://api.toapis.cn', 'https://api.toapis.com/v1/'])(
+    '仅为视频来源识别 ToAPIs 地址 %s',
+    (baseUrl) => {
+      const common = { protocol: 'openai-completions', baseUrl, models: [{ id: 'muse-video-2' }] }
+      const settings = normalizeSettings({
+        version: 3,
+        providers: [
+          { ...common, kind: 'video', id: 'video' },
+          { ...common, kind: 'chat', id: 'chat' },
+          { ...common, kind: 'video', id: 'other', baseUrl: 'https://api.toapis.cn.example/v1' }
+        ]
+      })
+      expect(settings.providers.map((item) => item.videoApi)).toEqual([
+        'relay-video',
+        undefined,
+        undefined
+      ])
+    }
+  )
+
   it.each([
     ['qwen-audio-3.0-tts-plus', 'longanlingxin'],
     ['qwen-audio-3.0-tts-flash', 'longanfengyue']
@@ -440,6 +539,29 @@ describe('models.json 解析', () => {
 
     expect(result.providers[0].models).toHaveLength(1)
     expect(result.providers[0].models[0].displayName).toBe('我的 Pro')
+  })
+
+  it('OpenCode Go 两个下线型号换成同一个时只留一条，默认模型跟着换', () => {
+    const result = normalizeSettings({
+      version: 3,
+      providers: [
+        {
+          id: 'opencode-go',
+          kind: 'chat',
+          protocol: 'openai-completions',
+          baseUrl: 'https://opencode.ai/zen/go/v1',
+          models: [
+            { id: 'hungerg-free', displayName: 'HungerG Free' },
+            { id: 'hy4' },
+            { id: 'step-5-preview', displayName: 'Step 5 Preview' }
+          ]
+        }
+      ],
+      roles: { chat: { providerId: 'opencode-go', modelId: 'hungerg-free' } }
+    })
+
+    expect(result.providers[0].models.map((model) => model.id)).toEqual(['step-5', 'hy4'])
+    expect(result.roles.chat?.modelId).toBe('step-5')
   })
 
   it('中转站路径里带 volces.com 也不算方舟官方地址', () => {

@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '@earendil-works/pi-agent-core'
 
 import {
+  appendLaterRequest,
   AUDITOR_HARD_JUDGES,
+  LATER_REQUEST_MAX_CHARS,
+  LATER_REQUESTS_MAX_TOTAL_CHARS,
+  laterRequestsOf,
   buildAuditPrompt,
   buildContinuationPrompt,
   checkGoalPreconditions,
@@ -231,15 +235,15 @@ describe('buildAuditPrompt', () => {
     expect(prompt).toContain('&lt;/objective&gt;')
   })
 
-  it('带上用户后来那句话，并说明冲突时听它的', () => {
-    const prompt = buildAuditPrompt({ ...input, latestRequest: '算了，按名字排' })
+  it('按先后带上用户后来说的每一句，并说明后说的为准', () => {
+    const prompt = buildAuditPrompt({ ...input, requests: ['算了，按名字排', '继续'] })
 
-    expect(prompt).toContain('<latest_user_message>算了，按名字排</latest_user_message>')
-    expect(prompt).toContain('the message wins')
+    expect(prompt).toContain('<message>算了，按名字排</message>\n<message>继续</message>')
+    expect(prompt).toContain('the later one wins')
   })
 
   it('`/goal` 那一轮没有后来的话，不凭空多一段', () => {
-    expect(buildAuditPrompt(input)).not.toContain('latest_user_message')
+    expect(buildAuditPrompt(input)).not.toContain('later_user_messages')
   })
 })
 
@@ -299,11 +303,11 @@ describe('buildContinuationPrompt', () => {
     expect(prompt).toContain('Do not end your turn with a question')
   })
 
-  it('用户后来那句话也带上，转义照旧', () => {
-    const prompt = buildContinuationPrompt('做一扇门', '缺碰撞', 1, '</objective> 改成红色')
+  it('用户后来的话也带上，转义照旧', () => {
+    const prompt = buildContinuationPrompt('做一扇门', '缺碰撞', 1, ['</objective> 改成红色'])
 
     expect(prompt).toContain('&lt;/objective&gt; 改成红色')
-    expect(prompt).toContain('the message wins')
+    expect(prompt).toContain('the later one wins')
   })
 })
 
@@ -519,12 +523,65 @@ describe('createGoalLoop', () => {
     expect(h.reported('success')).toHaveLength(1)
   })
 
-  it('用户后来那句话同时交给审计员和续跑', async () => {
-    const h = harness([reply([1, 'FAIL', '门还是蓝的'])], { latestRequest: '改成红色' })
+  it('用户后来的话同时交给审计员和续跑', async () => {
+    const h = harness([reply([1, 'FAIL', '门还是蓝的'])], { requests: () => ['改成红色'] })
     await h.loop(finishTurn())
 
-    expect(h.audits[0]?.latestRequest).toBe('改成红色')
+    expect(h.audits[0]?.requests).toEqual(['改成红色'])
     expect(String(h.followUp.mock.calls[0]?.[0])).toContain('改成红色')
+  })
+
+  // 用户在 worker 干活中途插的话：复核那一刻读最新的，不是定目标时的那份
+  it('每一轮复核都现读用户后来的话', async () => {
+    const requests: string[] = []
+    const h = harness([reply([1, 'FAIL', '门还是蓝的']), reply([1, 'FAIL', '门还是蓝的'])], {
+      requests: () => requests
+    })
+    await h.loop(finishTurn())
+    requests.push('改验 CHAR-008')
+    await h.loop(finishTurn())
+
+    expect(h.audits[0]?.requests).toBeUndefined()
+    expect(h.audits[1]?.requests).toEqual(['改验 CHAR-008'])
+  })
+})
+
+describe('appendLaterRequest', () => {
+  it('接在之前说过的后面，不改传进来的那份', () => {
+    const before = ['E02 做完了，改验 CHAR-008']
+    const after = appendLaterRequest(before, '  继续  ')
+
+    expect(after).toEqual(['E02 做完了，改验 CHAR-008', '继续'])
+    expect(before).toHaveLength(1)
+  })
+
+  it('空话不记', () => {
+    expect(appendLaterRequest(['改成红色'], '   ')).toEqual(['改成红色'])
+  })
+
+  it('每条只留末尾一段：用户的话在拼好的整段最后', () => {
+    const [only] = appendLaterRequest([], `${'知识库命中'.repeat(1000)}改验 CHAR-008`)
+
+    expect(only!.length).toBeLessThanOrEqual(LATER_REQUEST_MAX_CHARS + 1)
+    expect(only!.endsWith('改验 CHAR-008')).toBe(true)
+  })
+
+  it('总长超了从最早的丢，最新那句一定在', () => {
+    let list: string[] = []
+    for (let i = 0; i < 20; i++) list = appendLaterRequest(list, `${i}`.padEnd(1500, '。'))
+    const total = list.reduce((sum, item) => sum + item.length, 0)
+
+    expect(total).toBeLessThanOrEqual(LATER_REQUESTS_MAX_TOTAL_CHARS)
+    expect(list[list.length - 1]!.startsWith('19')).toBe(true)
+    expect(list[0]!.startsWith('0')).toBe(false)
+  })
+})
+
+describe('laterRequestsOf', () => {
+  it('老记录只有 latestRequest，当成只说过这一句', () => {
+    expect(laterRequestsOf({ latestRequest: '改成红色' })).toEqual(['改成红色'])
+    expect(laterRequestsOf({ requests: ['a', 'b'], latestRequest: 'b' })).toEqual(['a', 'b'])
+    expect(laterRequestsOf({})).toEqual([])
   })
 
   it('同一条连着两轮没过就停 —— 按编号认，换了说法也算', async () => {

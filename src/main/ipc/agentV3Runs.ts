@@ -9,6 +9,7 @@ import { effectiveRisk, type ToolMeta, type ToolRisk } from '../agent-v3/tools/d
 import { createTeamStore } from '../agent-v3/core/team/teamStore'
 import { teamDirsFor } from '../agent-v3/core/team/teamSession'
 import type { PendingSteer } from '../agent-v3/host/steerQueue'
+import type { CodexSteer } from '../agent-v3/external/codex/run'
 import type { HookEngine } from '../agent-v3/capabilities/hooks/engine'
 import { ActiveRuns } from '../agent-v3/host/activeRuns'
 import { TranscriptStore } from '../agent-v3/core/transcriptStore'
@@ -61,6 +62,8 @@ export interface ActiveAgentRun {
   steerChain?: Promise<void>
   /** 这一轮的 hook 引擎。插话也要过 `UserPromptSubmit` */
   hooks?: HookEngine
+  /** 这一轮由 Codex 跑时，插话走这里。这种轮次没有 `agent` */
+  steerExternal?: CodexSteer
 }
 
 /** 这一轮还收不收插话：没收尾、没被叫停 */

@@ -11,8 +11,15 @@
  * - `SESSION_BUSY` 这条对话还有一轮在跑
  * - `MODEL_NOT_CONFIGURED` 没有可用的对话模型，界面据此挂「打开模型设置」
  * - `PROMPT_TOO_LARGE` 这条消息当前模型一次装不下，没有发出去也没有落进对话
+ * - `CODEX_NOT_INSTALLED` 这条对话用 Codex 跑，而本机没有能用的 Codex
+ * - `CODEX_COMMAND_UNSUPPORTED` 用 Codex 跑的对话里发了 `/goal`、`/team`、`/pm`
  */
-export type AgentStartRejectionCode = 'SESSION_BUSY' | 'MODEL_NOT_CONFIGURED' | 'PROMPT_TOO_LARGE'
+export type AgentStartRejectionCode =
+  | 'SESSION_BUSY'
+  | 'MODEL_NOT_CONFIGURED'
+  | 'PROMPT_TOO_LARGE'
+  | 'CODEX_NOT_INSTALLED'
+  | 'CODEX_COMMAND_UNSUPPORTED'
 
 /**
  * `agent-v3:steer`：这一轮已经结束 / 插话抓的工程和正在跑的这一轮对不上 /

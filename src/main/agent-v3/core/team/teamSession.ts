@@ -31,10 +31,11 @@ export interface TeamState {
    */
   mode?: 'pm'
   /**
-   * 开团之后用户最近说的那句话（`/team` 那一轮没有）。验收员看不到对话，
-   * 要靠它知道用户中途改了什么；任务板也把它显示在委托下面。同 `/goal` 的 `latestRequest`
+   * 开团之后用户说过的话，按先后，含制作人干活中途插的话（`/team` 那一轮没有）。
+   * 验收员看不到对话，要靠它知道用户中途改了什么；任务板把最后一句显示在委托下面。
+   * 同 `/goal` 的 `requests`，见 `appendLaterRequest`
    */
-  latestRequest?: string
+  requests?: string[]
   /** 最近一次验收的结论。null = 还没交过，或者结论读不出来 */
   verdict: GoalVerdict['kind'] | null
   deliveries: number

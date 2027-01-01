@@ -9,10 +9,14 @@ import type {
   NotificationActivatePayload,
   NotificationActivationResult
 } from '../shared/agentNotificationActivation'
+import type { BuiltinSttStatus, UseModelFolderResult } from '../shared/builtinStt'
+import type { SpeechTerm } from '../shared/speechTerms'
+import type { ThinkingLevelChoice } from '../shared/thinkingLevels'
 import type { TrayAction, TrayRecentSession } from '../shared/trayActions'
 import type { AssetImportStatusSummary } from '../shared/assetDependency'
 import type { CapabilityKind, IdleAction, IdleView } from '../shared/capabilityIdle'
 import type { AgentTurnUsage } from '../shared/agentUsage'
+import type { CodexHarnessModel } from '../shared/codexHarness'
 import type { ChatSearchSessionResult } from '../shared/chatSearch'
 import type { PmResponse } from '../shared/pmContract'
 import type {
@@ -663,6 +667,47 @@ declare global {
       resume: () => Promise<{ success: boolean; data: AssetSemanticStatus; error?: string }>
     }
     assetSearch: {
+      discoveryIndex: {
+        (
+          vaultId: string,
+          action: import('../shared/assetDiscovery').IndexAction
+        ): Promise<{
+          success: boolean
+          data: import('../shared/assetDiscovery').DiscoveryStatus
+          error?: string
+        }>
+        (
+          vaultId: string,
+          action: 'status',
+          key: string
+        ): Promise<{
+          success: boolean
+          data: import('../shared/assetDiscovery').AssetFacts
+          error?: string
+        }>
+      }
+      visualInstalled: () => Promise<{ success: boolean; data: boolean; error?: string }>
+      /** 图像搜索的一键安装。`install` 开始就返回，进度走 `onVisualPackChanged` */
+      visualPack: (
+        vaultId: string,
+        action: import('../shared/visualPack').VisualPackAction
+      ) => Promise<{
+        success: boolean
+        data: import('../shared/visualPack').VisualPackStatus
+        error?: string
+      }>
+      onVisualPackChanged: (
+        handler: (status: import('../shared/visualPack').VisualPackStatus) => void
+      ) => () => void
+      discover: (
+        criteria: unknown,
+        reference?: import('../shared/assetDiscovery').SearchReference
+      ) => Promise<{
+        success: boolean
+        data: import('../shared/assetDiscovery').DiscoveryResults
+        error?: string
+        cancelled?: boolean
+      }>
       search: (
         criteria: AssetSearchCriteria
       ) => Promise<{ success: boolean; data: AssetData[]; error?: string }>
@@ -1670,6 +1715,7 @@ declare global {
         | { ok: false; error: import('../shared/aiProvider').ProbeFailure }
       >
       checkups: () => Promise<import('../shared/aiProvider').ModelCheckupView[]>
+      localStatus: () => Promise<Record<string, boolean>>
       revealConfig: () => Promise<void>
       oauthLogin: (
         oauthProvider: string,
@@ -2112,12 +2158,17 @@ declare global {
       /**
        * `reason` 分三类，调用方处置不同：`busy`（助手页正在通话）**静默退回打字**，
        * `unconfigured`（没绑语音识别角色）**回落到实时语音那一路**，
-       * 只有 `failed` 需要把 `error` 说给用户听。
+       * `failed` 要把 `error` 说给用户听，`service-down` 是本机识别服务没启动，
+       * `model-missing` / `model-downloading` 是内置识别的模型还没下载 / 正在下载。
        */
       start: () => Promise<
         | { ok: true; inputSampleRate: number }
-        | { ok: false; reason: 'busy' | 'unconfigured' }
+        | {
+            ok: false
+            reason: 'busy' | 'unconfigured' | 'model-missing' | 'model-downloading'
+          }
         | { ok: false; reason: 'failed'; error: string }
+        | { ok: false; reason: 'service-down'; address: string }
       >
       /**
        * 「按住说话」松手了：音频到此为止，但**终稿还要**。
@@ -2129,6 +2180,24 @@ declare global {
       stop: () => Promise<{ ok: true }>
       sendAudio: (base64: string) => void
       onEvent: (handler: (payload: unknown) => void) => () => void
+    }
+    /** 内置语音识别的模型 */
+    builtinStt: {
+      status: () => Promise<BuiltinSttStatus>
+      /** 开始下载就返回，进度走 `onChanged`。「语音识别」还没选模型时顺便选上内置的 */
+      download: () => Promise<void>
+      cancel: () => Promise<void>
+      /** 弹出选择文件夹的窗口 */
+      useFolder: () => Promise<UseModelFolderResult>
+      remove: () => Promise<void>
+      onChanged: (handler: (status: BuiltinSttStatus) => void) => () => void
+    }
+    /** 语音热键在盒子窗口里按下时，字写进眼前的对话草稿 */
+    composerDictation: {
+      setReady: (ready: boolean) => void
+      released: () => void
+      onToggle: (handler: () => void) => () => void
+      onHold: (handler: () => void) => () => void
     }
     /**
      * 视觉识别 API
@@ -2524,6 +2593,10 @@ declare global {
         agentComputerUseEnabled: boolean
         /** 设置「模型」页用精简还是高级界面，默认精简 */
         modelConfigMode: 'simple' | 'advanced'
+        /** 语音输入的纠错词表 */
+        speechTerms: SpeechTerm[]
+        /** 语音输入自动纠正Godot 术语，默认开 */
+        speechGodotTerms: boolean
       }>
       /** 更新应用设置 */
       set: (settings: {
@@ -2547,6 +2620,8 @@ declare global {
         agentBrowserAllowLocalNetwork?: boolean
         agentComputerUseEnabled?: boolean
         modelConfigMode?: 'simple' | 'advanced'
+        speechTerms?: SpeechTerm[]
+        speechGodotTerms?: boolean
       }) => Promise<{ success: boolean }>
       /** 设置开机自启 */
       setAutoLaunch: (enabled: boolean) => Promise<{ success: boolean }>
@@ -3131,6 +3206,12 @@ declare global {
         /** 这个模型能不能开「快速」（目前只有 ChatGPT 订阅） */
         fastMode: boolean
       } | null>
+      /** 本机 Codex 能用的模型。没装或没登录是空的 */
+      codexModels: () => Promise<CodexHarnessModel[]>
+      /** 用户就要在 Codex 上开新对话了，让它先把对话开好 */
+      prepareCodex: (args: {
+        sessionProject?: { projectName: string; projectPath?: string } | null
+      }) => Promise<void>
       /** 这条对话绑定的模型（执行记录里那份）。没绑过为 null */
       sessionModel: (args: {
         sessionId: string
@@ -3233,6 +3314,7 @@ declare global {
           | 'summary-failed'
           | 'already-compact'
           | 'cancelled'
+          | 'codex'
           | 'error'
         /** reason 为 'error' 或 'summary-failed' 时带上厂商原文：只说「压缩失败」用户没法判断是额度、网络还是模型的问题 */
         error?: string
@@ -3398,15 +3480,7 @@ declare global {
    * `auto` 是额外的一档，表示**不指定**，让模型按自己的默认来 ——
    * 与「最低」不是一回事，也是默认值：加上这个开关不会悄悄改掉所有人的行为。
    */
-  type AgentV3ThinkingLevel =
-    | 'auto'
-    | 'off'
-    | 'minimal'
-    | 'low'
-    | 'medium'
-    | 'high'
-    | 'xhigh'
-    | 'max'
+  type AgentV3ThinkingLevel = ThinkingLevelChoice
 
   /**
    * 技能沉淀档位。

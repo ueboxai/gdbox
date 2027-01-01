@@ -78,6 +78,7 @@ import AppMenu from '@renderer/components/AppMenu.vue'
 import AppMenuItem from '@renderer/components/AppMenuItem.vue'
 import AppMenuItemGroup from '@renderer/components/AppMenuItemGroup.vue'
 import {
+  isMemberThinkingLevel,
   sameTeamModel,
   teamModelLabel,
   type MemberThinkingLevel,
@@ -177,9 +178,15 @@ async function loadThinking(): Promise<void> {
   }
 }
 
-const levelName = (level: MemberThinkingLevel): string =>
+const levelName = (level: AgentV3ThinkingLevel): string =>
   t(`assistantInputComposer.thinking.levels.${level}`)
-const thinkingOptions = computed(() => buildThinkingOptions(thinkingSupport.value, levelName))
+// 队员由盒子执行，不接管 Codex CLI 的运行模式。
+const thinkingOptions = computed(() =>
+  buildThinkingOptions(thinkingSupport.value, levelName).filter(
+    (option): option is typeof option & { value: MemberThinkingLevel } =>
+      isMemberThinkingLevel(option.value)
+  )
+)
 const thinkingLabel = computed(() =>
   props.member.thinkingLevel
     ? levelName(props.member.thinkingLevel)

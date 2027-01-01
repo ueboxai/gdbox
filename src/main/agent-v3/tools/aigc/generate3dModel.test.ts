@@ -372,6 +372,26 @@ describe('续跑已经付过钱的任务', () => {
 })
 
 describe('失败时的话术', () => {
+  it('Meshy 提交后停止等待时，助手保留续取令牌', async () => {
+    const controller = new AbortController()
+    generateModel3d.mockImplementationOnce(async ({ onSubmitted }) => {
+      onSubmitted('meshy:job-7~job-7', 'meshy')
+      controller.abort()
+      throw new Error('stopped')
+    })
+    await expect(
+      tool.execute('c1', { reference_images: [shotPath('axe.png')] }, controller.signal)
+    ).rejects.toThrow(/不会取消生成.*resume_job_id=meshy:job-7~job-7/)
+    expect(downloadAndSaveAIGCAsset).not.toHaveBeenCalled()
+  })
+
+  it('提交断网时不能断言未扣费', async () => {
+    generateModel3d.mockRejectedValueOnce(new Error('fetch failed'))
+    await expect(run({ reference_images: [shotPath('axe.png')] })).rejects.toThrow(
+      /可能已扣费.*厂商控制台/
+    )
+  })
+
   /**
    * 3D 特有的一类失败：参数组合这家不支持（要 glb 却设了 Tripo 的四边面）。
    * 那种错重试一百次都是同一个结果，要改的是参数而不是运气。

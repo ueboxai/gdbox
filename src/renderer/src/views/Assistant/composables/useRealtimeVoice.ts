@@ -55,7 +55,7 @@ export type VoiceEvent =
   | { type: 'asr-failed' }
   | { type: 'assistant-text'; text: string }
   | { type: 'audio'; base64: string }
-  | { type: 'tool-call'; callId: string; name: string; args: string }
+  | { type: 'tool-call'; callId: string; name: string; args: string; direct?: boolean }
   | { type: 'interrupted' }
   /** 用户这句说完了（服务端判停），识别结果还没到。只有 OpenAI 那家发 */
   | { type: 'user-speech-done' }
@@ -625,6 +625,7 @@ export function useRealtimeVoice(options: RealtimeVoiceOptions): RealtimeVoiceSt
   let settleHandshake: ((ready: boolean) => void) | null = null
   /** 让停止或失败中的旧启动流程无法在稍后继续占用麦克风 */
   let generation = 0
+  let directTaskId = ''
   /** 下一段音频该从什么时候开始放。连着排，段与段之间不能有缝 */
   let playCursor = 0
   /**
@@ -1169,7 +1170,8 @@ export function useRealtimeVoice(options: RealtimeVoiceOptions): RealtimeVoiceSt
     sessionId: string,
     when: string,
     worker: string,
-    resumeTaskId = ''
+    resumeTaskId = '',
+    direct = false
   ): Promise<string> {
     if (!instruction && !resumeTaskId) return '没听清要做什么，请让用户再说一遍。'
 
@@ -1187,6 +1189,7 @@ export function useRealtimeVoice(options: RealtimeVoiceOptions): RealtimeVoiceSt
       return `没有 id 是「${sessionId}」的对话。先用 ${LIST_SESSIONS} 看一眼，或者别填 session。`
     }
 
+    const dispatchGeneration = generation
     const executionInstruction = options.prepareInstruction?.(instruction) || instruction
     const registered = await window.api.realtimeVoice.dispatchTask({
       instruction,
@@ -1196,17 +1199,31 @@ export function useRealtimeVoice(options: RealtimeVoiceOptions): RealtimeVoiceSt
       sessionLabel: target?.label,
       when: when === 'now' ? 'now' : 'queue'
     })
-    if (!registered.ok) return registered.ack
+    if (!registered.ok) return direct ? '任务没有发出，请查看任务对话。' : registered.ack
+    if (direct) {
+      if (dispatchGeneration !== generation) {
+        if (registered.action === 'start') {
+          window.api.realtimeVoice.taskFailed({
+            taskId: registered.taskId,
+            attempt: registered.attempt,
+            reason: '通话已结束'
+          })
+        }
+        return ''
+      }
+      directTaskId = registered.taskId
+    }
 
     // 挑灶时没按模型的意思来（它没给灶名、或者灶满了）就得说清楚，
     // 否则它会以为开了新灶、告诉用户「同时在做」，而实际是排队
     const note = target?.note ? ` ${target.note}` : ''
 
     // 排上队的这会儿什么都不用做 —— 前面那件结束时主进程会把它推回来（`run-task`）
-    if (registered.action === 'queued') return `${registered.ack}${note}`
+    if (registered.action === 'queued') return direct ? '任务已排队。' : `${registered.ack}${note}`
 
     if (registered.action === 'steer') {
       const steered = await options.onSteer?.(registered.agentSessionId, instruction)
+      if (direct) return steered ? '收到修改，按新要求继续。' : '修改没能送达，请再说一次。'
       // 拿真实返回值。插不进去还说「已经插进去了」，用户会以为改过来了
       return steered === false
         ? '没能插进正在做的那件事里，请让用户等它做完再说，或者说「停下」。'
@@ -1217,12 +1234,12 @@ export function useRealtimeVoice(options: RealtimeVoiceOptions): RealtimeVoiceSt
       registered.taskId,
       registered.instruction || instruction,
       registered.agentSessionId || target?.agentSessionId || '',
-      registered.ack,
+      direct ? '收到，开始处理。' : registered.ack,
       registered.executionInstruction ||
         (resumeTaskId ? registered.instruction : executionInstruction),
       registered.attempt
     )
-    return `${ack}${note}`
+    return direct ? ack : `${ack}${note}`
   }
 
   /**
@@ -1383,11 +1400,29 @@ export function useRealtimeVoice(options: RealtimeVoiceOptions): RealtimeVoiceSt
 
     let output: string
     try {
-      output = await runVoiceTool(event.name, args, taskId)
+      if (event.direct && event.name === DISPATCH_TASK) {
+        const text = String(args.instruction || '').trim()
+        // 只允许停止这通电话刚刚派出的任务。含有后续要求的整句仍然原样交给 Agent。
+        if (
+          /^(?:请|先)?(?:停|停下|停一下|停止|停止执行|取消|取消任务|别做了|不要做了)[吧啊。！!，,\s]*$/u.test(
+            text
+          )
+        ) {
+          output = directTaskId ? await cancelTask(directTaskId) : '这通电话还没有派出任务。'
+        } else if (awaitingAnswer && awaitingAnswer.taskId === directTaskId) {
+          output = await answerQuestion([text], directTaskId)
+        } else {
+          output = await dispatchTask(text, '', 'now', String(args.worker), '', true)
+        }
+      } else {
+        output = await runVoiceTool(event.name, args, taskId)
+      }
     } catch (err) {
       // 抛了也得回一句。不回的话模型永远等着 —— 这一层最坏的故障就是安静
       const reason = err instanceof Error ? err.message : String(err)
-      output = `工具执行出错：${reason}。跟用户照实说，别假装做成了。`
+      output = event.direct
+        ? '指令发送失败，请查看任务对话。'
+        : `工具执行出错：${reason}。跟用户照实说，别假装做成了。`
     }
 
     // 用户可能在这期间主动结束语音。旧结果不能再投递给下一条会话
@@ -1944,6 +1979,7 @@ export function useRealtimeVoice(options: RealtimeVoiceOptions): RealtimeVoiceSt
   async function stop(): Promise<void> {
     const committed = commitAssistantTurn()
     generation += 1
+    directTaskId = ''
     outputHeld = false
     if (connectionTimer) clearTimeout(connectionTimer)
     connectionTimer = null

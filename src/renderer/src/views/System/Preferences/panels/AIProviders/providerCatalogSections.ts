@@ -110,8 +110,13 @@ export function matchesKeyword(entry: CatalogEntry, query: string): boolean {
   )
 }
 
-/** 卡片副标题里「这家要不要钥匙」那一档 */
-export type AccessTone = 'free' | 'oauth' | 'key'
+/** 卡片副标题里「这家要不要钥匙」那一档。`local` 是要先在这台电脑上启动服务 */
+export type AccessTone = 'free' | 'local' | 'oauth' | 'key'
+
+/** 服务跑在用户自己电脑上：不用密钥，但不启动就连不上 */
+export function isLocalEntry(entry: CatalogEntry): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(entry.baseUrl)
+}
 
 /**
  * 卡片副标题原本写的是「预置 12 个模型」。
@@ -121,7 +126,7 @@ export type AccessTone = 'free' | 'oauth' | 'key'
  * 尾巴（有没有预置模型仍然要说，那决定选完之后还要不要手填）。
  */
 export function accessOf(entry: CatalogEntry): AccessTone {
-  if (!entry.requiresApiKey) return 'free'
+  if (!entry.requiresApiKey) return isLocalEntry(entry) ? 'local' : 'free'
   if (entry.supportsOAuth) return 'oauth'
   return 'key'
 }

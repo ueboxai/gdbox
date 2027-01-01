@@ -60,12 +60,13 @@ LGPL-3.0-or-later。完整条款见 [`LGPL-3.0.txt`](licenses/LGPL-3.0.txt) 及�
 ## Lore CLI (lore.exe) — MIT
 
 服务端资产库的导入（提交、推送）和下载（稀疏取文件）由 Epic Games 的官方 Lore 命令行完成，
-字节只走 Lore 自己的 QUIC/TLS 通道。随包提供未修改的官方 Windows 二进制 `lore 0.9.0+783`
-（release [v0.9.0](https://github.com/EpicGames/lore/releases/tag/v0.9.0)，
-commit `3c8f346435aab021dd5da3a048ada7c8fb647385`），安装后位于 `resources/lore/win32-x64/lore.exe`。
+字节只走 Lore 自己的 QUIC/TLS 通道。随包提供未修改的官方 Windows 二进制 `lore 0.16.0+3224`
+（release [v0.16.0](https://github.com/EpicGames/lore/releases/tag/v0.16.0)，
+commit `5a7cf46c69694332c54149c14b733dbbb571ddc9`），安装后位于 `resources/lore/win32-x64/lore.exe`。
 版本与 SHA-256 记录在 [`resources/lore/lore-cli.json`](resources/lore/lore-cli.json)，
 二进制不进本仓库，由 `scripts/fetch-lore-cli.mjs` 核对哈希后放入。完整许可证见
 [`licenses/Lore-MIT.txt`](licenses/Lore-MIT.txt)（Copyright (c) 2026 Epic Games, Inc.）。
+该版本所含依赖的声明见 [`licenses/Lore-THIRD-PARTY-NOTICES.txt`](licenses/Lore-THIRD-PARTY-NOTICES.txt)。
 本体的 Apache-2.0 不替代它。
 
 ## Cua Driver (cua-driver.exe) — MIT
@@ -112,6 +113,20 @@ zip 本身即对应源码；来源与版本记录在
 [GodotPrompter](https://github.com/jame581/GodotPrompter)（MIT，Copyright (c) 2026 GodotPrompter Contributors）
 中的「Changed in Godot 4.7」标注，4.8 条目参考了它的 4.8 改动清单；4.4–4.7 条目参考了 Godot 官方迁移指南
 （Copyright Juan Linietsky, Ariel Manzur and the Godot community，CC BY 3.0）。
+
+## sherpa-onnx / ONNX Runtime — Apache-2.0 / MIT
+
+内置语音识别使用未修改的 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.4
+（`sherpa-onnx-node` 与当前平台的预编译包，Apache-2.0，全文见 [`LICENSE`](LICENSE)）。
+预编译包内含 Microsoft [ONNX Runtime](https://github.com/microsoft/onnxruntime)（MIT，全文见
+[`licenses/ONNXRuntime-MIT.txt`](licenses/ONNXRuntime-MIT.txt)）。
+
+识别模型不随包提供，由用户在盒子里点击下载：
+
+- `sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01`：k2-fsa，Apache-2.0
+- `SenseVoiceSmall`（`sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17`）：FunAudioLLM / 阿里巴巴通义
+  实验室，由 k2-fsa 转换为 ONNX，适用
+  [FunASR Model License](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)
 
 ## 其他双许可组件
 

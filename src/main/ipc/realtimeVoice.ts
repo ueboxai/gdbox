@@ -30,6 +30,7 @@ import {
 } from '../ai/realtime/frontDesk'
 import { OPENAI_AUDIO, openOpenAiRealtimeSession } from '../ai/realtime/openaiRealtime'
 import { CASCADE_AUDIO, openCascadeSession, type CascadeDeps } from '../ai/realtime/cascadeRealtime'
+import { correctSpeech } from '../ai/stt/speechCorrection'
 import { createCascadeDeps, missingForCascade } from '../ai/realtime/cascadeDeps'
 import type { ModelBinding } from '../ai/types'
 import { normalizeRealtimeEchoGuard, type RealtimeEchoGuard } from '../../shared/realtimeEchoGuard'
@@ -874,7 +875,13 @@ export function registerRealtimeVoiceIPC(): void {
             payload.type === 'error' ||
             payload.type === 'closed'
           ) {
-            sender.send('realtime-voice:event', payload)
+            // 纠错词表和语音识别那一路用同一份。中间结果是一小截一小截的，拆开的词对不上，只改终稿
+            sender.send(
+              'realtime-voice:event',
+              payload.type === 'user-text' && payload.final
+                ? { ...payload, text: correctSpeech(payload.text) }
+                : payload
+            )
           }
           if (payload.type === 'closed' || payload.type === 'error') stop()
         }

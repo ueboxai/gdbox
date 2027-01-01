@@ -10,6 +10,8 @@
  * 渲染层可以提交 `apiKeyValue`，但拿回来的永远只是 `hasKey: boolean`。
  */
 
+import { BUILTIN_STT_PROVIDER_ID } from './builtinStt'
+
 /**
  * 厂商接口协议。
  *
@@ -52,6 +54,8 @@ export type ImageApi =
   | 'openai-images'
   /** 同上，但**不发** `response_format` —— gpt-image 全家永远回 base64，给了就 400 */
   | 'gpt-images'
+  /** 图片中转站，按型号发送比例、分辨率和参考链接，支持异步任务 */
+  | 'relay-images'
   /** 同上，但**不发** `size` —— xAI 只认自己的比例参数，给了尺寸会被打回 */
   | 'grok-images'
   /** 硅基流动自成一套：`batch_size` / `image_size`，也不认 `response_format` */
@@ -191,11 +195,18 @@ export type VideoApi =
    * @see https://klingai.com/document-api/api/video/4-5-preview/text-to-video
    */
   | 'kling-video'
+  /** 视频中转协议，POST /videos/generations，按平台任务 id 轮询。 */
+  | 'relay-video'
   /**
    * Box Plan 的异步任务接口（`/tasks`，见 Box Plan 协议 05-tasks）。
    * 视频、3D、音乐共用一个客户端：`src/main/ai/creatorPlan/tasks.ts`。
    */
   | 'uebox-tasks'
+
+/** 仅用于用户已填写的地址。其他兼容网关可指定完整端点或手动选择协议。 */
+export function isKnownMediaRelay(baseUrl: string): boolean {
+  return /^https?:\/\/api\.toapis\.(cn|com)(?:\/v1)?\/*$/i.test(baseUrl)
+}
 
 /**
  * 生成 3D 网格接口的形状。
@@ -223,11 +234,10 @@ export type Model3dApi =
    */
   | 'tripo'
   /**
-   * Meshy：与 Tripo 同构的两段式，但**端点按任务类型分叉**
-   * （`/openapi/v1/text-to-3d` 与 `/openapi/v1/image-to-3d`），
-   * 文件在轮询响应的 `model_urls` 里。
+   * Meshy：单图和多图分别提交，统一从 `/openapi/v2/tasks/{id}`
+   * 查询任务，文件在 `output.model_urls` 里。
    *
-   * @see https://docs.meshy.ai/en/api/image-to-3d
+   * @see https://docs.meshy.ai/en/api/v2/image-to-3d
    */
   | 'meshy'
   /** Box Plan 的异步任务接口，与视频、音乐共用（见 VideoApi 同名值） */
@@ -387,6 +397,22 @@ export type ProviderKind =
  * 角色绑定指向它时不要求 providers 里有这一条。
  */
 export const BUILTIN_BROWSER_PROVIDER_ID = 'builtin-browser'
+
+/** 盒子自带、不用添加的来源，和它们各自能担任的角色 */
+const BUILTIN_PROVIDER_ROLES: Readonly<Record<string, ModelRole>> = Object.freeze({
+  [BUILTIN_BROWSER_PROVIDER_ID]: 'search',
+  [BUILTIN_STT_PROVIDER_ID]: 'stt'
+})
+
+/** 盒子自带的来源：不进服务商列表和「添加服务商」目录，对应的角色直接就能选 */
+export function isBuiltinProvider(providerId: string): boolean {
+  return Object.hasOwn(BUILTIN_PROVIDER_ROLES, providerId)
+}
+
+/** 这个角色绑的是盒子自带的来源，providers 里没有它也算数 */
+export function isBuiltinBinding(role: ModelRole, providerId: string): boolean {
+  return isBuiltinProvider(providerId) && BUILTIN_PROVIDER_ROLES[providerId] === role
+}
 
 export const PROVIDER_KINDS: readonly ProviderKind[] = Object.freeze([
   'chat',
@@ -896,7 +922,8 @@ export function missingForVoicePipeline(
     source.providers.find((item) => item.id === source.roles[role]?.providerId)
   const missing: ModelRole[] = []
   const stt = bound('stt')
-  if (!stt || stt.kind !== 'stt' || !sttUsable(stt)) missing.push('stt')
+  const builtinStt = isBuiltinBinding('stt', source.roles.stt?.providerId ?? '')
+  if (!builtinStt && (!stt || stt.kind !== 'stt' || !sttUsable(stt))) missing.push('stt')
   if (bound('tts')?.kind !== 'tts') missing.push('tts')
   if (!VOICE_PIPELINE_BRAIN_ROLES.some((role) => source.roles[role])) missing.push('chat')
   return missing
@@ -1205,6 +1232,8 @@ export type ProbeErrorCode =
   | 'listUnsupportedGenerative'
   /** 该协议没有通用的 /models */
   | 'listUnsupportedProtocol'
+  /** 由用户确认自定义中转的实际视频端点，避免按同名模型猜协议。 */
+  | 'relayVideoEndpoint'
   /** ChatGPT 订阅只有 /responses 一个端点 */
   | 'listUnsupportedCodex'
   /** /models 回了非 2xx，`raw` 是状态码 */

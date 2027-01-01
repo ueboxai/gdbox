@@ -837,6 +837,35 @@ describe('agentEventDispatcher', () => {
       })
     })
 
+    it.each(['stopped', 'error', 'done'])('收到 %s 前已把累计用量写进对应的回复', (end) => {
+      const messages = useChatMessagesStore()
+      const reply = messages.getMessages(CHAT).at(-1)!
+      bus.emit('agent-v3:turn-usage', usage(100, 5, 0.5))
+      bus.emit('agent-v3:turn-usage', { ...usage(50, 6, 0.2), cacheRead: 400, total: 456 })
+      expect(reply.status).toBe('typing')
+      expect(reply.responseMetadata?.usage?.total).toBe(561)
+      bus.emit('agent-v3:' + end, { sessionId: SID, message: 'failed' })
+      unregisterAgentHandler(SID)
+      const saved = JSON.parse(messages.exportSession(CHAT)!.json)
+      expect(saved.messages.at(-1).responseMetadata.usage).toMatchObject({
+        input: 150,
+        output: 11,
+        cacheRead: 400,
+        total: 561,
+        includesSubagents: true
+      })
+    })
+
+    it('刷新后接回在途回复，从已有用量继续累计', () => {
+      const store = useAgentStreamStore()
+      const reply = useChatMessagesStore().getMessages(CHAT).at(-1)!
+      bus.emit('agent-v3:turn-usage', usage(10, 1, 0))
+      store.cleanupStream(SID)
+      store.initStream(CHAT, SID, reply.id, { usage: reply.responseMetadata?.usage })
+      bus.emit('agent-v3:turn-usage', usage(20, 2, 0))
+      expect(reply.responseMetadata?.usage?.total).toBe(33)
+    })
+
     // 全 0 时返回 undefined：界面据此整段不显示，而不是画一个「0 tokens」
     it('没收到任何用量时不返回空壳', () => {
       expect(useAgentStreamStore().getTurnUsage(SID)).toBeUndefined()

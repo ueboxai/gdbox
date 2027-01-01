@@ -187,6 +187,40 @@ describe('听写', () => {
     expect(onText).toHaveBeenCalledWith('把这个 actor 缩放两倍')
   })
 
+  it('要中间态的走 onInterim：给的是这一句到目前为止的全文', async () => {
+    const onInterim = vi.fn()
+    // 识别那条每次回全文
+    stubApi(undefined, { sttAudioSpec: async () => ({ ok: true, inputSampleRate: 16_000 }) })
+    const stt = useVoiceDictation({ onText: vi.fn(), onInterim })
+    await stt.start()
+    emit({ type: 'user-text', text: '打开', final: false })
+    emit({ type: 'user-text', text: '打开蓝图', final: false })
+    expect(onInterim.mock.calls).toEqual([['打开'], ['打开蓝图']])
+
+    // 实时语音那条回的是增量，要攒起来；定稿后重新攒
+    onInterim.mockClear()
+    stubApi()
+    const realtime = useVoiceDictation({ onText: vi.fn(), onInterim })
+    await realtime.start()
+    emit({ type: 'user-text', text: '打开', final: false })
+    emit({ type: 'user-text', text: '蓝图', final: false })
+    emit({ type: 'user-text', text: '打开蓝图。', final: true })
+    emit({ type: 'user-text', text: '编译', final: false })
+    expect(onInterim.mock.calls).toEqual([['打开'], ['打开蓝图'], ['编译']])
+  })
+
+  it('本机识别服务没启动：当场报出来，不用等说完', async () => {
+    stubApi(undefined, {
+      sttAudioSpec: async () => ({ ok: true, inputSampleRate: 16_000 }),
+      sttStart: async () => ({ ok: false, reason: 'service-down', address: '127.0.0.1:7860' })
+    })
+    const onError = vi.fn()
+    const dictation = useVoiceDictation({ onText: vi.fn(), onError })
+    expect(await dictation.start()).toBe('failed')
+    expect(onError).toHaveBeenCalledWith('spotlightWindow.dictation.serviceDown')
+    expect(dictation.state.value).toBe('idle')
+  })
+
   /** 空的终稿也不能放过去 —— 它会把输入框变成一句只有空格的指令 */
   it('终稿是空白时什么都不交', async () => {
     const onText = vi.fn()

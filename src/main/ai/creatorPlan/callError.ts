@@ -44,8 +44,8 @@ const STATIC_MESSAGES: Readonly<
     'Box Plan 无有效订阅（或续费失败且已超过宽限期）。' +
     '请在「设置 → 模型」的套餐卡片中点击「管理订阅」处理；处理完成前重试仍会失败。',
   quota_exhausted:
-    'Box Plan 本月额度已用完。' +
-    '请在「设置 → 模型」的套餐卡片中点击「管理订阅」升级，或等待额度重置；当前重试仍会失败。',
+    'Box Plan 额度已用完。' +
+    '请在「设置 → 模型」的套餐卡片中点击「管理订阅」续购或升级；当前重试仍会失败。',
   role_not_in_plan:
     '当前 Box Plan 套餐不包含该角色。' +
     '请在「设置 → 模型」的套餐卡片中点击「管理订阅」更换套餐，或将该角色改绑到其他来源。',
@@ -83,7 +83,7 @@ function messageOf(code: CreatorPlanChatErrorCode, detail: PlanErrorDetail): str
     )
   }
   if (code === 'quota_exhausted' && detail.limitedBy) {
-    return `Box Plan 本月额度已用完。${limitedReason(detail)}当前重试仍会失败。详情见「设置 → 模型」的套餐卡片。`
+    return `Box Plan 额度已用完。${limitedReason(detail)}当前重试仍会失败。详情见「设置 → 模型」的套餐卡片。`
   }
   return STATIC_MESSAGES[code]
 }

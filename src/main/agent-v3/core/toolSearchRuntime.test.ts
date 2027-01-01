@@ -32,6 +32,7 @@ vi.mock('./compactionCheckpoint', async (importOriginal) => ({
 
 import { createUnrealAgent } from './createAgent'
 import { restoreTranscript } from './systemMessages'
+import { queueSteer } from '../host/steerQueue'
 import { discoverSkills } from '../capabilities/skillsService/SkillsService'
 
 const faux = fauxProvider({ tokensPerSecond: 100000 })
@@ -87,6 +88,62 @@ beforeEach(() => {
 })
 
 describe('搜索模式真正进入 Agent 循环', () => {
+  it('固定清单经 call_tool 转发的音乐任务让出等待，真结果只交一次', async () => {
+    let finish!: () => void
+    const held = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    const execute = vi.fn(async () => {
+      await held
+      return { text: 'saved music', details: { path: 'original.mp3' } }
+    })
+    buildTools.mockReturnValue([
+      defineTool({
+        name: 'generate_task_music',
+        namespace: 'video.production',
+        description: 'music',
+        risk: 'mutating',
+        input: z.object({}),
+        execute
+      })
+    ])
+    const { agent } = await createUnrealAgent({
+      ...base,
+      isSubAgent: false,
+      toolSearchEnabled: true,
+      toolListFixed: true
+    })
+    const results: unknown[] = []
+    agent.subscribe((event) => {
+      if (event.type === 'tool_execution_end') results.push(event)
+    })
+    const request = (id: string): ReturnType<typeof fauxAssistantMessage> =>
+      fauxAssistantMessage([
+        fauxToolCall('call_tool', { name: 'generate_task_music', arguments: {} }, { id })
+      ])
+    faux.setResponses([
+      request('first'),
+      request('retry'),
+      fauxAssistantMessage('checking'),
+      fauxAssistantMessage('finished')
+    ])
+    const run = agent.prompt('music')
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce())
+    queueSteer([], agent, 'browser', { role: 'user', content: 'browser', timestamp: 0 })
+    await vi.waitFor(() => expect(requests).toHaveLength(3))
+    expect(results).toMatchObject([{ toolCallId: 'retry', isError: true }])
+    finish()
+    await run
+    expect(execute).toHaveBeenCalledOnce()
+    expect(results[1]).toMatchObject({
+      toolName: 'generate_task_music',
+      toolCallId: 'first',
+      isError: false,
+      result: { details: { path: 'original.mp3' } }
+    })
+    expect(requests).toHaveLength(4)
+  })
+
   it('默认全量；开启后只注入核心；明确 false 可以覆盖已开启设置用于 A/B', async () => {
     const full = await createUnrealAgent({ ...base })
     expect(full.tools.map((t) => t.name)).toEqual(['read_state', 'write_state'])

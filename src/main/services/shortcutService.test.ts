@@ -55,6 +55,10 @@ vi.mock('../spotlightManager', () => ({
   spotlightManager: { toggle: vi.fn(), showForDictation: () => showForDictation() }
 }))
 
+const dictateInComposer = vi.fn(() => false)
+
+vi.mock('../composerDictation', () => ({ dictateInComposer: () => dictateInComposer() }))
+
 const setMiniChatShortcutEnabled = vi.fn()
 
 vi.mock('../miniChatManager', () => ({

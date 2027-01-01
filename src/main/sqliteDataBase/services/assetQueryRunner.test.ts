@@ -98,6 +98,27 @@ describe('派发', () => {
     fake.respond(fake.posted[1].id, ['third'])
     await expect(third).resolves.toEqual(['third'])
   })
+
+  it('先来的智能搜索算完向量才排队：作废的是它自己，不是后来的搜索', async () => {
+    fake.autoRespond = false
+    const ticket = runner.claim('asset-list')
+    const busy = runner.search(db, criteria, null)
+    const newer = runner.search(db, criteria, null, 'asset-list')
+    const late = runner.discover(
+      db,
+      criteria,
+      null,
+      { text: '路灯', constraints: [], exclude: [] },
+      'asset-list',
+      ticket
+    )
+    await expect(late).rejects.toBeInstanceOf(QueryCancelledError)
+    fake.respond(fake.posted[0].id, ['busy'])
+    await busy
+    await vi.waitFor(() => expect(fake.posted).toHaveLength(2))
+    fake.respond(fake.posted[1].id, ['newer'])
+    await expect(newer).resolves.toEqual(['newer'])
+  })
 })
 
 describe('放手', () => {

@@ -4,6 +4,7 @@ import { findMainWindow } from '../appWindows'
 import { getPublicDatabase } from '../sqliteDataBase'
 import { getAllShortcuts } from '../sqliteDataBase/models/shortcut'
 import { getSetting } from '../sqliteDataBase/models/settings'
+import { dictateInComposer } from '../composerDictation'
 import { spotlightManager } from '../spotlightManager'
 import { miniChatManager } from '../miniChatManager'
 
@@ -206,14 +207,15 @@ export class ShortcutService {
     console.log(`Triggered global shortcut action: ${actionKey}`)
 
     /*
-     * 语音下指令：弹 Spotlight 并直接开始听写，说完填进输入框由用户确认。
+     * 语音输入：盒子在前台、眼前有对话输入框，就把字写进那条草稿；
+     * 否则弹 Spotlight 并直接开始听写，说完填进输入框由用户确认。
      * 走 Spotlight 而不是隐形录音，是因为 Agent 拿到的是会动工程的指令 ——
      * 中间那一眼「它听成了什么」值一次弹窗。
      *
      * 在找主窗口之前处理：弹 Spotlight 跟主窗口在不在一点关系都没有。
      */
     if (actionKey === 'voice.spotlight_dictate') {
-      spotlightManager.showForDictation()
+      if (!dictateInComposer()) spotlightManager.showForDictation()
       return
     }
 

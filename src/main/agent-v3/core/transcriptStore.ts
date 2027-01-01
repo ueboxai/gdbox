@@ -112,6 +112,14 @@ function filePathFor(sessionId: string): string {
   return join(sessionsDir(), fileNameFor(sessionId))
 }
 
+function isBackgroundReceipt(message: AgentMessage): boolean {
+  return (
+    message.role === 'toolResult' &&
+    (message.details as { backgroundToolCall?: string } | undefined)?.backgroundToolCall ===
+      message.toolCallId
+  )
+}
+
 /**
  * 一个会话的追加写句柄。
  *
@@ -119,6 +127,8 @@ function filePathFor(sessionId: string): string {
  * 不该让正在进行的对话崩掉。
  */
 export class TranscriptStore {
+  // 只有转后台的工具先写「运行中」再交回真结果。其余消息仍只追加。
+  private background = new Set<AgentMessage>()
   private initialized = false
   /** 已落盘的消息条数，用于增量追加 */
   private persistedCount = 0
@@ -164,19 +174,24 @@ export class TranscriptStore {
       try {
         // 压缩会把 messages 整体换掉，长度可能变短 —— 那时重写整个文件，
         // 否则后续追加会接在已经不存在的历史后面。
-        if (messages.length < this.persistedCount) {
+        if (
+          messages.length < this.persistedCount ||
+          [...this.background].some((m) => !isBackgroundReceipt(m))
+        ) {
           await this.rewrite(messages)
+          this.background = new Set(messages.filter(isBackgroundReceipt))
           return
         }
         if (messages.length === this.persistedCount) return
 
         await this.ensureFile()
-        const lines = messages
-          .slice(this.persistedCount)
+        const delta = messages.slice(this.persistedCount)
+        const lines = delta
           .map((message) => JSON.stringify({ kind: 'message', message } satisfies MessageLine))
           .join('\n')
 
         await fs.appendFile(filePathFor(this.sessionId), `${lines}\n`, 'utf8')
+        for (const item of delta) if (isBackgroundReceipt(item)) this.background.add(item)
         this.persistedCount = messages.length
       } catch (error) {
         console.warn(`[AgentV3] transcript 落盘失败 (${this.sessionId}):`, error)

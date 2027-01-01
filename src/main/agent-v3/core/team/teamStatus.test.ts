@@ -6,10 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const target = vi.hoisted(() => ({ path: undefined as string | undefined }))
 vi.mock('../projectTargetContext', () => ({ getWorkingProjectPath: () => target.path }))
 
+import { teamModelCandidates } from '../../../../shared/agentTeam'
 import { acquire, forceReleaseAll } from '../assetLock'
 import { categorize, contentInventory, formatCounts } from './inventory'
 import { createTeamLive } from './teamLive'
-import { buildTeamStatus } from './teamStatus'
+import { buildTeamStatus, createStatusTool } from './teamStatus'
 import { createTeamStore, PRODUCER, type TeamStore } from './teamStore'
 import { createMessageTool } from './teamTools'
 
@@ -145,6 +146,34 @@ describe('team_status', () => {
     expect(all).toHaveLength(200)
     expect(all.at(-1)?.what).toBe('204')
     expect(await store.activity(3)).toHaveLength(3)
+  })
+})
+
+describe('team_status 里的模型履历', () => {
+  const provider = (id: string): Parameters<typeof teamModelCandidates>[0][number] => ({
+    id,
+    displayName: id,
+    kind: 'chat',
+    models: [{ id: 'm' }]
+  })
+
+  it('有得挑才列，没有履历的模型不占篇幅', async () => {
+    const models = {
+      candidates: teamModelCandidates([provider('a'), provider('b')]),
+      isAvailable: async () => true,
+      records: async () => ({ 'b/m': '搭建 1 件' })
+    }
+    const deps = { store, sessionId: 's1', models }
+    expect(await buildTeamStatus(deps)).toContain('【模型履历】\n- b/m：在用户项目里：搭建 1 件\n')
+    expect(createStatusTool(deps).description).toContain('各模型的履历')
+    const single = { ...deps, models: { ...models, candidates: models.candidates.slice(1) } }
+    expect(await buildTeamStatus(single)).not.toContain('模型履历')
+  })
+
+  it('队员拿到的那份不提履历：它不招人', async () => {
+    const deps = { store, sessionId: 's1' }
+    expect(createStatusTool(deps).description).not.toContain('履历')
+    expect(await buildTeamStatus(deps)).not.toContain('模型履历')
   })
 })
 

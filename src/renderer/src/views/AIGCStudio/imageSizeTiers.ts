@@ -7,7 +7,7 @@
  * 只是界面从没说过，于是它看起来像个 bug。
  *
  * 这里把它翻译成用户真正在做的两个决定：**形状**（比例）和**大小**（档位）。
- * 档位只有 Auto / 1K / 2K / 4K / 8K 五种，具体像素由(比例 × 档位)推出来，
+ * 档位按模型提供，具体像素由(比例 × 档位)推出来，
  * 并且**只列这个比例下真的存在的档位** —— 列一个选了就会把比例改掉的尺寸，
  * 就是上面那个 bug 换个地方重演。
  */
@@ -22,7 +22,7 @@ import {
 } from '../../../../shared/imageGenerationModels'
 
 /** 大小档位。`auto` 表示交给模型决定 */
-export type ImageSizeTier = 'auto' | '1K' | '2K' | '4K' | '8K'
+export type ImageSizeTier = (typeof TIER_ORDER)[number]
 
 export interface ImageSizeTierOption {
   tier: ImageSizeTier
@@ -33,7 +33,7 @@ export interface ImageSizeTierOption {
 }
 
 /** 档位从小到大，Auto 排最前 —— 它是默认值，也是唯一一个「不用想」的选项 */
-const TIER_ORDER: readonly ImageSizeTier[] = ['auto', '1K', '2K', '4K', '8K']
+const TIER_ORDER = ['auto', '512', '1K', '1.5K', '2K', '3K', '4K', '8K'] as const
 
 const PIXEL_SIZE_PATTERN = /^\d+x\d+$/i
 

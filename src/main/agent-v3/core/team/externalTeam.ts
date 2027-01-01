@@ -17,7 +17,7 @@ import { join } from 'path'
 import { sendToAppWindows } from '../../../appWindows'
 
 import type { ApprovalMode } from '../approval'
-import type { GoalVerdict } from '../goalLoop'
+import { laterRequestsOf, type GoalVerdict } from '../goalLoop'
 import type { ThinkingLevelChoice } from '../streamFn'
 import { sessionsDir } from '../transcriptStore'
 import { applyVerdict, newTeamState, noteWrite, teamDirsFor, type TeamState } from './teamSession'
@@ -56,7 +56,12 @@ export interface ExternalTeamRecord {
   approvalMode?: ApprovalMode | 'producer'
   /** 混合团队：队员的思考档位，和另外几队对齐用。没有 = auto */
   thinkingLevel?: ThinkingLevelChoice
-  /** 混合团队：开团之后用户最近那句话（制作人带着 team_id 再开时给的 objective）。只带给验收员 */
+  /**
+   * 混合团队：开团之后用户说过的话，按先后（制作人带着 team_id 再开、或开新一轮时转述的）。
+   * 只带给验收员，见 `appendLaterRequest`
+   */
+  requests?: string[]
+  /** 老记录：只记最近一句。读的时候经 `laterRequestsOf` 转成 `requests` */
   latestRequest?: string
 }
 
@@ -83,6 +88,15 @@ export interface ExternalSeat {
 }
 
 /** 通行证是 `团队id.随机串`：拿到通行证就知道去哪个团队的记录里查，不用扫全部团队 */
+/** 改记录时顺手丢掉老字段 `latestRequest`：它已经并进 `requests`（`laterRequestsOf`） */
+export function withoutLegacyRequest(record: ExternalTeamRecord): ExternalTeamRecord {
+  if (record.latestRequest === undefined) return record
+  const requests = laterRequestsOf(record)
+  const rest = { ...record }
+  delete rest.latestRequest
+  return { ...rest, requests }
+}
+
 export function newSeatId(teamId: string): string {
   return `${teamId}.${randomUUID()}`
 }

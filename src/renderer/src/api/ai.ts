@@ -6,6 +6,7 @@ import type {
 } from '../../../shared/imageGenerationModels'
 import { toPlainEditorSnapshot, type EditorSnapshot } from '../../../shared/editorSnapshot'
 import { type CondensedSpeechStyle } from '../../../shared/speechBriefing'
+import { isCodexHarness } from '../../../shared/codexHarness'
 import { toSessionProjectPayload } from '../views/Assistant/composables/sessionProjectBinding'
 import { toLocalResourceUrl } from '../utils/localResource'
 
@@ -485,7 +486,8 @@ async function requestSessionTitle(
     // 128 个 token 全被思考吃掉，正文是空的，起名就静静退回截断标题
     reasoning: 'off',
     callType: 'session-title',
-    ...(model ? { fallbackModel: model } : {}),
+    // Codex 的模型只能用来跑对话，起名用不了
+    ...(model && !isCodexHarness(model) ? { fallbackModel: model } : {}),
     responseFormat: {
       type: 'json_schema',
       json_schema: {

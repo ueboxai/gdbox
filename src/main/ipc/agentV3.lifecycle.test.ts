@@ -19,7 +19,10 @@ const mock = vi.hoisted(() => ({
   truncate: vi.fn(),
   fork: vi.fn(),
   audit: vi.fn(),
-  attachments: vi.fn()
+  codex: vi.fn(),
+  attachments: vi.fn(),
+  /** 最近一次建事件桥时宿主挂上的回调：插话回执从这里进 */
+  bridgeHooks: undefined as { onUserMessage?: (text: string, steerId?: string) => void } | undefined
 }))
 
 /** 审计员交回一份只有一条的复核清单 */
@@ -84,7 +87,12 @@ vi.mock('../agent-v3/core/createAgent', () => ({
   createUnrealAgent: mock.create,
   runSubAgent: mock.audit
 }))
-vi.mock('../agent-v3/host/eventBridge', () => ({ createEventBridge: () => () => {} }))
+vi.mock('../agent-v3/host/eventBridge', () => ({
+  createEventBridge: (_sender: unknown, _sessionId: string, hooks: typeof mock.bridgeHooks) => {
+    mock.bridgeHooks = hooks
+    return () => {}
+  }
+}))
 vi.mock('../agent-v3/host/approvalChannel', () => ({
   createApprovalRequester: () => async () => 'approve'
 }))
@@ -128,6 +136,10 @@ vi.mock('../agent-v3/core/sessionExecutionOptions', async (importOriginal) => ({
   copyExecutionOptions: async () => {}
 }))
 vi.mock('../agent-v3/host/runObserver', () => ({ notifyAgentRun: () => {} }))
+vi.mock('./agentV3Codex', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./agentV3Codex')>()),
+  executeCodex: mock.codex
+}))
 vi.mock('./realtimeVoice', () => ({ isVoiceTaskSession: () => false }))
 vi.mock('../services', () => ({
   serviceManager: { getWebSocketService: () => ({ getConnectionCount: () => 0 }) }
@@ -150,7 +162,10 @@ const agent = {
   prompt: vi.fn(),
   continue: vi.fn(),
   abort: vi.fn(),
-  followUp: vi.fn()
+  followUp: vi.fn(),
+  steer: vi.fn(),
+  clearSteeringQueue: vi.fn(),
+  hasQueuedMessages: vi.fn(() => true)
 }
 const created = {
   agent,
@@ -205,6 +220,30 @@ beforeEach(() => {
 })
 
 describe('Agent V3 真实 IPC 生命周期', () => {
+  it.each(['execute', 'continue'])(
+    '%s 子任务用量归属父回复，释放后不串到下一轮',
+    async (channel) => {
+      const sessionId = 'usage-' + channel
+      const usage = { input: 12, output: 3, cacheRead: 30, cacheWrite: 1, total: 46, cost: 0 }
+      let report: SessionContext['onSubAgentUsage']
+      const run = channel === 'execute' ? agent.prompt : agent.continue
+      run.mockImplementationOnce(async () => {
+        const ctx = mock.create.mock.calls[0][0] as SessionContext
+        report = ctx.onSubAgentUsage
+        report?.(usage)
+      })
+      expect(await invoke(channel, { sessionId, prompt: 'work', mode: 'agent' })).toMatchObject({
+        success: true
+      })
+      expect(event.sender.send).toHaveBeenCalledWith('agent-v3:turn-usage', { sessionId, ...usage })
+      agent.prompt.mockImplementationOnce(async () => report?.(usage))
+      await invoke('execute', { sessionId, prompt: 'next' })
+      expect(
+        event.sender.send.mock.calls.filter(([name]) => name === 'agent-v3:turn-usage')
+      ).toHaveLength(1)
+    }
+  )
+
   it('压缩期间拒绝执行、继续、截断和分支，完成后才允许新任务', async () => {
     mock.load.mockResolvedValue([...messages, ...messages])
     const pending = deferred<{ ok: boolean; messages: AgentMessage[] }>()
@@ -385,11 +424,12 @@ describe('Agent V3 真实 IPC 生命周期', () => {
     )
   })
 
-  it('普通消息不冲掉目标：沿用原目标，复核进度清零重来，这句话记下来给复核', async () => {
+  it('普通消息不冲掉目标：沿用原目标，复核进度清零重来，这句话接在之前说过的后面记给复核', async () => {
     mock.loadOptions.mockResolvedValue({
       mode: 'agent',
       goal: {
         objective: '完成目标',
+        requests: ['门改成红色'],
         rounds: 5,
         checklist: [],
         mutations: ['x'],
@@ -402,7 +442,8 @@ describe('Agent V3 真实 IPC 生命周期', () => {
       expect.objectContaining({
         goal: {
           objective: '完成目标',
-          latestRequest: '顺便把灯调亮',
+          // 2026-12-21：只记最近一句时，前面那句「改成红色」会被这句冲掉
+          requests: ['门改成红色', '顺便把灯调亮'],
           rounds: 0,
           checklist: [],
           mutations: [],
@@ -410,6 +451,49 @@ describe('Agent V3 真实 IPC 生命周期', () => {
         }
       })
     )
+  })
+
+  /**
+   * 2026-12-21 真机：用户在团队干活中途插话「E02 做完了，改验 CHAR-008」，验收员照旧按 E02 判 ——
+   * 插话只给影子队列销了号，从没记进「用户后来说的话」。读进上下文那一刻就要记下并落盘
+   */
+  it('跑到一半插的话读进上下文后，接着记给复核', async () => {
+    mock.loadOptions.mockResolvedValue({
+      mode: 'agent',
+      goal: { objective: '完成目标', rounds: 0, checklist: [], mutations: [], settled: false }
+    })
+    let releasePrompt: () => void = () => {}
+    const reached = deferred<void>()
+    agent.prompt.mockImplementationOnce(() => {
+      reached.resolve()
+      return new Promise<void>((resolve) => {
+        releasePrompt = resolve
+      })
+    })
+    const executing = invoke('execute', { sessionId: 'goal-steer', prompt: '继续', mode: 'agent' })
+    await reached.promise
+
+    const kept = await invoke('steer', { sessionId: 'goal-steer', message: '改验 CHAR-008' })
+    const dropped = await invoke('steer', { sessionId: 'goal-steer', message: '这句撤回了' })
+    expect(
+      await invoke('cancel-steer', { sessionId: 'goal-steer', steerId: dropped.steerId })
+    ).toMatchObject({
+      success: true
+    })
+    mock.saveOptions.mockClear()
+    mock.bridgeHooks?.onUserMessage?.('改验 CHAR-008', kept.steerId as string)
+    // 团队来信也走 pi.steer，但不在影子队列里：不算用户说的
+    mock.bridgeHooks?.onUserMessage?.('[team mail m1] 我做完了')
+    await vi.waitFor(() => expect(mock.saveOptions).toHaveBeenCalledTimes(1))
+
+    expect(mock.saveOptions).toHaveBeenCalledWith(
+      'goal-steer',
+      expect.objectContaining({
+        goal: expect.objectContaining({ requests: ['继续', '改验 CHAR-008'] })
+      })
+    )
+    releasePrompt()
+    await executing
   })
 
   it('取消目标：删掉落盘的目标并通知界面；正在跑时不让取消', async () => {
@@ -670,5 +754,33 @@ describe('Agent V3 真实 IPC 生命周期', () => {
     saving.resolve([])
 
     expect(await steering).toMatchObject({ success: false, code: 'NOT_RUNNING' })
+  })
+})
+
+describe('用 Codex 跑的对话', () => {
+  const model = { providerId: 'codex-cli', modelId: 'gpt-x' }
+
+  beforeEach(() => {
+    mock.codex.mockReset().mockResolvedValue({ success: true })
+  })
+
+  it('发消息、续跑都交给 Codex，盒子助手不装配', async () => {
+    await invoke('execute', { sessionId: 'codex-run', prompt: 'hi', sessionModel: model })
+    mock.loadOptions.mockResolvedValue({ mode: 'agent', model })
+    await invoke('continue', { sessionId: 'codex-continue', mode: 'agent' })
+    expect(mock.codex).toHaveBeenCalledTimes(2)
+    expect(mock.codex.mock.calls[1]![1]).toMatchObject({
+      prompt: expect.stringContaining('ontinue')
+    })
+    expect(mock.create).not.toHaveBeenCalled()
+  })
+
+  it('压缩由 Codex 自己管，盒子不动它的记录', async () => {
+    mock.loadOptions.mockResolvedValue({ mode: 'agent', model })
+    expect(await invoke('compact', { sessionId: 'codex-compact' })).toEqual({
+      success: false,
+      reason: 'codex'
+    })
+    expect(mock.compact).not.toHaveBeenCalled()
   })
 })

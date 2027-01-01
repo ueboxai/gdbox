@@ -1,3 +1,5 @@
+import { relayImageSpec } from './relayImageModels'
+
 export const GPT_IMAGE_PROVIDER = 'sora'
 export const GPT_IMAGE_MODEL = 'gpt-image-2'
 
@@ -18,6 +20,11 @@ export type ImageResolution =
   | (string & {})
 export type ImageQuality = 'low' | 'medium' | 'high' | 'auto'
 export type ImageAspectRatio =
+  | '1:2'
+  | '2:1'
+  | '1:3'
+  | '3:1'
+  | '9:21'
   | '1:1'
   | '1:4'
   | '1:8'
@@ -173,6 +180,11 @@ export const IMAGE_MODEL_OPTIONS: readonly ImageModelCapability[] = [
 /** 界面认识的全部比例。模型自己声明的比例只留这里面有的 */
 export const IMAGE_ASPECT_RATIOS = [
   '1:1',
+  '1:2',
+  '2:1',
+  '1:3',
+  '3:1',
+  '9:21',
   '1:4',
   '1:8',
   '2:3',
@@ -221,13 +233,22 @@ export function normalizeImageAspectRatios(value: unknown): ImageAspectRatio[] |
  */
 export function declaredImageCapability(
   model:
-    | { id: string; displayName?: string; imageSizes?: unknown; imageAspectRatios?: unknown }
+    | {
+        id: string
+        displayName?: string
+        imageApi?: string
+        imageSizes?: unknown
+        imageAspectRatios?: unknown
+      }
     | null
     | undefined
 ): ImageModelCapability | undefined {
-  const sizes = normalizeImageSizeTiers(model?.imageSizes)
-  if (!model || !sizes) return undefined
-  const ratios = normalizeImageAspectRatios(model.imageAspectRatios) ?? GPT_IMAGE_RATIOS
+  if (!model) return undefined
+  const relay = model.imageApi === 'relay-images' ? relayImageSpec(model.id) : undefined
+  const sizes = relay?.tiers ?? normalizeImageSizeTiers(model.imageSizes)
+  if (!sizes) return undefined
+  const ratios =
+    relay?.ratios ?? normalizeImageAspectRatios(model.imageAspectRatios) ?? GPT_IMAGE_RATIOS
   return {
     ...IMAGE_MODEL_OPTIONS[0],
     key: model.id,
@@ -235,10 +256,12 @@ export function declaredImageCapability(
     aliases: undefined,
     label: model.displayName?.trim() || model.id,
     ratios,
-    resolutions: sizes,
-    defaultRatio: ratios.includes('1:1') ? '1:1' : ratios[0],
-    defaultResolution: sizes[0],
-    usesQuality: supportsImageQuality(model.id)
+    resolutions: sizes.length ? sizes : ['auto'],
+    defaultRatio: ratios.includes('1:1') ? '1:1' : (ratios[0] ?? '1:1'),
+    defaultResolution: sizes[0] ?? 'auto',
+    usesResolution: sizes.length > 0,
+    qualities: relay ? (relay.qualities ?? ['auto']) : GPT_IMAGE_QUALITY_OPTIONS,
+    usesQuality: relay ? !!relay.qualities : supportsImageQuality(model.id)
   }
 }
 
@@ -323,6 +346,7 @@ export function normalizeImageResolutionForModel(
         : raw.toUpperCase()
   if (
     option.model === GPT_IMAGE_MODEL &&
+    option.resolutions.includes('auto') &&
     typeof normalized === 'string' &&
     isValidGptImageSize(normalized)
   ) {

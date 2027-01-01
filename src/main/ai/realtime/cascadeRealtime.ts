@@ -6,6 +6,7 @@ import type {
   ToolCall
 } from '@earendil-works/pi-ai'
 import type { SpeechAudio } from '../../../shared/speech'
+import { DISPATCH_TASK } from '../../../shared/voiceFrontDesk'
 import type { RealtimeEchoGuard } from '../../../shared/realtimeEchoGuard'
 import { createEndpointer } from '../stt/endpointer'
 import {
@@ -152,6 +153,8 @@ export interface ReplyStream extends AsyncIterable<AssistantMessageEvent> {
 }
 
 export interface CascadeDeps {
+  /** 直连试用：识别终稿直接交给当前对话的 Agent，跳过前台模型转述。 */
+  directAgent?: boolean
   /** 开一路识别。断了会再调一次 */
   openStt: (onEvent: (event: SttEvent) => void) => SttSessionHandle
   /** 让对话模型回一轮 */
@@ -286,6 +289,8 @@ export function openCascadeSession(
    * 用户插了句话就撤回），而上下文里调用和结果必须成对，否则下一轮请求直接 400。
    */
   let pendingCalls: ToolCall[] = []
+  let directSequence = 0
+  let directCall = ''
   const results = new Map<string, string>()
   let resultsArrived: (() => void) | null = null
   /** 估计的喇叭停下的时刻。最后一包合成出来不等于念完了，渲染层还排着好几秒 */
@@ -457,6 +462,7 @@ export function openCascadeSession(
 
   /** 掐掉手上的事。`notify` 为真时告诉渲染层把喇叭里排着的也掐掉 */
   function interrupt(notify: boolean): void {
+    directCall = ''
     const held = clearHold()
     const wasSpeaking = speaking()
     for (const controller of live) controller.abort()
@@ -733,6 +739,17 @@ export function openCascadeSession(
     // 打字发来的没有那条终稿，渲染层「丢弃残片」只能等三秒兜底，新回答的头一两秒全被吞掉。
     // 被掐那一轮已经停发音频了（排着的由 `interrupted` 清掉），这里直接告诉它这句说完了
     else emit({ type: 'user-speech-done' })
+    if (deps.directAgent) {
+      directCall = `voice-direct-${++directSequence}`
+      emit({
+        type: 'tool-call',
+        direct: true,
+        name: DISPATCH_TASK,
+        callId: directCall,
+        args: JSON.stringify({ instruction: text, worker: 'Agent', when: 'now' })
+      })
+      return
+    }
     schedule(async (signal) => {
       // 被掐的那一轮可能还有工具结果没收：结果得紧跟在调用后面，排在这句话前头
       await settleToolResults()
@@ -754,9 +771,9 @@ export function openCascadeSession(
   function announceLater(notice: VoiceAnnouncement): void {
     schedule(async (signal) => {
       await settleToolResults()
-      history.push(userMessage(notice.context))
+      if (!deps.directAgent) history.push(userMessage(notice.context))
       if (signal.aborted) return
-      history.push(spokenMessage(notice.speech))
+      if (!deps.directAgent) history.push(spokenMessage(notice.speech))
       assistantSaying = notice.speech
       emit({ type: 'announced', text: notice.speech })
       const mouth = createMouth(signal)
@@ -818,6 +835,14 @@ export function openCascadeSession(
       interrupt(false)
     },
     sendToolResults(items) {
+      if (deps.directAgent) {
+        const ack = directCall && items.find((item) => item.callId === directCall)
+        if (!ack || closed) return
+        directCall = ''
+        if (ack.output) announceLater({ speech: ack.output, context: '' })
+        else emit({ type: 'turn-done' })
+        return
+      }
       for (const item of items) {
         if (pendingCalls.some((call) => call.id === item.callId))
           results.set(item.callId, item.output)

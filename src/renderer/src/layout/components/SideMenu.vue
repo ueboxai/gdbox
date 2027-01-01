@@ -9,6 +9,7 @@ import { nextTick, onMounted, onUnmounted, ref, computed, watch } from 'vue'
 import { Layout, Menu } from 'ant-design-vue'
 import { PhDotsThree, PhMagnifyingGlass, PhNotePencil, PhPencilSimple } from '@phosphor-icons/vue'
 import UserSection from './UserSection.vue'
+import VisualPackRow from './VisualPackRow.vue'
 import ChatSessionList from './ChatSessionList.vue'
 import ChatSearchModal from './ChatSearchModal.vue'
 import { requestMessageJump } from '@renderer/utils/chatMessageJump'
@@ -587,6 +588,7 @@ function openSearchResult(sid: string, messageId: string | null): void {
       />
     </div>
 
+    <VisualPackRow />
     <UserSection :collapsed="false" />
 
     <!-- 弹窗走 Teleport 挂到 body，放这只是为了就近持有状态 -->

@@ -43,6 +43,8 @@ vi.mock('./relayConnect', async (importOriginal) => {
 })
 
 import { connectRelay } from './relaySetup'
+import { RELAY_IMAGE_MODELS } from '../../shared/relayImageModels'
+import { RELAY_VIDEO_MODELS } from './relayVideoModels'
 
 const ITEMS = [
   { id: 'claude-opus-5-5', supported_endpoint_types: ['anthropic'] },
@@ -65,6 +67,239 @@ beforeEach(() => {
 })
 
 describe('connectRelay', () => {
+  it('同一个账号返回完整图片和视频目录时分别导入，不试调、不自动选付费型号', async () => {
+    const ids = RELAY_IMAGE_MODELS.map((s) => s.id)
+    const all = ids.concat(RELAY_VIDEO_MODELS.map((s) => s.id))
+    listResult.mockResolvedValue({
+      ok: true,
+      items: all.map((id) => ({ id, supported_endpoint_types: ['openai'] }))
+    })
+    const result = await connectRelay({ baseUrl: 'https://api.toapis.cn', apiKey: 'fake' })
+    expect(result).toMatchObject({ ok: true, bound: [], tried: [] })
+    expect(settings.providers).toHaveLength(2)
+    const image = settings.providers.find((p) => p.kind === 'image')!
+    expect(image.models.map((m) => m.id)).toEqual([...ids].sort((a, b) => a.localeCompare(b)))
+    expect(image.models.every((m) => m.imageApi === 'relay-images')).toBe(true)
+    expect(settings.providers.find((p) => p.kind === 'video')?.models).toHaveLength(
+      RELAY_VIDEO_MODELS.length
+    )
+    expect(settings.roles).toEqual({})
+    expect(savedKeys).toHaveBeenCalledOnce()
+    expect(testProvider).not.toHaveBeenCalled()
+    expect(ensureCheckup).not.toHaveBeenCalled()
+  })
+
+  it('手填图片中转端点时不向聊天发请求，重新导入后保留默认选择、别名和上传配置', async () => {
+    const baseUrl = 'https://relay.example.org/v1/images/generations/'
+    const modelId = 'gemini-nano-banana-3-official'
+    const input = { baseUrl, modelId, apiKey: 'fake' }
+    expect(await connectRelay(input)).toMatchObject({ ok: true, bound: ['image'] })
+    expect(listResult).not.toHaveBeenCalled()
+    expect(ensureCheckup).not.toHaveBeenCalled()
+    const image = settings.providers[0]
+    expect(image).toMatchObject({
+      kind: 'image',
+      baseUrl: 'https://relay.example.org/v1',
+      models: [{ id: modelId, imageApi: 'relay-images', imageSizes: ['1K', '2K', '4K', '8K'] }]
+    })
+    image.imageUploadUrl = 'https://relay.example.org/upload'
+    image.models[0].displayName = 'Pinned'
+    image.models[0].imageApi = 'openai-images'
+    listResult.mockResolvedValue({
+      ok: true,
+      items: [{ id: modelId }, { id: 'muse-video-2' }, { id: 'muse-image-2' }, { id: 'gpt-chat' }]
+    })
+    expect(await connectRelay({ baseUrl, apiKey: 'fake' })).toMatchObject({ ok: true, bound: [] })
+    expect(settings.providers).toHaveLength(1)
+    expect(settings.providers[0].models).toHaveLength(2)
+    expect(settings.providers[0].models[0]).toMatchObject({
+      displayName: 'Pinned',
+      imageApi: 'relay-images'
+    })
+    expect(settings.providers[0].imageUploadUrl).toBe(image.imageUploadUrl)
+    expect(settings.roles.image).toEqual({ providerId: image.id, modelId })
+  })
+
+  it('拒绝在手填图片端点混入视频 ID，手填已知图片 ID 不影响同名直连接口', async () => {
+    const baseUrl = 'https://relay.example.org/v1'
+    expect(
+      await connectRelay({
+        baseUrl: baseUrl + '/images/generations',
+        modelId: 'muse-video-2',
+        apiKey: 'test'
+      })
+    ).toMatchObject({ ok: false, error: { code: 'modelNotFound' } })
+    expect(await connectRelay({ baseUrl, modelId: 'gpt-image-2', apiKey: 'test' })).toMatchObject({
+      ok: true,
+      bound: ['image']
+    })
+    expect(settings.providers[0].models[0].imageApi).not.toBe('relay-images')
+    expect(ensureCheckup).not.toHaveBeenCalled()
+  })
+  it('完整中转目录只建一个视频来源，不探测、不自动选择型号、不向对话来源泄漏', async () => {
+    const ids = RELAY_VIDEO_MODELS.map((spec) => spec.id)
+    listResult.mockResolvedValue({
+      ok: true,
+      items: [
+        ...ids.map((id) => ({ id })),
+        { id: 'unrecognized', supported_endpoint_types: ['openai-video'] }
+      ]
+    })
+    const result = await connectRelay({ baseUrl: 'https://api.toapis.cn', apiKey: 'fake' })
+    expect(result).toMatchObject({ ok: true, bound: [] })
+    expect(settings.providers).toHaveLength(1)
+    expect(settings.providers[0].models.map((m) => m.id)).toEqual(
+      [...ids].sort((a, b) => a.localeCompare(b))
+    )
+    expect(settings.providers[0].videoApi).toBe('relay-video')
+    expect(settings.roles).toEqual({})
+    expect(ensureCheckup).not.toHaveBeenCalled()
+    expect(testProvider).not.toHaveBeenCalled()
+  })
+
+  it('兼容视频端点只导入该账号返回的型号，保留型号大小写', async () => {
+    const ids = ['MiniMax-H3-Max-Turbo', 'veo3.1-lite-official', 'viduq3-mix', 'seedance-2-6-flash']
+    listResult.mockResolvedValue({ ok: true, items: [...ids.map((id) => ({ id })), ...ITEMS] })
+    await connectRelay({ baseUrl: 'https://relay.example/v1/videos/generations', apiKey: 'fake' })
+    expect(settings.providers).toHaveLength(1)
+    expect(settings.providers[0].models.map((m) => m.id)).toEqual([
+      'MiniMax-H3-Max-Turbo',
+      'seedance-2-6-flash',
+      'veo3.1-lite-official',
+      'viduq3-mix'
+    ])
+    expect(settings.roles.video).toBeUndefined()
+    expect(savedKeys).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['muse-video-2', true],
+    ['muse-video-2', false],
+    ['kling-4.5-preview', true],
+    ['kling-4.5-preview', false]
+  ] as const)(
+    'ToAPIs 仅导入已适配的视频型号 %s，不发付费探测（手填 %s）',
+    async (modelId, manual) => {
+      listResult.mockResolvedValue({
+        ok: true,
+        items: [
+          { id: modelId, supported_endpoint_types: ['openai-video'] },
+          { id: 'sora-2', supported_endpoint_types: ['openai-video'] }
+        ]
+      })
+      const result = await connectRelay({
+        baseUrl: 'https://api.toapis.cn',
+        apiKey: 'fake',
+        ...(manual ? { modelId } : {})
+      })
+      expect(result).toMatchObject({ ok: true, bound: ['video'] })
+      expect(settings.providers).toMatchObject([
+        {
+          kind: 'video',
+          videoApi: 'relay-video',
+          baseUrl: 'https://api.toapis.cn/v1',
+          models: [{ id: modelId }]
+        }
+      ])
+      expect(settings.roles).toEqual({
+        video: { providerId: 'relay-api-toapis-cn-video', modelId }
+      })
+      expect(ensureCheckup).not.toHaveBeenCalled()
+      expect(testProvider).not.toHaveBeenCalled()
+    }
+  )
+
+  it('用户填中转根地址后自动识别两种视频型号，共用来源和密钥，不替用户选付费型号', async () => {
+    listResult.mockResolvedValue({
+      ok: true,
+      items: [{ id: 'kling-4.5-preview' }, { id: 'muse-video-2' }]
+    })
+    await connectRelay({ baseUrl: 'https://api.toapis.com/v1', apiKey: 'fake' })
+    expect(settings.providers).toHaveLength(1)
+    expect(settings.providers[0].models.map((model) => model.id)).toEqual([
+      'kling-4.5-preview',
+      'muse-video-2'
+    ])
+    expect(settings.roles.video).toBeUndefined()
+    expect(savedKeys).toHaveBeenCalledOnce()
+  })
+
+  it('其他兼容中转站可显式指定视频端点，重新连接也保留协议和绑定', async () => {
+    const baseUrl = 'https://relay.example/gateway/v1'
+    const modelId = 'kling-4.5-preview'
+    listResult.mockResolvedValueOnce({ ok: true, items: [{ id: modelId }, { id: 'gpt-6.2-sol' }] })
+    const result = await connectRelay({ baseUrl: baseUrl + '/videos/generations/', apiKey: 'fake' })
+    expect(result).toMatchObject({ ok: true, bound: ['video'] })
+    expect(settings.providers).toMatchObject([
+      {
+        id: 'relay-relay-example-video',
+        kind: 'video',
+        videoApi: 'relay-video',
+        baseUrl,
+        models: [{ id: modelId }]
+      }
+    ])
+    expect(ensureCheckup).not.toHaveBeenCalled()
+    listResult.mockResolvedValueOnce({ ok: true, items: [{ id: modelId }, { id: 'muse-video-2' }] })
+    await connectRelay({ baseUrl, apiKey: 'updated' })
+    expect(settings.providers).toHaveLength(1)
+    expect(settings.providers[0].models).toHaveLength(2)
+    expect(settings.roles.video?.modelId).toBe(modelId)
+  })
+
+  it('手动填写的视频型号不向未知网关发送聊天探测，给出完整端点即可连接', async () => {
+    const input = { baseUrl: 'https://relay.example/v1', apiKey: 'fake', modelId: 'muse-video-2' }
+    expect(await connectRelay(input)).toMatchObject({
+      ok: false,
+      error: { code: 'relayVideoEndpoint' }
+    })
+    expect(savedKeys).not.toHaveBeenCalled()
+    const result = await connectRelay({ ...input, baseUrl: input.baseUrl + '/videos/generations' })
+    expect(result).toMatchObject({ ok: true, bound: ['video'] })
+    expect(listResult).not.toHaveBeenCalled()
+    expect(ensureCheckup).not.toHaveBeenCalled()
+    expect(testProvider).not.toHaveBeenCalled()
+  })
+
+  it('其他网关出现相同可灵型号时不擅自套用视频中转协议', async () => {
+    listResult.mockResolvedValue({
+      ok: true,
+      items: [{ id: 'kling-4.5-preview', supported_endpoint_types: ['openai-video'] }]
+    })
+    const result = await connectRelay({ baseUrl: 'https://api.other.example/v1', apiKey: 'fake' })
+    expect(result.ok).toBe(false)
+    expect(settings.providers).toHaveLength(0)
+    expect(savedKeys).not.toHaveBeenCalled()
+  })
+
+  it('同一 ToAPIs 地址的对话和视频共用密钥，保留用户已选的视频模型', async () => {
+    const original = { providerId: 'existing', modelId: 'other' }
+    settings.roles.video = original
+    listResult.mockResolvedValue({
+      ok: true,
+      items: [{ id: 'gpt-6.2-sol' }, { id: 'muse-video-2' }]
+    })
+    ensureCheckup.mockResolvedValue(passed)
+    await connectRelay({ baseUrl: 'https://api.toapis.com/v1', apiKey: 'fake' })
+    expect(settings.providers.map((p) => p.kind)).toEqual(['chat', 'video'])
+    expect(settings.providers[0].apiKey).toEqual(settings.providers[1].apiKey)
+    expect(settings.roles.video).toEqual(original)
+    expect(ensureCheckup).toHaveBeenCalledOnce()
+  })
+
+  it('手填 Muse 时，未经验证的凭据不会覆盖其他模型正在用的中转密钥', async () => {
+    const baseUrl = 'https://api.toapis.cn'
+    listResult.mockResolvedValueOnce({ ok: true, items: [{ id: 'gpt-6.2-sol' }] })
+    ensureCheckup.mockResolvedValue(passed)
+    await connectRelay({ baseUrl, apiKey: 'working' })
+    savedKeys.mockClear()
+    listResult.mockResolvedValueOnce({ ok: false, error: { code: 'unauthorized' } })
+    const result = await connectRelay({ baseUrl, apiKey: 'invalid', modelId: 'muse-video-2' })
+    expect(result).toMatchObject({ ok: false, error: { code: 'unauthorized' } })
+    expect(savedKeys).not.toHaveBeenCalled()
+    expect(settings.roles.video).toBeUndefined()
+  })
+
   it('连一次：拆来源，主模型、生图、嵌入都配好', async () => {
     listResult.mockResolvedValue({ ok: true, items: ITEMS })
     ensureCheckup.mockResolvedValue(passed)

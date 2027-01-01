@@ -15,6 +15,7 @@
  * 主进程在这些操作之前还会显式让这里放手（release）。
  */
 import { parentPort } from 'node:worker_threads'
+import { rankDiscovery } from '../models/assetDiscovery'
 import Database from 'better-sqlite3'
 import { countAssetsByEngineVersion, searchAssetsByCriteria } from '../models/assetSearchCore'
 import type { AssetQueryRequest, AssetQueryResponse } from '../services/assetQueryProtocol'
@@ -101,9 +102,10 @@ function armIdleClose(): void {
   idleTimer = setTimeout(closeReaders, IDLE_CLOSE_MS)
 }
 
+const vectorReady = new WeakSet<Database.Database>()
 function runSearch(
   request: Extract<AssetQueryRequest, { op: 'search' | 'engine-facet' }>
-): unknown[] {
+): unknown {
   vaultDb = ensure(vaultDb, request.vaultDbPath, request.mmap)
   let pub: Database.Database | null = null
   if (request.publicDbPath) {
@@ -115,6 +117,18 @@ function runSearch(
       // 公共库打不开只影响「关键词顺带匹配标签名」，资产照常搜
       pub = null
     }
+  }
+  if (request.discovery) {
+    const db = vaultDb.db
+    if (request.vecPath && !vectorReady.has(db)) {
+      try {
+        db.loadExtension(request.vecPath)
+        vectorReady.add(db)
+      } catch (error) {
+        console.warn('[asset discovery] sqlite-vec', error)
+      }
+    }
+    return rankDiscovery(db, request.criteria, request.discovery, { publicDb: pub })
   }
   const query = request.op === 'engine-facet' ? countAssetsByEngineVersion : searchAssetsByCriteria
   return query(vaultDb.db, request.criteria, { publicDb: pub })

@@ -1,3 +1,5 @@
+import { EventEmitter } from 'node:events'
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const ipcHandlers = new Set<(...args: unknown[]) => void>()
@@ -184,5 +186,37 @@ describe('审批镜像', () => {
       expect.objectContaining({ toolCallId: 'call-1' })
     )
     reply('call-1', 'reject')
+  })
+})
+
+describe('不限时的审批', () => {
+  function sender(): EventEmitter & { send: ReturnType<typeof vi.fn> } {
+    return Object.assign(new EventEmitter(), { id: 1, isDestroyed: () => false, send: vi.fn() })
+  }
+
+  afterEach(() => vi.useRealTimers())
+
+  it('过了五分钟还等着；限时的那种到点按拒绝处理', async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const settled = vi.fn()
+    const waiting = createApprovalRequester(sender() as never, null)(request()).then(settled)
+    const limited = createApprovalRequester(sender() as never)(request({ toolCallId: 'call-2' }))
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    await expect(limited).resolves.toBe('reject')
+    expect(settled).not.toHaveBeenCalled()
+
+    reply('call-1', 'approve')
+    await waiting
+    expect(settled).toHaveBeenCalledWith('approve')
+    warn.mockRestore()
+  })
+
+  it('窗口没了就按拒绝收掉，监听不残留', async () => {
+    const owner = sender()
+    const pending = createApprovalRequester(owner as never, null)(request())
+    owner.emit('destroyed')
+    await expect(pending).resolves.toBe('reject')
+    expect(owner.listenerCount('destroyed')).toBe(0)
   })
 })

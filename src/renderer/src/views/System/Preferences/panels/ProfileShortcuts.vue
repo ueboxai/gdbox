@@ -3,7 +3,7 @@
  * 快捷键设置组件
  * 原型风格：表格布局 + 键盘按键样式
  */
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, onBeforeUnmount, onDeactivated, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useShortcutStore, type Shortcut } from '@/store/modules/shortcut'
 import AppSwitch from '@renderer/components/AppSwitch.vue'
@@ -97,16 +97,30 @@ const handleKeyDown = async (e: KeyboardEvent, shortcut: Shortcut): Promise<void
  *
  * 只能由用户明确点「修改」触发。这里原来绑的是行的 @focus —— 用键盘 Tab 到某一行就进入
  * 录制，再按一次 Tab 想跳下一行，那一下就被录成了「全局热键 = Tab」并立刻注册到系统。
+ *
+ * 按键在 window 上收，不挂在表格行上：点完「修改」这个按钮就被「取消」换掉了，焦点落回
+ * body，挂在行上一个键都收不到，所有快捷键都改不了。
  */
 const startRecording = (key: string): void => {
   recordingKey.value = key
   recordingError.value = ''
+  window.addEventListener('keydown', onRecordingKeyDown, true)
 }
 
 const stopRecording = (): void => {
+  window.removeEventListener('keydown', onRecordingKeyDown, true)
   recordingKey.value = null
   recordingError.value = ''
 }
+
+function onRecordingKeyDown(e: KeyboardEvent): void {
+  const shortcut = visibleShortcuts.value.find((s) => s.action_key === recordingKey.value)
+  if (shortcut) void handleKeyDown(e, shortcut)
+}
+
+// 偏好设置页是 keepAlive 的，切走时只停用不卸载；不收掉会在别的页面继续截按键
+onDeactivated(stopRecording)
+onBeforeUnmount(stopRecording)
 
 /**
  * 重置为默认
@@ -174,7 +188,6 @@ const toggleShortcut = async (shortcut: Shortcut): Promise<void> => {
             :key="shortcut.action_key"
             class="shortcut-row"
             :class="{ disabled: !shortcut.enabled }"
-            @keydown="(e) => recordingKey === shortcut.action_key && handleKeyDown(e, shortcut)"
           >
             <td class="shortcut-name">
               {{

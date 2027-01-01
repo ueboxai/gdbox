@@ -957,6 +957,19 @@ export class VaultManager {
       // WAL 检查点交给查询 worker：几十万行的库上每次提交顺带的检查点要几百毫秒，别在主线程上做
       startWalCheckpointing(this.currentVaultDb)
 
+      // Only resume opted-in libraries. Opening a vault must not start a first scan.
+      const opened = this.currentVaultDb
+      if (
+        vaultInfo.vaultType !== VaultType.NETWORK &&
+        opened.prepare("SELECT 1 FROM sqlite_master WHERE name='assetDiscoveryConfig'").get()
+      ) {
+        void import('./services/assetDiscoveryJobs')
+          .then(({ discoveryStatus }) => {
+            if (opened.open && this.currentVaultDb === opened) discoveryStatus(opened)
+          })
+          .catch((e) => console.warn('[VaultManager] 无法恢复智能索引', e))
+      }
+
       // 后台把全文索引补齐。切库之后欠的账是这个库自己的，所以每次切都要推一把。
       // 分片进行，期间搜索照常可用（退回 LIKE）。
       void import('./services/assetSearchIndexService')

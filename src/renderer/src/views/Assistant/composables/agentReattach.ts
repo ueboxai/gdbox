@@ -187,6 +187,7 @@ export async function initAgentReattach(): Promise<void> {
       streamStore.initStream(chatSid, agentSessionId, messageId, {
         text: written,
         thinking: message?.thinking,
+        usage: message?.responseMetadata?.usage,
         agentProcess: message?.agentProcess
       })
       // 接回来的这条**本来就还占着**主进程那边的位子 —— 刷新只重启了界面。
