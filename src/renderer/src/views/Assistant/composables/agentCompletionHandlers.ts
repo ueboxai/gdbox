@@ -440,8 +440,8 @@ export function createAgentCompletionHandlers(
         userContent = content
       } else if (Array.isArray(content)) {
         userContent = content
-          .filter((item: any) => item.type === 'text')
-          .map((item: any) => item.text)
+          .filter((item) => item.type === 'text')
+          .map((item) => item.text)
           .join('\n')
       }
       break
