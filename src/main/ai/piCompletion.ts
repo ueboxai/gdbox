@@ -8,6 +8,7 @@ import {
   type Tool
 } from '@earendil-works/pi-ai'
 import { thinkingOffFields, toPiProvider } from '../agent-v3/core/piModel'
+import { quietest } from './quietThinking'
 import { ModelRefusedError } from './refusalFallback'
 import {
   ModelNotConfiguredError,
@@ -191,22 +192,18 @@ export async function complete(
     ...(request.maxTokens !== undefined ? { maxTokens: request.maxTokens } : {}),
     ...(request.samplingParams ? { samplingParams: request.samplingParams } : {})
   }
-  // 思考档位只有 simple 那条路认。`off` 不在 pi 的类型里但运行时认，理由见 streamFn 的 toPiReasoning。
-  // 下面那个 as 只为 `off`；具体档位本来就是 ThinkingLevel
+  // 思考档位只有 simple 那条路认。`off` 该怎么传见 quietest
   // 有几家光靠 `off` 关不掉，得在请求体里补自家字段（见 piModel 的 thinkingOffFields）
   const offFields = request.reasoning === 'off' ? thinkingOffFields(provider.baseUrl) : undefined
-  // Claude 那条路收到 `off` 反而按最高档思考，不传才是关；关不掉的型号用最低档
   const reasoning =
-    request.reasoning === 'off' && provider.protocol === 'anthropic-messages'
-      ? model.thinkingLevelMap?.off === null
-        ? 'low'
-        : undefined
+    request.reasoning === 'off'
+      ? quietest({ api: provider.protocol, thinkingLevelMap: model.thinkingLevelMap })
       : request.reasoning
   const message = request.reasoning
     ? await models.completeSimple(model, context, {
         ...options,
         ...(offFields ? { samplingParams: { ...options.samplingParams, ...offFields } } : {}),
-        ...(reasoning ? { reasoning: reasoning as unknown as ThinkingLevel } : {})
+        ...(reasoning ? { reasoning } : {})
       })
     : await models.complete(model, context, options)
   throwIfFailed(message)

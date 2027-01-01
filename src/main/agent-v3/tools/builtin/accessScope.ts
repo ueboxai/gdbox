@@ -101,8 +101,8 @@ async function collectAllowedRoots(forceProjects = false): Promise<AllowedRoot[]
     // 数据库没起来时，素材库照样该放行
   }
 
-  // 素材库和 skills 目录都在 userData 底下，路径是拼出来的，不会失败。
-  // 这两条要和 `pathBoundary` 的 `USER_DATA_EXCEPTION_SUBPATHS` 对齐 ——
+  // 素材库、skills 和场景截图目录都在 userData 底下，路径是拼出来的，不会失败。
+  // 前两条要和 `pathBoundary` 的 `USER_DATA_EXCEPTION_SUBPATHS` 对齐 ——
   // 那边开了口子而这边不开，等于口子白开
   try {
     const userData = app.getPath('userData')
@@ -111,6 +111,8 @@ async function collectAllowedRoots(forceProjects = false): Promise<AllowedRoot[]
       label: '素材库'
     })
     allowed.push({ root: canonicalDir(join(userData, 'skills')), label: '技能目录' })
+    // godot_screenshot 存在这里，不在工程里。不放行的话，截图没法接着当参考图用
+    allowed.push({ root: canonicalDir(join(userData, 'godot-screenshots')), label: '场景截图' })
   } catch {
     // 测试环境里没有 app
   }

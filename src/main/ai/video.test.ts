@@ -579,6 +579,16 @@ describe('方舟 Seedance', () => {
     ])
   })
 
+  it('首尾帧各带自己的 role：方舟要求两张图时必填', async () => {
+    await submitVideo(provider(), 'doubao-seedance-2-5-260628', {
+      prompt: '从白天到黑夜',
+      images: [{ url: 'https://cdn/day.png' }, { url: 'https://cdn/night.png', role: 'last_frame' }]
+    })
+
+    const content = requestAt('/contents/generations/tasks').json.content as { role?: string }[]
+    expect(content.map((item) => item.role)).toEqual([undefined, 'first_frame', 'last_frame'])
+  })
+
   it('任务号在顶层 id，轮询打 GET 同一条路径', async () => {
     const job = await submitVideo(provider(), 'doubao-seedance-2-5-260628', { prompt: '猫' })
     // 任务号里带上厂商，续跑时才不会拿方舟的号去问 MiniMax
@@ -1017,6 +1027,40 @@ describe('两家共同的前置检查', () => {
     await expect(submitVideo(provider(), 'MiniMax-H3', { prompt: '猫' })).rejects.toThrow(
       /invalid api key/
     )
+  })
+})
+
+describe('付费提交不重发', () => {
+  it.each([
+    ['ark-video', 'doubao-seedance-2-5-260628'],
+    ['minimax-video', 'MiniMax-H3'],
+    ['kling-video', 'kling-4.5-preview']
+  ])('%s：断网和 5xx 都只发一次，查询照常重试', async (api, model) => {
+    settings.providers[0].videoApi = api
+    let broken = (): Response => {
+      throw new TypeError('fetch failed')
+    }
+    let calls = 0
+    vi.stubGlobal('fetch', async () => {
+      calls += 1
+      return broken()
+    })
+
+    await expect(submitVideo(provider(), model, { prompt: '猫' })).rejects.toThrow(
+      /提交结果未知.*fetch failed/
+    )
+    expect(calls).toBe(1)
+    broken = () => new Response('bad gateway', { status: 502 })
+    await expect(submitVideo(provider(), model, { prompt: '猫' })).rejects.toThrow(
+      /502.*提交结果未知/
+    )
+    expect(calls).toBe(2)
+
+    vi.useFakeTimers()
+    const poll = expect(pollVideo(provider(), { id: 'job-1' })).rejects.toThrow(/502/)
+    await vi.advanceTimersByTimeAsync(5000)
+    await poll
+    expect(calls).toBe(5)
   })
 })
 

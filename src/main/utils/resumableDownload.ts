@@ -79,10 +79,13 @@ export async function transfer(url: string, options: TransferOptions): Promise<v
     })
     if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`)
     alive()
-    if (have && response.status !== 206) {
-      // 上网登录页对什么请求都回 200。不是整份文件就不能拿它盖掉断点
-      if (Number(response.headers.get('content-length')) !== size)
-        throw new Error('续传时给的不是原文件')
+    const length = response.headers.get('content-length')
+    const whole = length !== null && Number(length) === size
+    if (response.status !== 206) {
+      // 上网登录页对什么请求都回 200。不是整份文件就不能拿它盖掉断点，也不能当新的断点。
+      // 压缩传输时长度是压缩后的，从头下载不拿它比
+      const mismatch = length !== null && !response.headers.has('content-encoding') && !whole
+      if (have ? !whole : mismatch) throw new Error('给的不是原文件')
       // 这个源不支持续传，从头给了整份
       have = 0
     }
@@ -96,7 +99,11 @@ export async function transfer(url: string, options: TransferOptions): Promise<v
     await pipeline(body, createWriteStream(part, { flags: have ? 'a' : 'w' }), {
       signal: combined
     })
-    if ((await sizeOf(part)) < size) throw new Error('连接提前断开')
+    if ((await sizeOf(part)) < size) {
+      // 没报长度、又正常收完了却不够大：多半是网页，留着会让下一个源接在它后面
+      if (response.status !== 206 && !whole) await rm(part, { force: true })
+      throw new Error('连接提前断开')
+    }
   } finally {
     clearTimeout(timer)
   }

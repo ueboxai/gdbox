@@ -281,6 +281,20 @@ describe('会话', () => {
     ])
   })
 
+  it('松手后识别迟迟不回：到点收摊前先报这一句没识别出来', async () => {
+    fetchMock.mockImplementation(() => new Promise(() => {}))
+    const { session, events } = open()
+    await tick()
+    send(session, sentence())
+    session.flush()
+    await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'closed' }), { timeout: 4_000 })
+    expect(events).toEqual([
+      { type: 'ready' },
+      { type: 'asr-failed', reason: 'service' },
+      { type: 'closed' }
+    ])
+  })
+
   it('有人说话却没识别出字：报没听清，不掐会话', async () => {
     fetchMock.mockResolvedValue(reply({ text: '  ' }))
     const { session, events } = open()

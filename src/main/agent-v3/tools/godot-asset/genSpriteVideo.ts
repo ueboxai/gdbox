@@ -18,9 +18,25 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 
-import { defineTool, type UnrealAgentTool } from '../defineTool'
-import { encodeVideoJob, generateVideo, resumeVideo, type GeneratedVideo } from '../../../ai/video'
+import { assertPathAllowed } from '../builtin/pathBoundary'
+import { defineTool, failedBeforeSubmit, type UnrealAgentTool } from '../defineTool'
+import {
+  encodeVideoJob,
+  generateVideo,
+  resumeVideo,
+  type GeneratedVideo,
+  type VideoResolution
+} from '../../../ai/video'
+import { relayVideoProblem } from '../../../ai/relayVideo'
+import { relayVideoSpec } from '../../../ai/relayVideoModels'
 import { readSettings } from '../../../ai/store'
+import type { VideoApi } from '../../../../shared/aiProvider'
+import {
+  relayImageExtensions,
+  relaySourceProblem,
+  resolveReferenceLinks,
+  submittedVideoNote
+} from '../aigc/generateVideo'
 import { loadReferenceImage, VIDEO_REFERENCE_BUDGET } from '../aigc/references'
 import { describeMissingVideoModel, listVideoModels, pickVideoModel } from '../aigc/videoModels'
 import { ProjectAssets } from '../../../godot/aigc/projectAssets'
@@ -230,6 +246,7 @@ export function createGenSpriteVideoTool(
       '需要用户装了 ffmpeg。生成前先用 ask_user 说明要做哪些动作、各几秒。' +
       SPENDING_NOTE,
     input: Input,
+    tracksSubmission: true,
     execute: async (args, ctx) => {
       const projectDir = requireProjectDir(args.project_path)
       const assets = new ProjectAssets(projectDir)
@@ -272,11 +289,14 @@ export function createGenSpriteVideoTool(
         }
         return assets.keepRaw(`${name}_${action}_${Date.now()}.mp4`, data)
       }
-      const onSubmitted = (token: string): void =>
-        ctx.setAbortNote?.(
-          () =>
-            `视频任务 ${token} 已经提交、钱已扣：要结果用 resume_job_id=${token} 接着取，不要重新生成。`
-        )
+      let accepted = false
+      // 套餐任务不带 api：失败由服务端退额度，报错里自己会说
+      let chargedApi: VideoApi | undefined
+      const onSubmitted = (token: string, api?: VideoApi): void => {
+        accepted = true
+        chargedApi = api
+        ctx.setAbortNote?.(() => submittedVideoNote(token, api))
+      }
 
       if (args.resume_job_id?.trim()) {
         ctx.report({ text: `正在取回任务 ${args.resume_job_id} 的结果（不重新扣费）…` })
@@ -304,43 +324,82 @@ export function createGenSpriteVideoTool(
         let chosen: { providerId: string; modelId: string; label: string } | undefined
         if (args.model) {
           const available = listVideoModels(settings)
-          chosen = pickVideoModel(available, args.model)
+          chosen = pickVideoModel(available, args.model, settings.roles.video?.providerId)
           if (!chosen)
             return { isError: true, text: describeMissingVideoModel(available, args.model) }
         }
-        const providerId = chosen?.providerId ?? settings.roles.video?.providerId
-        const videoApi = settings.providers.find((item) => item.id === providerId)?.videoApi
-        const reference = await loadReferenceImage(
-          localPath(projectDir, args.reference_image.trim()),
-          VIDEO_REFERENCE_BUDGET
-        )
-        prompt = buildVideoPrompt({
+        const binding = chosen ?? settings.roles.video
+        const videoApi = settings.providers.find(
+          (item) => item.id === binding?.providerId
+        )?.videoApi
+        const relayModel = videoApi === 'relay-video' ? binding?.modelId : undefined
+        const relay = relayVideoSpec(relayModel)
+        const referencePath = localPath(projectDir, args.reference_image.trim())
+        const videoPrompt = buildVideoPrompt({
           stylePrompt: style.prompt,
           description: args.description.trim(),
           action,
           mode,
           loop
         })
-        ctx.report({ text: `正在生成「${action}」动作视频，通常要几分钟…` })
-        const generated = await generateVideo({
-          prompt,
+        prompt = videoPrompt
+        // 可灵只有 480p / 1080p 两档，发 720p 会在提交前报错；帧高默认 128，480p 够用且便宜。
+        // 中转型号同理：没有 720p 就用它最低的一档
+        const resolution: VideoResolution =
+          args.resolution ??
+          (relay && !relay.resolutions.includes('720p')
+            ? relay.resolutions[0]
+            : videoApi === 'kling-video'
+              ? '480p'
+              : '720p')
+        const requestWith = (url: string): Parameters<typeof generateVideo>[0] => ({
+          prompt: videoPrompt,
           images: [
-            { url: reference, role: 'first_frame' },
-            // 首尾同一张：模型自己把动作收回起始姿势，循环点几乎就是最后一帧
-            ...(loop ? [{ url: reference, role: 'last_frame' as const }] : [])
+            { url, role: 'first_frame' },
+            // 首尾同一张：模型自己把动作收回起始姿势，循环点几乎就是最后一帧。
+            // 只收首帧的中转型号不带尾帧，循环靠后面找循环点
+            ...(loop && relay?.frames !== 'first' ? [{ url, role: 'last_frame' as const }] : [])
           ],
-          duration: args.duration ?? 4,
-          // 可灵只有 480p / 1080p 两档，发 720p 会在提交前报错；帧高默认 128，480p 够用且便宜
-          resolution: args.resolution ?? (videoApi === 'kling-video' ? '480p' : '720p'),
-          ...(chosen ? { providerId: chosen.providerId, modelId: chosen.modelId } : {}),
+          duration: args.duration ?? Math.max(4, relay?.min ?? 0),
+          resolution,
+          // 上传期间切换默认绑定也不能把素材发给另一家服务商
+          ...(binding ? { providerId: binding.providerId, modelId: binding.modelId } : {})
+        })
+        let reference: string
+        if (relayModel) {
+          // 中转只收公网链接：整批参数先过一遍，再把定稿图传到用户自己的对象存储
+          const problem =
+            assertPathAllowed(referencePath) ||
+            relayVideoProblem(requestWith(referencePath)) ||
+            relaySourceProblem([referencePath], relayImageExtensions(relayModel), '图片')
+          if (problem) return { isError: true, text: problem }
+          const resolved = await resolveReferenceLinks(
+            [referencePath],
+            relayModel,
+            (text) => ctx.report({ text }),
+            ctx.signal
+          )
+          if ('problem' in resolved) return { isError: true, text: resolved.problem }
+          reference = resolved.urlFor(referencePath)
+        } else {
+          reference = await loadReferenceImage(referencePath, VIDEO_REFERENCE_BUDGET)
+        }
+        ctx.report({ text: `正在生成「${action}」动作视频，通常要几分钟…` })
+        ctx.markSubmission?.(true)
+        const generated = await generateVideo({
+          ...requestWith(reference),
           ...(ctx.signal ? { signal: ctx.signal } : {}),
           onProgress: (note) => ctx.report({ text: `视频生成中：${note}` }),
           onSubmitted
         }).catch((error: unknown) => {
           const raw = error instanceof Error ? error.message : String(error)
+          if (!accepted && failedBeforeSubmit(error)) {
+            ctx.markSubmission?.(false)
+            throw new Error(`${raw}\n请求没有提交，没有扣费。`)
+          }
+          if (!chargedApi) throw error
           throw new Error(
-            `${raw}
-任务提交出去之后的失败（审核不过、超时）额度多半已经扣了：不要直接重试，先告诉用户原因，由他决定。`
+            `${raw}\n任务已经提交，额度多半已经扣了：不要直接重试，先告诉用户原因，由他决定。`
           )
         })
         videoPath = await fetchGenerated(generated)

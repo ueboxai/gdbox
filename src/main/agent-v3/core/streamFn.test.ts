@@ -198,6 +198,23 @@ describe('思考程度 → pi 的 reasoning', () => {
     expect(await passed('auto')).not.toHaveProperty('samplingParams')
   })
 
+  // Claude 那条路把 off 当成认不出的档位：按最高档想，或者算出 max_tokens: null。不传才是关
+  it('选 off 时 Claude 不带档位，关不掉思考的用最低档', async () => {
+    const passed = async (model: object): Promise<unknown> => {
+      const runtime = await resolveAgentModel({ role: 'agent' }, 'off')
+      // pi 的 Agent 可能自带档位，也要盖掉
+      runtime.streamFn(
+        { ...PI_MODEL, api: 'anthropic-messages', ...model } as never,
+        EMPTY_CONTEXT,
+        { reasoning: 'high' } as never
+      )
+      return (streamSimple.mock.calls.at(-1)?.[2] as { reasoning?: string }).reasoning
+    }
+
+    expect(await passed({})).toBeUndefined()
+    expect(await passed({ thinkingLevelMap: { off: null } })).toBe('low')
+  })
+
   // pi 的 Agent 每轮会带自己的 options（signal 之类），不能被覆盖掉
   it('保留 pi 自己传进来的 options', async () => {
     const runtime = await resolveAgentModel({ role: 'agent' }, 'high')

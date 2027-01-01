@@ -37,6 +37,8 @@ export async function generateWithLocalImageModel(
     count: typeof requestBody.batchSize === 'number' ? requestBody.batchSize : 1,
     quality: typeof requestBody.quality === 'string' ? requestBody.quality : undefined,
     referenceImages: collectReferenceImages(requestBody),
+    // 创作面板每次只要一张，走到这里是厂商多给的那几张没取回来：不算失败，留个底好对账
+    onPartialFailure: (failures) => console.warn('[AI 创作] 有图片没取回来:', failures),
     signal
   })
 

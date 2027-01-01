@@ -186,6 +186,21 @@ describe('取消正在出图的任务', () => {
   })
 })
 
+describe('图画好了但没取到', () => {
+  it('原样显示任务号，不改写成「请检查网络后重试」', async () => {
+    const message = '图片已生成但没取回来（任务号 task_429）：fetch failed。重新生成会再次扣费。'
+    mocks.generateWithLocalImageModel.mockRejectedValue(
+      Object.assign(new Error(message), { resultPending: true })
+    )
+    await startImageGeneration('img_lost', { prompt: '石头材质' })
+    expect(failedEvents().map((event) => event.error)).toEqual([message])
+
+    mocks.generateWithLocalImageModel.mockRejectedValue(new Error('fetch failed'))
+    await startImageGeneration('img_offline', { prompt: '石头材质' })
+    expect(failedEvents()[1].error).toContain('请检查网络')
+  })
+})
+
 describe('任务还没登记就被取消', () => {
   it('取消请求记在主进程，任务登记时自己停掉，不去出图', async () => {
     // 解析模型绑定这一步卡住 —— 这正是 IPC handler 已经回了渲染层、

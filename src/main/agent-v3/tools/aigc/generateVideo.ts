@@ -17,8 +17,8 @@
  *
  * ## 边界
  *
- * 出的是**模型重新生成的一段视频**，不是引擎渲染。用户要 Movie Render Queue、
- * 要序列帧、要带 Alpha 的成片，那是 `sequence_render` 的事，这个工具顶不上 —— 与 generate_image
+ * 出的是**模型重新生成的一段视频**，不是引擎渲染。用户要录游戏画面、要序列帧，
+ * 那是 Godot 的 Movie Maker 模式，这个工具顶不上 —— 与 generate_image
  * 那条「AI 图 ≠ 引擎渲染」是同一个坑，而视频这边更容易被混淆。
  */
 
@@ -241,8 +241,15 @@ function isLinkedVideo(value: string): boolean {
   return /^https?:\/\//i.test(value) || /^asset:\/\//i.test(value)
 }
 
+/** 视频中转各型号收哪些格式的本地图片 */
+export function relayImageExtensions(modelId: string): string[] {
+  return ['kling45', 'kling4'].includes(relayVideoSpec(modelId)?.family ?? '')
+    ? ['.png', '.jpg', '.jpeg']
+    : ['.png', '.jpg', '.jpeg', '.webp']
+}
+
 /** 只对本地文件限制扩展名，带签名的对象链接可能没有后缀。 */
-function relaySourceProblem(
+export function relaySourceProblem(
   paths: string[],
   extensions: string[],
   label: string
@@ -294,7 +301,7 @@ export function objectStorageGuide(localFiles: string[], relayModel?: string): s
  * 对象存储服务动态加载：它连着 electron 和凭据库，静态引入会让工具注册表的每个测试
  * 都去碰它（与 §7 那条 appSettingsManager 的坑同一个道理）。
  */
-async function resolveReferenceLinks(
+export async function resolveReferenceLinks(
   sources: string[],
   relayModel: string | undefined,
   report: (text: string) => void,
@@ -376,6 +383,14 @@ async function resolveReferenceLinks(
   return { urlFor }
 }
 
+/** 提交之后按了停止时补的话。套餐任务不带 `api`：停止时会请服务端取消，直连厂商不会 */
+export function submittedVideoNote(token: string, api?: VideoApi): string {
+  return api
+    ? `视频任务 ${token} 已提交。停止等待不会取消任务，请用 resume_job_id=${token} 取回结果，不要重新提交。`
+    : `套餐任务 ${token} 已经提交：停止时会请服务端取消（退不退额度以服务端为准）；` +
+        `同样的请求别处还在等的话它会继续跑 —— 要结果用 resume_job_id=${token} 接着取，不要重新提交。`
+}
+
 /**
  * 等上传，但用户按停止时立刻放手。
  *
@@ -428,8 +443,7 @@ export function checkReferenceMedia(
 }
 
 /**
- * 按首帧 → 尾帧 → 参考图排。方舟的首尾帧不带 role、靠顺序区分，
- * 所以这一步不是整洁问题，排错了首尾会对调。
+ * 按首帧 → 尾帧 → 参考图排，发给各家的顺序固定，提示词里的图片编号也跟着它。
  */
 export function orderImages(items: ReferenceImageArg[]): NormalizedImage[] {
   const rank: Record<VideoImageRole, number> = {
@@ -521,8 +535,8 @@ export function createGenerateVideoTool(
 一次只出一条，看过之后再决定要不要重来。
 
 【它出的不是引擎渲染】出来的是模型重新生成的一段画面，里面没有一样东西
-对应工程里的资产。用户说「出片」「渲染序列」「Movie Render Queue」「MRQ」
-「带 Alpha」「EXR」时要的是引擎渲染 —— 那是 \`sequence_render\`（Movie Render Queue），
+对应工程里的资产。用户说「录一段游戏画面」「渲染序列帧」「Movie Maker」时
+要的是引擎渲染 —— 那是 Godot 的 Movie Maker 模式（命令行参数 \`--write-movie\`），
 不要拿 AI 视频顶上。说得两边都通就先问一句。
 
 【什么时候用】：概念片、氛围片、分镜演示、给客户看的动态效果参考。
@@ -604,12 +618,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
       const noteSubmitted = (token: string, api?: VideoApi): void => {
         accepted = true
         onVideoSubmitted?.(token)
-        ctx.setAbortNote?.(() =>
-          api
-            ? `视频任务 ${token} 已提交。停止等待不会取消任务，请用 resume_job_id=${token} 取回结果，不要重新提交。`
-            : `套餐任务 ${token} 已经提交：停止时会请服务端取消（退不退额度以服务端为准）；` +
-              `同样的请求别处还在等的话它会继续跑 —— 要结果用 resume_job_id=${token} 接着取，不要重新提交。`
-        )
+        ctx.setAbortNote?.(() => submittedVideoNote(token, api))
       }
 
       // 样片转正片：不读参考素材，令牌里带着厂商和型号
@@ -720,11 +729,6 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         ...(typeof args.seed === 'number' ? { seed: args.seed } : {})
       }
       if (relayModel) {
-        const imageExtensions = ['kling45', 'kling4'].includes(
-          relayVideoSpec(relayModel)?.family ?? ''
-        )
-          ? ['.png', '.jpg', '.jpeg']
-          : ['.png', '.jpg', '.jpeg', '.webp']
         const problem =
           relayVideoProblem({
             ...options,
@@ -735,7 +739,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
             audios: audioPaths,
             documents
           }) ||
-          relaySourceProblem(imagePaths, imageExtensions, '图片') ||
+          relaySourceProblem(imagePaths, relayImageExtensions(relayModel), '图片') ||
           relaySourceProblem(videoPaths, REFERENCE_VIDEO_EXTS, '视频') ||
           relaySourceProblem(
             audioPaths,

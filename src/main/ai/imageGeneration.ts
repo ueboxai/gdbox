@@ -265,14 +265,71 @@ export class ImageTaskFailedError extends Error {
 }
 
 /**
+ * 钱多半已经花了、图多半也画出来了，只是我们没拿到手。
+ *
+ * 这几种错误的消息里写着去哪儿取图，界面必须原样显示：按关键词归类会把
+ * 「…（任务号 X）：fetch failed」改写成「请检查网络后重试」，照做就是再付一次。
+ * 调用方认 `resultPending`，不认消息文字。
+ */
+export abstract class ImageResultPendingError extends Error {
+  readonly resultPending = true
+  readonly taskId?: string
+  /** 已经画好、没取回来的图片地址。不少是几小时后失效的临时地址 */
+  readonly imageUrls: string[] = []
+}
+
+/** 图画好了，把它下载回来的那一步失败了。同步返回地址的厂商没有任务号，就给图片地址 */
+export class ImageDownloadError extends ImageResultPendingError {
+  override readonly imageUrls: string[]
+  constructor(
+    override readonly taskId: string | undefined,
+    url: string,
+    detail: string
+  ) {
+    super(
+      `图片已生成但没取回来（${taskId ? `任务号 ${shortTaskId(taskId)}` : `图片地址 ${url}`}）：` +
+        `${detail.slice(0, 60)}。重新生成会再次扣费。`
+    )
+    this.imageUrls = [url]
+    this.name = 'ImageDownloadError'
+  }
+}
+
+/** 并发的几个任务都没拿到图。只抛其中一个的话，别的任务号就丢了 */
+export class ImageTasksPendingError extends ImageResultPendingError {
+  override readonly imageUrls: string[]
+  constructor(readonly failures: ImageResultPendingError[]) {
+    const ids = [...new Set(failures.flatMap((error) => error.taskId ?? []))]
+    super(
+      failures[0].message +
+        (ids.length > 1 ? `\n涉及的全部任务号：${ids.map(shortTaskId).join('、')}` : '')
+    )
+    this.imageUrls = failures.flatMap((error) => error.imageUrls)
+    this.name = 'ImageTasksPendingError'
+  }
+}
+
+/** 一张都没拿到时该抛哪个错：有结果还能取回的，优先报它们 */
+function totalFailure(failures: unknown[]): unknown {
+  const pending = failures.filter((error) => error instanceof ImageResultPendingError)
+  if (pending.length > 1) return new ImageTasksPendingError(pending)
+  if (pending.length === 1) return pending[0]
+  // 取不到密钥的那张没有提交；别的可能已经提交并扣费，优先报它们的原因
+  return (
+    failures.find((error) => (error as Error | undefined)?.name !== 'MissingApiKeyError') ??
+    failures[0]
+  )
+}
+
+/**
  * 任务还在跑，但我们不等了。
  *
  * 任务号要带出来：图多半还是会画出来的，额度也确实扣了，用户拿着这个号
  * 能去厂商控制台把图取回来。
  */
-export class ImageTaskTimeoutError extends Error {
+export class ImageTaskTimeoutError extends ImageResultPendingError {
   constructor(
-    readonly taskId: string,
+    override readonly taskId: string,
     timeoutMs: number = TASK_TIMEOUT_MS
   ) {
     super(
@@ -290,9 +347,9 @@ export class ImageTaskTimeoutError extends Error {
  * 那边跑着，钱也已经扣了，重新提交是再付一次全款。与 ImageGenerationEmptyError
  * 更要分开 —— 那一句让用户「换个提示词再试」，而提示词在这里是清白的。
  */
-export class ImageTaskInterruptedError extends Error {
+export class ImageTaskInterruptedError extends ImageResultPendingError {
   constructor(
-    readonly taskId: string,
+    override readonly taskId: string,
     detail: string
   ) {
     super(
@@ -309,8 +366,8 @@ export class ImageTaskInterruptedError extends Error {
  * 取消的是我们这边的等待，不是厂商那边的任务 —— 那个还在画，钱也已经扣了。
  * 任务号必须救出来，否则这一次就是白付。与 video.ts 的 VideoCancelledError 同理。
  */
-export class ImageTaskCancelledError extends Error {
-  constructor(readonly taskId: string) {
+export class ImageTaskCancelledError extends ImageResultPendingError {
+  constructor(override readonly taskId: string) {
     super(`已停止等待。厂商任务仍在运行，额度已扣除，可凭任务号 ${shortTaskId(taskId)} 取回结果。`)
     this.name = 'ImageTaskCancelledError'
   }
@@ -412,8 +469,24 @@ export async function resolveImageBinding(
  */
 const MAX_REMOTE_IMAGE_BYTES = 256 * 1024 * 1024
 
+/** 下载是只读的，偶发断线和 5xx 多试几次。图已经付过钱，为一次抖动扔掉最不划算 */
+const DOWNLOAD_ATTEMPTS = 3
+
+async function fetchImage(url: string, signal?: AbortSignal): Promise<Response> {
+  for (let attempt = 1; ; attempt += 1) {
+    const last = attempt === DOWNLOAD_ATTEMPTS
+    try {
+      const response = await fetch(url, signal ? { signal } : {})
+      if (last || !isRetryable(response.status)) return response
+    } catch (error) {
+      if (last || signal?.aborted) throw error
+    }
+    await sleep(1000 * attempt, signal)
+  }
+}
+
 async function downloadAsBase64(url: string, signal?: AbortSignal): Promise<string> {
-  const response = await fetch(url, signal ? { signal } : {})
+  const response = await fetchImage(url, signal)
   if (!response.ok) {
     throw new Error(`取回生成的图片失败：HTTP ${response.status}`)
   }
@@ -1849,21 +1922,21 @@ function asModelScopeTask(payload: unknown): ImageTask | null {
 }
 
 /** 等一会儿。用户按停止时立刻醒过来，而不是把这 5 秒走完 */
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
-    if (signal.aborted) {
+    if (signal?.aborted) {
       reject(signal.reason)
       return
     }
     const onAbort = (): void => {
       clearTimeout(timer)
-      reject(signal.reason)
+      reject(signal?.reason)
     }
     const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort)
+      signal?.removeEventListener('abort', onAbort)
       resolve()
     }, ms)
-    signal.addEventListener('abort', onAbort, { once: true })
+    signal?.addEventListener('abort', onAbort, { once: true })
   })
 }
 
@@ -2079,10 +2152,12 @@ async function send(
   }
 
   let images = adapter.images(payload)
+  let taskId: string | undefined
   // 一张图都没有，但响应里有任务号：这是异步任务式的网关，图还在画
   if (images.length === 0) {
     const task = (adapter.task?.parse ?? asImageTask)(payload)
     if (task) {
+      taskId = task.id
       input.onSubmitted?.(task.id)
       images = await awaitImageTask(provider, adapter, task, apiKey, signal, deadline)
     }
@@ -2091,9 +2166,23 @@ async function send(
 
   const relay = adapter === ADAPTERS['relay-images'] || adapter === midjourneyAdapter
   const downloads = images.map(async (image) => {
-    if (relay && !image.base64 && !isPublicMediaUrl(image.url))
-      throw new Error('中转站返回的图片地址无效。')
-    const base64 = image.base64 ?? (await downloadAsBase64(image.url!, signal))
+    let base64 = image.base64
+    if (!base64) {
+      const url = image.url!
+      if (relay && !isPublicMediaUrl(url))
+        throw new ImageDownloadError(taskId, url, '中转站返回的图片地址无效')
+      try {
+        base64 = await downloadAsBase64(url, signal)
+      } catch (error) {
+        // 停在取图这一步：任务号照样要带出来
+        if (signal.aborted) throw taskId ? new ImageTaskCancelledError(taskId) : error
+        throw new ImageDownloadError(
+          taskId,
+          url,
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
     const format =
       relay && base64.startsWith('/9j/')
         ? 'image/jpeg'
@@ -2109,7 +2198,7 @@ async function send(
   const failures = results.flatMap((result) =>
     result.status === 'rejected' ? [result.reason] : []
   )
-  if (!saved.length) throw failures[0]
+  if (!saved.length) throw totalFailure(failures)
   for (let i = images.length; i < input.count; i++)
     failures.push(new Error('中转站返回的图片少于请求张数。'))
   if (failures.length) input.onPartialFailure?.(failures)
@@ -2232,7 +2321,7 @@ export async function generateImages(
    * 拆成多次并发，每次不超过上限。
    *
    * 用 allSettled 而不是 all：四张里挂了一张，另外三张的额度已经花了，
-   * 不能因为那一张把它们一起扔掉。全挂了才报错，报第一个原因。
+   * 不能因为那一张把它们一起扔掉。全挂了才报错，见 totalFailure。
    *
    * 指定了种子时每张顺延一位：同一个种子并发几次，出来的是几张一模一样的图，钱照扣。
    * 顺延后整组仍然可复现。负数（-1）是各家约定的「随机」，原样发；顺延到 int32 上限外就绕回 0。
@@ -2260,13 +2349,7 @@ export async function generateImages(
   const failures = results.flatMap((result) =>
     result.status === 'rejected' ? [result.reason] : []
   )
-  if (images.length === 0) {
-    // 取不到密钥的那张没有提交；别的可能已经提交并扣费，优先报它们的原因
-    throw (
-      failures.find((error) => (error as Error | undefined)?.name !== 'MissingApiKeyError') ??
-      failures[0]
-    )
-  }
+  if (images.length === 0) throw totalFailure(failures)
   if (failures.length > 0) request.onPartialFailure?.(failures)
   return images
 }

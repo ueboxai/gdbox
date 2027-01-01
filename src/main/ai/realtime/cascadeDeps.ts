@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import type { ThinkingLevel } from '@earendil-works/pi-ai'
 import { thinkingOffFields } from '../../agent-v3/core/piModel'
 import { judge } from '../judge'
 import { resolveBinding, resolveModel } from '../piCompletion'
+import { quietest } from '../quietThinking'
 import { synthesizeSpeech } from '../speech'
 import { readSettings } from '../store'
 import { hasSttAdapter, openSttSession, resolveSttBinding } from '../stt'
@@ -88,6 +88,8 @@ export async function createCascadeDeps(
   // 一通电话一个会话 id：厂商据此做前缀缓存，系统提示词和工具表每轮都一样
   const sessionId = randomUUID()
   const offFields = thinkingOffFields(provider.baseUrl)
+  // 关掉思考：前台一句话的事，等它想几秒用户以为没听见。关不掉的模型用最低档
+  const level = quietest(model)
 
   return {
     ...(sky ? { listener: sky.listener } : { directAgent: process.env.UEBOX_VOICE_DIRECT === '1' }),
@@ -99,8 +101,7 @@ export async function createCascadeDeps(
         {
           sessionId,
           signal,
-          // 关掉思考：前台一句话的事，等它想几秒用户以为没听见。关不掉的模型 pi 会夹到最低档
-          reasoning: 'off' as unknown as ThinkingLevel,
+          ...(level ? { reasoning: level } : {}),
           ...(offFields ? { samplingParams: offFields } : {})
         }
       ),

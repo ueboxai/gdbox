@@ -69,7 +69,8 @@ describe('仅游戏开发相关', () => {
     'I:/Games/MyGame/scenes/player.tscn',
     'I:\\Games\\MyGame\\project.godot',
     VAULT_FILE,
-    'C:/Users/me/AppData/Roaming/gdbox/skills/my-skill/SKILL.md'
+    'C:/Users/me/AppData/Roaming/gdbox/skills/my-skill/SKILL.md',
+    'C:\\Users\\me\\AppData\\Roaming\\gdbox\\godot-screenshots\\shot-1.png'
   ])('放行 %s', async (p) => expect(await assertInAccessScope(p)).toBeUndefined())
 
   it.each([
@@ -147,8 +148,8 @@ describe('拒绝时说的话', () => {
       Array.from({ length: 12 }, (_, i) => ({ projectPath: `I:/Games/P${i}` }))
     )
     const said = (await assertInAccessScope('D:/x'))!
-    // 12 个工程 + 素材库 + 技能目录
-    expect(said).toContain('等 14 个位置')
+    // 12 个工程 + 素材库 + 技能目录 + 场景截图
+    expect(said).toContain('等 15 个位置')
     expect(said).not.toContain('I:/Games/P11')
   })
 })

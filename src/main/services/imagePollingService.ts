@@ -719,8 +719,11 @@ export async function startImageGeneration(
     const rawErrorMsg = error instanceof Error ? error.message : String(error)
     console.error(`[ImagePollingService] 任务失败: ${taskId}`, error)
 
-    // 将 API 错误转换为用户友好的提示
-    const errorMsg = getFriendlyErrorMessage(rawErrorMsg)
+    // 将 API 错误转换为用户友好的提示。图多半已经画出来、只是没取到的那几种原样显示：
+    // 改写成「请重试」会让用户再付一次钱，任务号也没了
+    const errorMsg = (error as { resultPending?: boolean } | null)?.resultPending
+      ? rawErrorMsg
+      : getFriendlyErrorMessage(rawErrorMsg)
 
     // 更新数据库为失败状态
     updateAiImageGeneration(db, dbId, {

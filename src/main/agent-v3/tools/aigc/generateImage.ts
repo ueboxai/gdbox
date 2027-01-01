@@ -26,7 +26,7 @@ import { z } from 'zod'
 
 import { defineTool, failedBeforeSubmit, type UnrealAgentTool } from '../defineTool'
 import { compressForContext } from '../contextImage'
-import { generateImages } from '../../../ai/imageGeneration'
+import { generateImages, type ImageResultPendingError } from '../../../ai/imageGeneration'
 import { readSettings } from '../../../ai/store'
 import { saveAIGCAssetFromBuffer } from '../../../services/aigc/assetSaver'
 import { describeMissingModel, listImageModels, pickImageModel } from './imageModels'
@@ -264,7 +264,9 @@ export function createGenerateImageTool(): UnrealAgentTool<GeneratedImageDetails
         ...(ctx.signal ? { signal: ctx.signal } : {})
       }).catch((error: unknown) => {
         if (!submitted.length && failedBeforeSubmit(error)) ctx.markSubmission?.(false)
-        throw new Error(describeFailure(error, describeBoundModel(settings, chosen), references))
+        throw new Error(
+          describeFailure(error, describeBoundModel(settings, chosen), references, submitted)
+        )
       })
 
       const baseName = baseNameOf(args.name, args.prompt)
@@ -305,7 +307,8 @@ export function createGenerateImageTool(): UnrealAgentTool<GeneratedImageDetails
               `用 ${modelLabel} 出图${refNote}：${generated.length} 张成功 / ${failures.length} 张失败。`,
               ...failures.map(
                 (reason, index) =>
-                  `失败 ${index + 1}：${reason instanceof Error ? reason.message : String(reason)}`
+                  `失败 ${index + 1}：${reason instanceof Error ? reason.message : String(reason)}` +
+                  pendingUrlNote(reason)
               )
             ]
           : [
@@ -367,6 +370,13 @@ function describeBoundModel(settings: AiProviderSettings, chosen?: { label: stri
   return provider ? `${provider.displayName}:${binding.modelId}` : binding.modelId
 }
 
+/** 画好了没取回来的图片地址。地址常常几小时后失效，得当场交给用户 */
+function pendingUrlNote(error: unknown): string {
+  const { imageUrls = [], message = '' } = (error ?? {}) as Partial<ImageResultPendingError>
+  const urls = imageUrls.filter((url) => !message.includes(url))
+  return urls.length ? `图片地址：${urls.join(' ')}` : ''
+}
+
 /**
  * 出图失败时，把「够不够排查」补齐。
  *
@@ -386,12 +396,27 @@ function describeBoundModel(settings: AiProviderSettings, chosen?: { label: stri
  * 2. **打的是哪个地址。** Base URL 是用户自己填的，指错地方（填成网页、少了
  *    `/v1`）时厂商回的正是一个 HTML 页面。
  */
-function describeFailure(error: unknown, modelLabel: string, references: string[]): string {
+function describeFailure(
+  error: unknown,
+  modelLabel: string,
+  references: string[],
+  submitted: string[]
+): string {
   const base = error instanceof Error ? error.message : String(error)
   const url = (error as { url?: unknown } | null)?.url
   const lines = [`${base}（用的是 ${modelLabel}）`]
 
   if (typeof url === 'string' && url) lines.push(`请求地址：${url}`)
+  if (submitted.length > 0) lines.push(`已经提交的任务号：${submitted.join('、')}。`)
+
+  // 图多半已经画出来了，缺的只是取回这一步。下面那些端点、密钥的排查和它无关
+  if ((error as { resultPending?: boolean } | null)?.resultPending) {
+    lines.push(
+      '额度多半已经扣了，不要重新提交。' +
+        `请用户凭任务号或图片地址到服务商处取图，要不要重新生成由用户决定。${pendingUrlNote(error)}`
+    )
+    return lines.join('\n')
+  }
 
   if (references.length > 0) {
     lines.push(

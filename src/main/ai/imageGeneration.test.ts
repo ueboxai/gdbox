@@ -1664,6 +1664,68 @@ describe('异步任务式的中转站', () => {
     expect((error as Error).message).toContain(TASK_ID)
   })
 
+  /** 包一层：cdn 上的图按给定的办法回，其余照任务网关来 */
+  function stubDownloads(download: (url: string) => Response): void {
+    const gateway = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: unknown, init?: RequestInit) =>
+      String(input).startsWith('https://cdn.example.com/')
+        ? download(String(input))
+        : gateway(input as string, init)
+    )
+  }
+  const finished = (url: string): PollReply => ({
+    body: { id: TASK_ID, status: 'completed', result: { data: [{ url }] } }
+  })
+
+  it('图画好了但下载失败：带出任务号和图片地址，标成结果还能取回', async () => {
+    stubTaskGateway([finished('https://cdn.example.com/a.png')])
+    stubDownloads(() => new Response('', { status: 403 }))
+
+    const error = (await settleError(generateImages({ prompt: 'x' }))) as Error
+    expect(error.message).toContain(TASK_ID)
+    expect(error.message).toContain('403')
+    expect(error).toMatchObject({
+      resultPending: true,
+      taskId: TASK_ID,
+      imageUrls: ['https://cdn.example.com/a.png']
+    })
+  })
+
+  it('下载偶发断线时重试，不扔掉已经付过钱的图', async () => {
+    stubTaskGateway([finished('https://cdn.example.com/a.png')])
+    let tries = 0
+    stubDownloads(() => {
+      tries += 1
+      if (tries === 1) throw new TypeError('fetch failed')
+      if (tries === 2) return new Response('', { status: 503 })
+      return new Response(Buffer.from([1, 2, 3]))
+    })
+
+    expect(await settle(generateImages({ prompt: 'x' }))).toHaveLength(1)
+    expect(tries).toBe(3)
+  })
+
+  it('并发的几张全都没取回来时，每个任务号都报出来', async () => {
+    useModel('relay-images', 'midjourney')
+    let submitted = 0
+    vi.stubGlobal('fetch', async (input: unknown, init: RequestInit = {}) => {
+      const url = String(input)
+      if (url.startsWith('https://cdn.example.com/')) throw new TypeError('fetch failed')
+      if (init.body) return Response.json({ id: `mj_${++submitted}`, status: 'queued' })
+      const id = url.split('/').pop()!
+      return Response.json({
+        id,
+        status: 'completed',
+        image_urls: [`https://cdn.example.com/${id}.png`]
+      })
+    })
+
+    const error = (await settleError(generateImages({ prompt: 'x', count: 3 }))) as Error
+    for (const id of ['mj_1', 'mj_2', 'mj_3']) expect(error.message).toContain(id)
+    expect(error).toMatchObject({ resultPending: true })
+    expect((error as unknown as { imageUrls: string[] }).imageUrls).toHaveLength(3)
+  })
+
   /** 点了取消要立刻停下，而不是把这一轮的 5 秒等待走完 */
   it('取消后立刻停下，不再发下一次轮询', async () => {
     stubTaskGateway([{ body: { id: TASK_ID, status: 'queued' } }])

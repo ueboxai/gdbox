@@ -121,6 +121,28 @@ describe('下载', () => {
     expect((await store.status()).state).toBe('ready')
   })
 
+  it.each([true, false])(
+    '第一个源回的是登录页（报长度：%s）：不当断点，换源从头下完',
+    async (withLength) => {
+      const page = '<html>请先登录</html>'
+      const fetch = server((url) =>
+        url.startsWith('https://a.test')
+          ? new Response(page, {
+              headers: withLength ? { 'content-length': String(Buffer.byteLength(page)) } : {}
+            })
+          : undefined
+      )
+      const { store } = create(fetch)
+      await store.download()
+
+      expect(await store.status()).toEqual({ state: 'ready', totalBytes: 0, receivedBytes: 0 })
+      const resumed = fetch.mock.calls
+        .map(([, init]) => new Headers(init.headers).get('range'))
+        .filter((range) => range && !isProbe(range))
+      expect(resumed).toEqual([])
+    }
+  )
+
   it('全都连不上：说明是网络问题', async () => {
     const { store } = create(server(() => new Response(null, { status: 503 })))
     await store.download()

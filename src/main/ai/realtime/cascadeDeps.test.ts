@@ -13,7 +13,10 @@ vi.mock('../stt', () => ({
   resolveSttBinding: vi.fn()
 }))
 
-import { missingForCascade } from './cascadeDeps'
+import { createCascadeDeps, missingForCascade } from './cascadeDeps'
+import { resolveModel } from '../piCompletion'
+import { readSettings } from '../store'
+import { resolveSttBinding } from '../stt'
 import { VOICE_PIPELINE_BRAIN_ROLES } from '../../../shared/aiProvider'
 import { ROLE_FALLBACK } from '../types'
 
@@ -83,5 +86,24 @@ describe('missingForCascade', () => {
   /** 设置页和主进程各拿一份「脑子从哪几个角色取」，对不上的话界面会说能通、实际打不通 */
   it('脑子的候选角色和主进程的回落链一致', () => {
     expect([...VOICE_PIPELINE_BRAIN_ROLES]).toEqual([...ROLE_FALLBACK.agent])
+  })
+})
+
+describe('通话里关掉思考', () => {
+  /** Claude 收到 off 会按最高档想，或者请求直接被拒；不传才是关 */
+  it.each([
+    ['anthropic-messages', undefined],
+    ['openai-completions', 'off']
+  ])('%s', async (api, expected) => {
+    vi.mocked(resolveSttBinding).mockResolvedValue({} as never)
+    vi.mocked(readSettings).mockResolvedValue(
+      settings({ agent: { providerId: 'deepseek', modelId: 'm' } })
+    )
+    const streamSimple = vi.fn()
+    vi.mocked(resolveModel).mockReturnValue({ models: { streamSimple }, model: { api } } as never)
+
+    const deps = await createCascadeDeps({ providerId: 'deepseek', modelId: 'm' })
+    deps.reply({ system: '', messages: [], tools: [], signal: new AbortController().signal })
+    expect(streamSimple.mock.calls[0][2].reasoning).toBe(expected)
   })
 })

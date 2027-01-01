@@ -389,6 +389,28 @@ describe('失败时报得够不够排查', () => {
   })
 })
 
+describe('图画好了但没取回来', () => {
+  it('报出任务号和图片地址，不引导重新提交，也不扯端点和密钥', async () => {
+    generateImages.mockImplementationOnce(
+      async (request: { onSubmitted: (taskId: string) => void }) => {
+        request.onSubmitted('tsk_1')
+        request.onSubmitted('tsk_2')
+        throw Object.assign(new Error('图片已生成但没取回来（任务号 tsk_1）：HTTP 503'), {
+          resultPending: true,
+          imageUrls: ['https://cdn.example/1.png']
+        })
+      }
+    )
+    const message = await tool
+      .execute('c1', { prompt: '石屋' })
+      .catch((error: Error) => error.message)
+    expect(message).toMatch(/tsk_1、tsk_2/)
+    expect(message).toContain('https://cdn.example/1.png')
+    expect(message).toContain('不要重新提交')
+    expect(message).not.toContain('排查顺序')
+  })
+})
+
 describe('进上下文的图', () => {
   it('图片走图片块，不塞进文本里', async () => {
     const result = await tool.execute('c1', { prompt: '石屋' })

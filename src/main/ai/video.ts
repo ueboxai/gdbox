@@ -75,6 +75,9 @@ const POLL_INTERVAL_MS = 10_000
 /** 单次请求最多连几次（含首次）。与 model3d.ts 同一条理由，见那边的长注释 */
 const NETWORK_ATTEMPTS = 3
 
+/** 创建请求没拿到明确答复（断网、5xx）时说的话：不点破，调用方会当成没提交再来一次 */
+const SUBMIT_UNKNOWN = '提交结果未知，请先在服务商控制台查任务，避免重复扣费。'
+
 /**
  * 轮询阶段能容忍连续几次失败。
  *
@@ -642,9 +645,9 @@ const ADAPTERS: Record<Exclude<VideoApi, 'uebox-tasks'>, VideoAdapter> = {
             '在提示词里写「以图 1 为首帧」这类话。'
         )
       }
-      // 方舟的参考图 role 叫 reference_image；首/尾帧则不带 role（靠顺序）
+      // 参考图叫 reference_image。给了尾帧时首、尾帧的 role 都必填；只有首帧时可填可不填
       const content = contentArray(input, (role) =>
-        role === 'reference' ? 'reference_image' : undefined
+        role === 'reference' ? 'reference_image' : (role ?? 'first_frame')
       )
       for (const url of input.videos) {
         content.push({ type: 'video_url', video_url: { url }, role: 'reference_video' })
@@ -973,8 +976,9 @@ async function send(
     else base = base.replace(/\/videos\/generations$/i, '')
   }
   const url = `${base}${request.path}`
-  // 视频中转不保证重复提交幂等。响应丢失时不要再发一笔按秒计费的任务。
-  const relaySubmit = provider.videoApi === 'relay-video' && method === 'POST'
+  // 各家的查询都是 GET，POST 只用来创建任务。创建不保证幂等：响应丢了、网关回了 5xx，
+  // 任务都可能已经建好并计费，再发就是再付一次。只有 429 是明确没收下，才重发。
+  const create = method === 'POST'
 
   /*
    * **网络异常也要重试**。`fetch` 在连接层出问题时是抛异常而不是返回状态码，
@@ -1003,7 +1007,7 @@ async function send(
       response = null
     }
     if (response && (response.ok || !isRetryable(response.status))) break
-    if (relaySubmit && response?.status !== 429) break
+    if (create && response?.status !== 429) break
     if (attempt === NETWORK_ATTEMPTS - 1) break
     await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt))
   }
@@ -1012,9 +1016,7 @@ async function send(
     throw new VideoRequestError(
       0,
       `${method} ${request.path}`,
-      (relaySubmit
-        ? '提交结果未知，请先在中转站控制台查任务，避免重复扣费。'
-        : `连了 ${NETWORK_ATTEMPTS} 次都没连上：`) +
+      (create ? SUBMIT_UNKNOWN : `连了 ${NETWORK_ATTEMPTS} 次都没连上：`) +
         (networkError instanceof Error ? networkError.message : String(networkError)),
       url
     )
@@ -1025,7 +1027,7 @@ async function send(
     throw new VideoRequestError(
       response.status,
       `${method} ${request.path}`,
-      describeError(raw),
+      (create && response.status >= 500 ? SUBMIT_UNKNOWN : '') + describeError(raw),
       url
     )
   }

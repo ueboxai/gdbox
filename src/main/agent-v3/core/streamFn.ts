@@ -18,6 +18,7 @@ import { isCodexMode, type ThinkingLevelChoice } from '../../../shared/thinkingL
 import { isOpenCodeEndpoint, openCodeHeaders } from '../../ai/opencode'
 import { isFreeOnFailureModel } from '../../ai/creatorPlan/apply'
 import { openModelLearned } from '../../ai/modelLearned'
+import { quietest } from '../../ai/quietThinking'
 import { readSettings } from '../../ai/store'
 import {
   ModelNotConfiguredError,
@@ -665,7 +666,12 @@ export async function resolveAgentModel(
               )
             }
           : {}),
-        ...(attemptLevel ? { reasoning: attemptLevel as ThinkingLevel } : {}),
+        // 「不思考」要盖掉 options 里可能带着的档位，所以是 undefined 也照写
+        ...(attemptLevel === 'off'
+          ? { reasoning: quietest(model) }
+          : attemptLevel
+            ? { reasoning: attemptLevel as ThinkingLevel }
+            : {}),
         ...(offFields ? { samplingParams: { ...options?.samplingParams, ...offFields } } : {}),
         ...(priority ? { onPayload: previousOnPayload } : {})
       }

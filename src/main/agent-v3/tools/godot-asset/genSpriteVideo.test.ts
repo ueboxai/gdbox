@@ -8,6 +8,7 @@
  *   2. 原始视频留在 .gdbox/raw/，不给 description 再调一次是拿它重做、不再生成
  *   3. 同一角色的第二段动作拼进同一个 .tres；回执里的帧数和动画是从写出去的文件读回来的
  *   4. 下载失败时把任务号交出来，不叫模型重新生成
+ *   5. 视频中转只收公网链接：定稿图先传对象存储；没提交的失败不说扣了费，允许原样再来
  */
 
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -31,6 +32,22 @@ vi.mock('../../../godot/aigc/videoFrames', () => ({
   forEachVideoFrame: (...args: unknown[]) => forEachVideoFrame(...args)
 }))
 
+const storage = {
+  isObjectStorageReady: vi.fn(async () => true),
+  readObjectStorageConfig: vi.fn(async () => ({ endpoint: 'https://storage.example' })),
+  isPrivateEndpoint: () => false,
+  uploadMediaFile: vi.fn<(file: string) => Promise<{ key: string }>>(async () => ({ key: 'hero' })),
+  mediaUrlFor: vi.fn(async () => 'https://cdn.example/hero.png')
+}
+vi.mock('../../../services/objectStorage/objectStorageService', () => ({
+  isObjectStorageReady: () => storage.isObjectStorageReady(),
+  readObjectStorageConfig: () => storage.readObjectStorageConfig(),
+  isPrivateEndpoint: () => storage.isPrivateEndpoint(),
+  uploadMediaFile: (file: string) => storage.uploadMediaFile(file),
+  mediaUrlFor: () => storage.mediaUrlFor()
+}))
+
+import { isNotSubmitted } from '../defineTool'
 import { blank, type Rgba } from '../../../godot/aigc/pixels'
 import { createGenSpriteVideoTool } from './genSpriteVideo'
 
@@ -171,6 +188,99 @@ describe('gen_sprite_video', () => {
       '1080p',
       '720p'
     ])
+  })
+
+  describe('视频中转', () => {
+    const relay = (id: string, ...models: string[]): object => ({
+      id,
+      kind: 'video',
+      displayName: id,
+      videoApi: 'relay-video',
+      models: models.map((model) => ({ id: model }))
+    })
+    const params = (): Record<string, unknown> => ({
+      project_path: project,
+      name: 'hero',
+      action: 'idle',
+      description: 'breathing',
+      reference_image: reference
+    })
+    const bind = (modelId: string): void => {
+      readSettings.mockResolvedValue({
+        providers: [relay('other', modelId), relay('mine', modelId)],
+        roles: { video: { providerId: 'mine', modelId } }
+      })
+    }
+
+    it('定稿图传到对象存储换成链接；同名型号用已绑定的那家', async () => {
+      bind('seedance-2')
+      await run({ ...params(), reference_image: 'res://hero_ref.png', model: 'seedance-2' })
+      expect(storage.uploadMediaFile).toHaveBeenCalledWith(reference)
+      expect(generateVideo.mock.calls[0][0]).toMatchObject({
+        providerId: 'mine',
+        modelId: 'seedance-2',
+        duration: 4,
+        resolution: '720p',
+        images: [
+          { url: 'https://cdn.example/hero.png', role: 'first_frame' },
+          { url: 'https://cdn.example/hero.png', role: 'last_frame' }
+        ]
+      })
+    })
+
+    it('默认时长、分辨率、尾帧按型号能收的给', async () => {
+      bind('MiniMax-Hailuo-2.3')
+      await run(params())
+      const request = generateVideo.mock.calls[0][0]
+      expect(request).toMatchObject({ duration: 6, resolution: '768p' })
+      expect(request.images.map((i: { role: string }) => i.role)).toEqual(['first_frame'])
+    })
+
+    it('参数不收、没配对象存储：不上传不提交，不说扣了费，同样的请求可以再来', async () => {
+      bind('seedance-2')
+      const failWith = async (extra: object): Promise<Error> =>
+        (await run({ ...params(), ...extra }).catch((e: unknown) => e)) as Error
+
+      const invalid = await failWith({ duration: 2 })
+      expect(invalid.message).toMatch(/4–15 秒/)
+      storage.isObjectStorageReady.mockResolvedValueOnce(false)
+      const noStorage = await failWith({})
+      expect(noStorage.message).toMatch(/对象存储/)
+      for (const error of [invalid, noStorage]) {
+        expect(error.message).not.toMatch(/已经扣/)
+        expect(isNotSubmitted(error)).toBe(true)
+      }
+      expect(storage.uploadMediaFile).not.toHaveBeenCalled()
+      expect(generateVideo).not.toHaveBeenCalled()
+    })
+  })
+
+  it('扣费说明看有没有提交：没提交的说没扣，提交之后的才说多半扣了', async () => {
+    const params = {
+      project_path: project,
+      name: 'hero',
+      action: 'idle',
+      description: 'breathing',
+      reference_image: reference
+    }
+    const fail = async (): Promise<Error> => (await run(params).catch((e: unknown) => e)) as Error
+
+    generateVideo.mockRejectedValueOnce(
+      Object.assign(new Error('还没有配置视频模型'), { name: 'VideoNotConfiguredError' })
+    )
+    const before = await fail()
+    expect(before.message).toMatch(/没有扣费/)
+    expect(isNotSubmitted(before)).toBe(true)
+
+    generateVideo.mockImplementationOnce(
+      async (request: { onSubmitted: (token: string, api: string) => void }) => {
+        request.onSubmitted('ark:j1', 'ark-video')
+        throw new Error('视频生成任务失败：审核不过')
+      }
+    )
+    const after = await fail()
+    expect(after.message).toMatch(/审核不过[\s\S]*额度多半已经扣了/)
+    expect(isNotSubmitted(after)).toBe(false)
   })
 
   it('同一角色第二段动作拼进同一个 .tres；不给 description 是拿上次的视频重做、不再生成', async () => {

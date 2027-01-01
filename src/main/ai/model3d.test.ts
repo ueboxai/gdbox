@@ -1069,6 +1069,8 @@ describe('meshy 的多图', () => {
  * 而每一遍都是一次真实提交、一次真实扣费。
  */
 describe('网络抖动不该让已付费的任务作废', () => {
+  const job = { poll: 'sub-key-for-status', download: 'uuid-1', cost: null }
+
   it('单次请求的网络异常会退避重连，不是一次就放弃', async () => {
     let calls = 0
     vi.stubGlobal('fetch', async (input: unknown, init: RequestInit = {}) => {
@@ -1081,14 +1083,14 @@ describe('网络抖动不该让已付费的任务作废', () => {
         headers: {},
         json: typeof init.body === 'string' ? JSON.parse(init.body) : {}
       })
-      return jsonResponse(SUBMIT_OK)
+      return jsonResponse({ jobs: [{ uuid: 'a', status: 'Generating' }] })
     })
 
     vi.useFakeTimers()
-    const promise = submitModel3d(provider(), 'Gen-2', { prompt: '战斧' })
+    const promise = pollModel3d(provider(), job)
     await vi.advanceTimersByTimeAsync(5000)
 
-    expect((await promise).poll).toBe('sub-key-for-status')
+    expect((await promise).done).toBe(false)
     expect(calls).toBe(3)
   })
 
@@ -1098,11 +1100,34 @@ describe('网络抖动不该让已付费的任务作废', () => {
     })
 
     vi.useFakeTimers()
-    const settled = expect(submitModel3d(provider(), 'Gen-2', { prompt: '战斧' })).rejects.toThrow(
-      /连了 \d+ 次都没连上/
-    )
+    const settled = expect(pollModel3d(provider(), job)).rejects.toThrow(/连了 \d+ 次都没连上/)
     await vi.advanceTimersByTimeAsync(10_000)
     await settled
+  })
+
+  it.each([
+    ['rodin', 'Gen-2'],
+    ['tripo', 'v3.1-20260211']
+  ])('%s 的提交断网或收到 5xx 都不重发：任务可能已经建好并计费', async (api, model) => {
+    useApi(api, model)
+    let calls = 0
+    let broken = (): Response => {
+      throw new TypeError('fetch failed')
+    }
+    vi.stubGlobal('fetch', async () => {
+      calls += 1
+      return broken()
+    })
+
+    await expect(submitModel3d(provider(), model, { prompt: '战斧' })).rejects.toThrow(
+      /提交结果未知.*fetch failed/
+    )
+    expect(calls).toBe(1)
+    broken = () => jsonResponse({ message: 'busy' }, { status: 502 })
+    await expect(submitModel3d(provider(), model, { prompt: '战斧' })).rejects.toThrow(
+      /502.*提交结果未知/
+    )
+    expect(calls).toBe(2)
   })
 
   /**
@@ -1497,6 +1522,20 @@ describe('tripo 绑骨', () => {
 
     expect(onSubmitted).toHaveBeenCalledTimes(1)
     expect(onSubmitted.mock.calls[0][0]).toBe('hyper3d:task_rig~animations/rig')
+  })
+
+  it('绑骨提交收到 5xx 不重发，免费的检查照常重试', async () => {
+    const accept = responders['POST /animations/rig-check']
+    responders['POST /animations/rig-check'] = () => {
+      responders['POST /animations/rig-check'] = accept
+      return jsonResponse({ message: 'busy' }, { status: 503 })
+    }
+    responders['POST /animations/rig'] = () => jsonResponse({ message: 'busy' }, { status: 503 })
+
+    await expect(rig()).rejects.toThrow(/503/)
+    const count = (path: string): number => sent.filter((item) => item.url.endsWith(path)).length
+    expect(count('/animations/rig-check')).toBe(2)
+    expect(count('/animations/rig')).toBe(1)
   })
 
   it('别家生成的任务明确拒绝，一个请求都不发', async () => {

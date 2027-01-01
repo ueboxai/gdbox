@@ -53,6 +53,8 @@ describe('getFollowUpSuggestions', () => {
 
     expect(chatCompletion).toHaveBeenCalledWith(
       expect.objectContaining({
+        // 不关思考的话，输出上限可能全被思考吃掉，建议是空的
+        reasoning: 'off',
         responseFormat: expect.objectContaining({
           type: 'json_schema',
           json_schema: expect.objectContaining({

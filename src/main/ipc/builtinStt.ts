@@ -7,8 +7,12 @@ import {
 import { updateSettings } from '../ai/store'
 import { builtinSttEngine, builtinSttModels } from '../ai/stt/builtin'
 
-/** 下载或指定模型就是为了用它，不用再去「默认模型」里选一遍；已经选了别家的不动 */
+/**
+ * 下载或指定模型就是为了用它，不用再去「默认模型」里选一遍；已经选了别家的不动。
+ * 模型齐了才选：下载取消或失败时先选上，别处会当它能用，不再换用其他识别服务
+ */
 async function selectIfUnset(): Promise<void> {
+  if ((await builtinSttModels.store.status()).state !== 'ready') return
   await updateSettings((current) =>
     current.roles.stt
       ? current
@@ -28,9 +32,12 @@ export function registerBuiltinSttIPC(): void {
 
   ipcMain.handle('builtin-stt:status', () => store.status())
 
-  ipcMain.handle('builtin-stt:download', async () => {
-    await selectIfUnset()
-    void store.download()
+  // 下载要好几分钟，不让界面等着；进度走 onChange
+  ipcMain.handle('builtin-stt:download', () => {
+    void store
+      .download()
+      .then(selectIfUnset)
+      .catch((error: unknown) => console.warn('[内置语音识别] 下载后设为默认失败:', error))
   })
 
   ipcMain.handle('builtin-stt:cancel', () => store.cancel())

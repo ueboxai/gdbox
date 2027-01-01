@@ -95,9 +95,9 @@ function remove(): void {
 .builtin-stt {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 6px;
-  font-size: 12px;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  font-size: var(--font-size-sm);
   line-height: 1.6;
 }
 
@@ -105,7 +105,7 @@ function remove(): void {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .progress {

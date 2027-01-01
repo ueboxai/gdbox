@@ -60,6 +60,9 @@ const POLL_INTERVAL_MS = 5_000
 /** 单次请求最多连几次（含首次）。退避 1s / 2s，够扛住常见的瞬时抖动 */
 const NETWORK_ATTEMPTS = 3
 
+/** 创建请求没拿到明确答复（断网、5xx）时说的话：不点破，调用方会当成没提交再来一次 */
+const SUBMIT_UNKNOWN = '提交结果未知，请先在服务商控制台查任务，避免重复扣费。'
+
 /**
  * 轮询阶段能容忍连续几次失败。
  *
@@ -1434,7 +1437,9 @@ async function send(
   provider: ProviderConfig,
   adapter: Model3dAdapter,
   request: HttpRequest,
-  signal: AbortSignal
+  signal: AbortSignal,
+  // 收费的创建请求。不能按 POST 判断：Rodin 的查询和取文件也是 POST
+  paidCreate = false
 ): Promise<{ payload: unknown; retryAfterMs?: number }> {
   const apiKey = await resolveApiKey(provider.apiKey)
   const scheme = adapter.authScheme ?? 'Bearer'
@@ -1442,7 +1447,6 @@ async function send(
   const base = provider.baseUrl.replace(/\/+$/, '')
   const url = (isMeshy ? base.replace(/\/openapi(?:\/v[12])?$/i, '') : base) + request.path
   const method = request.method ?? 'POST'
-  const isMeshyCreate = isMeshy && method === 'POST'
   const providerHeaders = isMeshy
     ? Object.fromEntries(
         Object.entries(provider.headers ?? {}).filter(
@@ -1466,7 +1470,7 @@ async function send(
   let networkError: unknown = null
   let attempts = 0
   let retryDelay: number | undefined
-  const retryDeadline = Date.now() + (isMeshyCreate ? SUBMIT_TIMEOUT_MS : POLL_TIMEOUT_MS)
+  const retryDeadline = Date.now() + (paidCreate ? SUBMIT_TIMEOUT_MS : POLL_TIMEOUT_MS)
   while (attempts < NETWORK_ATTEMPTS) {
     attempts += 1
     try {
@@ -1493,7 +1497,7 @@ async function send(
     retryDelay = isMeshy && response?.status === 429 ? retryAfterMs(response) : undefined
     if (response && (response.ok || !isRetryable(response.status))) break
     // 创建请求失败不代表未扣费；只有明确被限流时才重发。
-    if (isMeshyCreate && response?.status !== 429) break
+    if (paidCreate && response?.status !== 429) break
     if (attempts === NETWORK_ATTEMPTS) break
     // 放不进本次 GET 的等待交给外层轮询，不能提前再查。
     if (retryDelay !== undefined && Date.now() + retryDelay >= retryDeadline) break
@@ -1505,7 +1509,8 @@ async function send(
     throw new Model3dRequestError(
       0,
       request.path,
-      `连了 ${attempts} 次都没连上：${networkError instanceof Error ? networkError.message : String(networkError)}`,
+      (paidCreate ? SUBMIT_UNKNOWN : `连了 ${attempts} 次都没连上：`) +
+        (networkError instanceof Error ? networkError.message : String(networkError)),
       url,
       method
     )
@@ -1516,7 +1521,7 @@ async function send(
     throw new Model3dRequestError(
       response.status,
       request.path,
-      describeError(raw),
+      (paidCreate && response.status >= 500 ? SUBMIT_UNKNOWN : '') + describeError(raw),
       url,
       method,
       retryDelay
@@ -1618,7 +1623,7 @@ export async function submitModel3d(
   }
 
   const httpRequest = adapter.submit(input)
-  const { payload, retryAfterMs } = await send(provider, adapter, httpRequest, signal)
+  const { payload, retryAfterMs } = await send(provider, adapter, httpRequest, signal, true)
 
   const parsed = adapter.job(payload, input)
   if (!parsed) {
@@ -1912,12 +1917,17 @@ export async function rigModel3d(request: RigModel3dRequest): Promise<RiggedMode
   if (provider.model3dApi !== 'tripo') throw new Model3dRigUnsupportedError(provider.model3dApi)
   const adapter = adapterOf(provider)
 
-  const submit = async (path: string, body: Record<string, unknown>): Promise<Model3dJob> => {
+  const submit = async (
+    path: string,
+    body: Record<string, unknown>,
+    paid = false
+  ): Promise<Model3dJob> => {
     const { payload } = await send(
       provider,
       adapter,
       { path, body: JSON.stringify(body) },
-      withTimeout(request.signal, SUBMIT_TIMEOUT_MS)
+      withTimeout(request.signal, SUBMIT_TIMEOUT_MS),
+      paid
     )
     const id = (payload as { data?: { task_id?: unknown } })?.data?.task_id
     if (typeof id !== 'string' || !id) {
@@ -1948,13 +1958,17 @@ export async function rigModel3d(request: RigModel3dRequest): Promise<RiggedMode
   const spec = request.spec ?? 'mixamo'
   const format = request.format ?? 'fbx'
   request.onProgress?.(`按 ${rigType} 骨架绑骨…`)
-  const rigJob = await submit('/animations/rig', {
-    input: source.poll,
-    model: rigType === 'biped' ? TRIPO_RIG_MODEL_BIPED : TRIPO_RIG_MODEL_CREATURE,
-    rig_type: rigType,
-    spec,
-    out_format: format
-  })
+  const rigJob = await submit(
+    '/animations/rig',
+    {
+      input: source.poll,
+      model: rigType === 'biped' ? TRIPO_RIG_MODEL_BIPED : TRIPO_RIG_MODEL_CREATURE,
+      rig_type: rigType,
+      spec,
+      out_format: format
+    },
+    true
+  )
   request.onSubmitted?.(encodeModel3dJob(rigJob))
   const rigged = await awaitJob(provider, rigJob, request)
 

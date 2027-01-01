@@ -135,7 +135,7 @@ describe('参数与前置检查', () => {
     ])
   })
 
-  it('首尾帧各带自己的 role，且按首 → 尾 → 参考排好 —— 方舟靠顺序分首尾', async () => {
+  it('首尾帧各带自己的 role，且按首 → 尾 → 参考排好', async () => {
     await run({
       prompt: '从白天到黑夜',
       reference_images: [
@@ -614,6 +614,11 @@ describe('失败时的话术', () => {
 
     await expect(run({ prompt: '猫' })).rejects.toThrow(/配置问题，不是提示词问题/)
   })
+})
+
+it('说明里不提 GDBox 没有的工具', () => {
+  expect(tool.description).not.toMatch(/sequence_render|Movie Render Queue/)
+  expect(tool.description).toContain('--write-movie')
 })
 
 describe('说明里的扣费口径', () => {

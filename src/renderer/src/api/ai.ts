@@ -809,6 +809,8 @@ export const aiAPI = {
 
       const response = await aiAPI.chat({
         maxTokens: 256,
+        // 同起名：不关思考，256 个 token 可能全被思考吃掉，建议就静静没了
+        reasoning: 'off',
         responseFormat: {
           type: 'json_schema',
           json_schema: {

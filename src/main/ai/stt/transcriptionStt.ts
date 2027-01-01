@@ -661,7 +661,11 @@ export function openTranscriptionSttSession(config: SttSessionConfig): SttSessio
         finish()
         return
       }
-      graceTimer = setTimeout(finish, STT_FLUSH_GRACE_MS)
+      graceTimer = setTimeout(() => {
+        // 手上这句不等了。要说一声：不说的话那头以为话都交齐了，少了最后一句照样发出去
+        emit({ type: 'asr-failed', reason: 'service' })
+        finish()
+      }, STT_FLUSH_GRACE_MS)
     },
     close() {
       finish()
