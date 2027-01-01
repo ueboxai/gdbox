@@ -2705,8 +2705,6 @@ First work out why the install failed from the output above. If you can run comm
       searchHint: 'Describe a scene or paste a public link',
       fromAssets: 'Choose from assets',
       local: 'Add files',
-      dropHint:
-        'Drop images or videos here, or right-click selected assets and choose Add to reference board.',
       chat: 'Back to chat',
       loadError: 'Cannot read your boards. Existing files are unchanged.',
       saveError: 'Not saved. Check disk space and file permissions.',
@@ -2740,8 +2738,6 @@ First work out why the install failed from the output above. If you can run comm
       playClips: 'Play clips',
       pause: 'Pause',
       timeline: 'Comparison timeline',
-      syncHint:
-        'Muted clips start at their own in points and stop together when the shorter clip ends.',
       original: 'Original page',
       playError: 'Playback failed. Retry or switch videos.',
       loadingVideo: 'Connecting to player…',
@@ -4591,6 +4587,7 @@ First work out why the install failed from the output above. If you can run comm
       recording: 'Press the combination you want, Esc to cancel',
       change: 'Change',
       needsModifier: 'Include at least one of Ctrl, Alt, or Shift.',
+      editingKey: 'This combination is used for editing, such as copy and paste. Choose another.',
       updateFailed:
         'This shortcut is unavailable. It may be used by another app; choose a different one.',
       resetDone: 'Shortcuts restored to defaults',

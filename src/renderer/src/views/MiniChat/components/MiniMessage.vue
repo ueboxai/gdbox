@@ -35,6 +35,7 @@
             v-if="block.kind === 'steps'"
             :parts="stepParts(block)"
             :live="block.key === liveStepsKey"
+            :finished="message.status === 'done'"
             :start-time="blockStartTime(block)"
           />
           <!-- agent 反问用户。和主对话页同一张卡片，答完就地变只读 -->

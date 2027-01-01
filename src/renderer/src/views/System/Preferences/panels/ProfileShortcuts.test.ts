@@ -99,4 +99,30 @@ describe('ProfileShortcuts 录制', () => {
     expect(press({ key: 'j', ctrlKey: true }).defaultPrevented).toBe(false)
     expect(updates()).toHaveLength(0)
   })
+
+  it.each(['pointerdown', 'focusin'])('录制时 %s 落到别处：不再截按键', async (type) => {
+    const panel = await mountPanel()
+    const search = document.body.appendChild(document.createElement('input'))
+    await buttonOf(panel, '修改').trigger('click')
+    // 点在自己这一行里不算离开
+    panel.get('.recording-cell').element.dispatchEvent(new Event(type, { bubbles: true }))
+    await flushPromises()
+    expect(panel.find('.recording-cell').exists()).toBe(true)
+
+    search.dispatchEvent(new Event(type, { bubbles: true }))
+    await flushPromises()
+    search.remove()
+    expect(panel.find('.recording-cell').exists()).toBe(false)
+    expect(press({ key: 'j', ctrlKey: true }).defaultPrevented).toBe(false)
+    expect(updates()).toHaveLength(0)
+  })
+
+  it('全局热键不收复制粘贴这类编辑键，说明原因后接着录', async () => {
+    const panel = await mountPanel()
+    await buttonOf(panel, '修改').trigger('click')
+    press({ key: 'v', ctrlKey: true })
+    await flushPromises()
+    expect(panel.get('.recording-error').text()).toBe(zhCN.profile.shortcuts.editingKey)
+    expect(updates()).toHaveLength(0)
+  })
 })

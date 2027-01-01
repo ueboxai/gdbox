@@ -72,7 +72,7 @@ export interface ComposerDictation {
   level: VoiceDictation['level']
   active: ComputedRef<boolean>
   toggle: () => void
-  /** 收掉麦克风，等最后一句写进草稿。等的时候被别的操作打断了回 false */
+  /** 收掉麦克风，等最后一句写进草稿。最后一句没识别出来、或者等的时候被别的操作打断了，回 false */
   finish: () => Promise<boolean>
   /** 立刻停，不等最后一句 */
   stop: () => void
@@ -115,7 +115,7 @@ export function useComposerDictation(options: ComposerDictationOptions): Compose
   function finish(): Promise<boolean> {
     if (finishing) return finishing
     const mine = round
-    const run = dictation.finish().then(() => mine === round)
+    const run = dictation.finish().then((complete) => complete && mine === round)
     finishing = run
     void run.finally(() => {
       if (finishing === run) finishing = null

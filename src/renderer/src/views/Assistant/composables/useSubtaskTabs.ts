@@ -37,17 +37,21 @@ interface SubtaskTabState {
 /** 按对话各记各的。放在模块里的理由同 `useTeamTab`：页面实例会换，页签不能跟着没 */
 const sessions = reactive(new Map<string, SubtaskTabState>())
 
-function findLane(
-  messages: ReadonlyArray<{ agentProcess?: AgentProcessItem[] }>,
-  id: string
-): SubtaskLane | undefined {
+interface SubtaskSource {
+  agentProcess?: AgentProcessItem[]
+  status?: string
+}
+
+function findLane(messages: ReadonlyArray<SubtaskSource>, id: string): SubtaskLane | undefined {
   for (let i = messages.length - 1; i >= 0; i--) {
     const items = messages[i].agentProcess
     // 先对派出时刻再整条解析：长对话里一条条都解析一遍太贵
     if (!items?.some((item) => item.type === 'tool-call' && id.endsWith(`@${item.timestamp}`))) {
       continue
     }
-    const lane = buildSubtaskView(items).lanes.find((candidate) => candidate.id === id)
+    const lane = buildSubtaskView(items, messages[i].status === 'done').lanes.find(
+      (candidate) => candidate.id === id
+    )
     if (lane) return lane
   }
   return undefined
@@ -61,7 +65,7 @@ function findLane(
  */
 export function useSubtaskTabs(
   sid: Readonly<Ref<string>>,
-  messages: Readonly<Ref<ReadonlyArray<{ agentProcess?: AgentProcessItem[] }>>>,
+  messages: Readonly<Ref<ReadonlyArray<SubtaskSource>>>,
   review: Readonly<Ref<object | undefined>>,
   /** 面板里还有别的页签（审查、团队、网页） */
   hasOthers: () => boolean

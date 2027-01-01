@@ -166,6 +166,8 @@ const props = defineProps<{
   parts: StepPart[]
   /** 这一组是不是此刻还在跑的那一组。只有它转圈、计时 */
   live?: boolean
+  /** 所在的消息已经收尾：还没等到结果的步骤不会再有结果了 */
+  finished?: boolean
   /** 计时起点。第一组从用户发消息算起，后面几组从各自第一条事件算起 */
   startTime?: number
   /** 不要摘要行，每一步直接列出来 */
@@ -177,7 +179,7 @@ const { t, te } = useI18n()
 const expanded = ref(false)
 const openRows = ref(new Set<string>())
 
-const view = computed(() => buildStepGroup(props.parts))
+const view = computed(() => buildStepGroup(props.parts, props.finished))
 const openSubtask = useOpenSubtask()
 const showAll = computed(() => props.flat || expanded.value)
 const shownRows = computed(() =>

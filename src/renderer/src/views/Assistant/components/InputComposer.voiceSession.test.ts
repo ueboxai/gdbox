@@ -50,7 +50,9 @@ describe('realtime voice session ownership', () => {
   })
 
   it('只有正对着这次通话绑的那条对话时，打的字才交给语音；别处打字仍是普通发送', () => {
-    expect(welcome).toContain('voice.active.value && plainTextOnly && sid.value === voiceChatSid()')
+    expect(welcome).toContain(
+      'voice.active.value && !skyOpen.value && plainTextOnly && sid.value === voiceChatSid()'
+    )
   })
 
   /*

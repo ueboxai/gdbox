@@ -1,9 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import Welcome from './Welcome.vue'
+import { useFollowUpQueueStore } from '@renderer/store/modules/followUpQueue'
 import { useChatMessagesStore, type ChatMessage } from '@renderer/store/modules/chatMessages'
 import {
   installObserverStubs,
@@ -19,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   ask: vi.fn(),
   submitText: vi.fn(),
   restoreText: vi.fn(),
+  restoreQueued: vi.fn(),
   requireAgentModel: vi.fn()
 }))
 
@@ -44,6 +44,7 @@ const InputComposerStub = defineComponent({
     expose({
       submitText: mocks.submitText,
       restoreText: mocks.restoreText,
+      restoreQueued: mocks.restoreQueued,
       requireAgentModel: mocks.requireAgentModel
     })
     return () => h('div')
@@ -104,6 +105,7 @@ beforeEach(() => {
   mocks.ask.mockReset()
   mocks.submitText.mockReset()
   mocks.restoreText.mockReset()
+  mocks.restoreQueued.mockReset()
   mocks.requireAgentModel.mockReset()
   mocks.requireAgentModel.mockReturnValue(true)
 })
@@ -253,21 +255,21 @@ describe('Welcome 建议卡片', () => {
   })
 })
 
-/*
- * 下面两条要先让 agent 跑起来、再排进消息，挂载骨架里做不到，钉住源码顺序。
- */
-const source = readFileSync(
-  resolve(process.cwd(), 'src/renderer/src/views/Assistant/Welcome.vue'),
-  'utf8'
-)
-
 describe('Welcome 停止', () => {
-  it('停止时排着的消息退回输入框，而不是直接丢掉', () => {
-    const body = source.slice(source.indexOf('function stopAgentAndDropQueue'))
-    const end = body.indexOf('\n}\n')
-    const fn = body.slice(0, end)
-    expect(fn).toContain('listFollowUps(')
-    expect(fn).toContain('restoreText(')
-    expect(fn.indexOf('clearFollowUps(')).toBeLessThan(fn.indexOf('return stopAgent()'))
+  it('停止时排着的消息连同附件退回输入框，而不是直接丢掉', async () => {
+    const payload = {
+      content: '',
+      docFiles: [{ fileName: 'a.mp4', kind: 'video' }],
+      mediaFiles: [{ filePath: 'D:/a.mp4', fileName: 'a.mp4', kind: 'video' }]
+    }
+    const queue = useFollowUpQueueStore()
+    queue.queues = { 'chat-1': [{ id: 'q1', text: '（附件）', payload }] }
+    const chatLog = mountChat().findComponent({ name: 'ChatLog' })
+    ;(chatLog.vm.$attrs.onStop as () => void)()
+    await flushPromises()
+
+    expect(mocks.restoreQueued).toHaveBeenCalledWith([payload])
+    expect(mocks.restoreText).not.toHaveBeenCalled()
+    expect(queue.queues['chat-1']).toBeUndefined()
   })
 })

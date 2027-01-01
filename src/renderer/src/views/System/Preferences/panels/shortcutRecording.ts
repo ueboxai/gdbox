@@ -11,6 +11,7 @@
  * - **裸 Tab 是移动焦点，不是快捷键。** 面板里的行本来就要能用 Tab 遍历。
  * - **全局热键必须带修饰键。** 一个裸字母/裸 Tab 的全局热键会让整台电脑没法正常打字。
  *   本地快捷键只在盒子窗口内生效，这条不适用。
+ * - **复制、粘贴这几个编辑键不能当全局热键。** 注册之后所有程序里都复制、粘贴不了。
  */
 
 import { acceleratorModifiers } from '@renderer/utils/accelerator'
@@ -21,11 +22,14 @@ export type RecordingOutcome =
   /** 用户想退出录制（Esc），或按了不该被吃掉的导航键（裸 Tab） */
   | { kind: 'cancel' }
   /** 按键本身合法，但不满足这条快捷键的要求 */
-  | { kind: 'rejected'; reason: 'needsModifier' }
+  | { kind: 'rejected'; reason: 'needsModifier' | 'editing' }
   /** 还没按到实质内容（只按住了修饰键），继续等 */
   | { kind: 'pending' }
 
 const MODIFIER_KEYS = ['Control', 'Alt', 'Shift', 'Meta']
+
+/** 复制、剪切、粘贴、撤销、全选、保存 */
+const EDITING_KEYS = new Set(['C', 'X', 'V', 'Z', 'A', 'S'])
 
 /** 浏览器 KeyboardEvent.key → Electron accelerator 里的写法 */
 const KEY_MAP: Record<string, string> = {
@@ -80,6 +84,14 @@ export function interpretRecordingKey(
     // F1–F12 这类功能键，首字母大写
     key = key.charAt(0).toUpperCase() + key.slice(1).toLowerCase()
   }
+
+  if (
+    type === 'global' &&
+    modifiers.length === 1 &&
+    modifiers[0] === 'CommandOrControl' &&
+    EDITING_KEYS.has(key)
+  )
+    return { kind: 'rejected', reason: 'editing' }
 
   return { kind: 'accelerator', accelerator: [...modifiers, key].join('+') }
 }

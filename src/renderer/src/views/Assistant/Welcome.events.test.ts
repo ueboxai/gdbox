@@ -1,7 +1,9 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Welcome from './Welcome.vue'
 import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
+import { useChatMessagesStore } from '@renderer/store/modules/chatMessages'
+import { skyOpen } from './composables/voiceAssistant'
 import {
   installObserverStubs,
   installWindowApiStub
@@ -24,6 +26,28 @@ vi.mock('vue-router', () => ({
     currentRoute: { value: { path: '/', query: {} } }
   })
 }))
+
+const voice = vi.hoisted(() => ({
+  launchSky: vi.fn(),
+  startVoiceIn: vi.fn(),
+  sendText: vi.fn(),
+  active: { value: false }
+}))
+
+vi.mock('./composables/voiceAssistant', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./composables/voiceAssistant')>()
+  return {
+    ...actual,
+    launchSky: voice.launchSky,
+    startVoiceIn: voice.startVoiceIn,
+    voiceChatSid: () => 'chat-1',
+    useVoiceAssistant: () => ({
+      ...actual.useVoiceAssistant(),
+      active: voice.active,
+      sendText: voice.sendText
+    })
+  }
+})
 
 const stubs = {
   // Welcome 的 watcher / onMounted 会调 chatLogRef 上的这些方法，桩必须 expose，
@@ -74,6 +98,9 @@ function mountWelcome(props: { forceChatView?: boolean } = {}): ReturnType<typeo
 }
 
 beforeEach(() => {
+  vi.clearAllMocks()
+  voice.active.value = false
+  skyOpen.value = false
   installWindowApiStub()
   installObserverStubs()
 })
@@ -134,5 +161,44 @@ describe('Welcome prop 连线', () => {
     const pane = mountWelcome().findComponent({ name: 'AgentBrowserPane' })
     expect(pane.exists()).toBe(true)
     expect(pane.props('sessionId')).toBe('engine-9')
+  })
+})
+
+describe('Welcome 语音', () => {
+  it('主窗口点球体打开 Sky；独立对话窗口没有 Sky，点了就在这条对话里通话', async () => {
+    await mountWelcome().get('.hero-sphere-button').trigger('click')
+    expect(voice.launchSky).toHaveBeenCalledWith('chat-1', undefined)
+    expect(voice.startVoiceIn).not.toHaveBeenCalled()
+
+    voice.launchSky.mockClear()
+    window.location.hash = '#/chat-window?sid=chat-1'
+    try {
+      await mountWelcome().get('.hero-sphere-button').trigger('click')
+    } finally {
+      window.location.hash = ''
+    }
+    expect(voice.startVoiceIn).toHaveBeenCalledWith('chat-1')
+    expect(voice.launchSky).not.toHaveBeenCalled()
+  })
+
+  it('普通通话时打的字归语音；Sky 开着时照常发进对话', async () => {
+    voice.active.value = true
+    const send = async (content: string): Promise<void> => {
+      const composer = mountWelcome().findComponent({ name: 'InputComposer' })
+      ;(composer.vm.$.vnode.props?.onSend as (payload: object) => void)({ content, images: [] })
+      await flushPromises()
+    }
+    await send('对语音说的')
+    expect(voice.sendText).toHaveBeenCalledWith('对语音说的')
+
+    voice.sendText.mockClear()
+    skyOpen.value = true
+    await send('记进对话的')
+    expect(voice.sendText).not.toHaveBeenCalled()
+    expect(
+      useChatMessagesStore()
+        .getMessages('chat-1')
+        .some((item) => item.role === 'user' && item.content === '记进对话的')
+    ).toBe(true)
   })
 })

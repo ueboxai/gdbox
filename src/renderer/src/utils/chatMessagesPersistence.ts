@@ -52,6 +52,7 @@ const MUTATING_ACTIONS = new Set([
   'replaceSessionMessages',
   'deleteMessagesFromIndex',
   'clearActionButtons',
+  'setSuggestions',
   'updateUserMessage',
   'setCompressedUserCount',
   'setHistorySummary',

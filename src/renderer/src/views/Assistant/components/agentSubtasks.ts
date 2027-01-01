@@ -280,7 +280,14 @@ function closePendingCalls(items: AgentProcessItem[], timestamp: number): void {
   }
 }
 
-export function buildSubtaskView(items: readonly AgentProcessItem[]): SubtaskView {
+/**
+ * `finished`：这条消息已经收尾。没等到结果的那几路不会再有结果了（应用中途退出），按失败算，
+ * 不然会一直写着「进行中」、一直计时。
+ */
+export function buildSubtaskView(
+  items: readonly AgentProcessItem[],
+  finished = false
+): SubtaskView {
   const lanes: SubtaskLane[] = []
   const laneAt = new Map<number, SubtaskLane>()
   const absorbed = new Set<number>()
@@ -363,6 +370,15 @@ export function buildSubtaskView(items: readonly AgentProcessItem[]): SubtaskVie
       absorbed.add(index)
     }
   })
+
+  if (finished) {
+    for (const lane of lanes) {
+      if (lane.status !== 'running') continue
+      lane.status = 'failed'
+      lane.endedAt = lane.items.at(-1)?.timestamp ?? lane.startedAt
+      closePendingCalls(lane.items, lane.endedAt)
+    }
+  }
 
   for (const toolName of new Set(origins.map((origin) => origin.toolName))) {
     const group = origins.filter((origin) => origin.toolName === toolName)

@@ -71,8 +71,9 @@ vi.mock('@renderer/composables/useVoiceDictation', () => ({
       },
       finish: async () => {
         state.value = 'finishing'
-        await mocks.finish()
+        const complete = await mocks.finish()
         state.value = 'idle'
+        return complete
       }
     }
   }
@@ -135,7 +136,7 @@ const text = (): string => wrapper.get('textarea').element.value
 beforeEach(async () => {
   vi.clearAllMocks()
   mocks.start.mockReturnValue(null)
-  mocks.finish.mockResolvedValue(undefined)
+  mocks.finish.mockResolvedValue(true)
   mocks.settings.mockResolvedValue(ready)
   setActivePinia(createPinia())
   await composer()
@@ -163,7 +164,7 @@ describe('输入框听写', () => {
 
   it('听写中按回车：等最后一句写进来再发，只发一次', async () => {
     let release = (): void => {}
-    mocks.finish.mockReturnValue(new Promise<void>((resolve) => (release = resolve)))
+    mocks.finish.mockReturnValue(new Promise<boolean>((resolve) => (release = () => resolve(true))))
     await wrapper.get('.dictate-btn').trigger('click')
     options.onText('先编译')
     await wrapper.get('textarea').trigger('keydown', { key: 'Enter' })
@@ -179,9 +180,27 @@ describe('输入框听写', () => {
     expect(mocks.finish).toHaveBeenCalledOnce()
   })
 
+  it('最后一句没识别出来：草稿留着，不发送', async () => {
+    mocks.finish.mockResolvedValue(false)
+    await wrapper.get('.dictate-btn').trigger('click')
+    options.onText('先编译')
+    await wrapper.get('textarea').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(wrapper.emitted('send')).toBeUndefined()
+    expect(text()).toBe('先编译')
+  })
+
+  it('点麦克风之后焦点在输入框里，回车按的是发送', async () => {
+    const mousedown = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    wrapper.get('.dictate-btn').element.dispatchEvent(mousedown)
+    expect(mousedown.defaultPrevented).toBe(true)
+    await wrapper.get('.dictate-btn').trigger('click')
+    expect(document.activeElement).toBe(wrapper.get('textarea').element)
+  })
+
   it('等最后一句时按 Esc：停下，不发送', async () => {
     let release = (): void => {}
-    mocks.finish.mockReturnValue(new Promise<void>((resolve) => (release = resolve)))
+    mocks.finish.mockReturnValue(new Promise<boolean>((resolve) => (release = () => resolve(true))))
     await wrapper.get('.dictate-btn').trigger('click')
     options.onText('先别发')
     await wrapper.get('textarea').trigger('keydown', { key: 'Enter' })

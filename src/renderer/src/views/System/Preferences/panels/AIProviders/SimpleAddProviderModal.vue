@@ -253,6 +253,14 @@ async function connectOfficial(): Promise<void> {
         error.value = describeProbeFailure(probe.error)
         return
       }
+    } else {
+      // Ollama 这类本机服务和网关，目录里没有预置模型：现问它有哪些。
+      // 地址、密钥不对也在这一步看出来，不存一个用不了的空壳
+      const listed = await props.state.importModels()
+      if (!listed.ok || draft.models.length === 0) {
+        error.value = describeProbeFailure(listed.error ?? { code: 'listEmpty' })
+        return
+      }
     }
     const saved = await props.state.save()
     if (!saved.ok) {

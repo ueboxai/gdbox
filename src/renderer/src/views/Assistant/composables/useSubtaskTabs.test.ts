@@ -16,13 +16,13 @@ function task(callId: string, prompt: string, timestamp: number): AgentProcessIt
 
 function setup(): {
   sid: Ref<string>
-  messages: Ref<Array<{ agentProcess?: AgentProcessItem[] }>>
+  messages: Ref<Array<{ agentProcess?: AgentProcessItem[]; status?: string }>>
   review: Ref<object | undefined>
   others: Ref<boolean>
   tabs: ReturnType<typeof useSubtaskTabs>
 } {
   const sid = ref(`subtask-${++nextSid}`)
-  const messages = ref<Array<{ agentProcess?: AgentProcessItem[] }>>([
+  const messages = ref<Array<{ agentProcess?: AgentProcessItem[]; status?: string }>>([
     { agentProcess: [task('call_0', '检查灯光', 1000), task('call_1', '检查材质', 1001)] },
     // 有的网关每轮都从 call_0 数起
     { agentProcess: [task('call_0', '检查碰撞', 2000)] }
@@ -82,5 +82,13 @@ describe('useSubtaskTabs', () => {
     messages.value = []
     expect(tabs.tabs.value).toEqual([])
     expect(tabs.activeId.value).toBeNull()
+  })
+
+  it('消息已经收尾、那一路没等到结果：不再算进行中', () => {
+    const { tabs, messages } = setup()
+    tabs.open({ id: 'call_0@2000', title: '' })
+    expect(tabs.tabs.value[0].running).toBe(true)
+    messages.value = messages.value.map((item) => ({ ...item, status: 'done' }))
+    expect(tabs.tabs.value[0].running).toBe(false)
   })
 })

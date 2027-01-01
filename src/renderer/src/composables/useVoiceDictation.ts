@@ -115,8 +115,10 @@ export interface VoiceDictation {
    *
    * 「按住说话、松开发送」用它，**不要用 `stop`** —— `stop` 会把还在路上的
    * 那条终稿丢掉，表现是松手之后输入框永远少最后一句。
+   *
+   * 回 false：收尾期间报了没听清或者出错，最后一句没进来。等着自动发送的别发。
    */
-  finish: () => Promise<void>
+  finish: () => Promise<boolean>
   /** 收掉。重复调用无害 */
   stop: () => Promise<void>
 }
@@ -276,6 +278,8 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
    * 那句话整句丢掉。所以先等 `ready` 把 preroll 补发出去，再收尾。
    */
   let settleReady: (() => void) | null = null
+  /** 收尾期间报过没听清或者出错。`finish()` 的返回值就看它 */
+  let finishFailed = false
   /** 正在开的那一轮。松手时会话还没开好，`finish()` 得等它开完再收尾，不能直接当没开过 */
   let pendingStart: Promise<DictationFailure | null> | null = null
 
@@ -318,23 +322,25 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
    * 终稿可能永远不来（网断了、厂商吞了）。卡在「正在识别」不动比少一句话更糟 ——
    * 用户完全没法判断该等还是该重说。所以到点就收，有多少交多少。
    */
-  async function finish(): Promise<void> {
+  async function finish(): Promise<boolean> {
     // 按得很短：会话还在开（连接 IPC 没回来）。等它开完 —— 直接当没开过收掉的话，
     // 这一句话连同主进程那头刚开好的会话一起没了
     if (pendingStart && state.value === 'starting' && !ownsSession) {
       const startedAt = generation
       await pendingStart.catch(() => null)
-      if (generation !== startedAt) return
+      // 没开起来：说的那句没有人听
+      if (generation !== startedAt) return false
     }
     if (state.value === 'idle' || !ownsSession) {
       await stop()
-      return
+      return true
     }
     state.value = 'finishing'
+    finishFailed = false
     // 先断采集：收尾包之后再送音频是协议错误
     const currentGeneration = generation
     await releaseAudio()
-    if (generation !== currentGeneration) return
+    if (generation !== currentGeneration) return !finishFailed
     if (!vendorReady) {
       // 见 `settleReady`：先等厂商就绪、把攒着的音频补发出去，再收尾
       await new Promise<void>((resolve) => {
@@ -348,10 +354,10 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
           resolve()
         }
       })
-      if (generation !== currentGeneration) return
+      if (generation !== currentGeneration) return false
     }
     await channel?.flush().catch(() => undefined)
-    if (generation !== currentGeneration) return
+    if (generation !== currentGeneration) return !finishFailed
 
     /*
      * 等终稿。两个出口：厂商回完终稿把会话关了（`handleEvent` 的 `closed`
@@ -370,8 +376,9 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
     })
 
     // 这几百毫秒里用户又按了一次热键，新一轮已经开起来了 —— 别去关它
-    if (generation !== currentGeneration) return
+    if (generation !== currentGeneration) return !finishFailed
     await stop()
+    return !finishFailed
   }
 
   async function stop(): Promise<void> {
@@ -424,9 +431,11 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
         break
       case 'asr-failed':
         interimText = ''
+        finishFailed = true
         options.onUnheard?.()
         break
       case 'error':
+        finishFailed = true
         options.onError?.(event.message || '')
         void stop()
         break

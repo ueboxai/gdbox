@@ -27,6 +27,7 @@ vi.mock('@/utils/messageManager', () => ({ message: { info: mocks.info } }))
 vi.mock('../composables/voiceAssistant', () => ({ startVoiceIn: vi.fn() }))
 
 import InputComposer from './InputComposer.vue'
+import type { FollowUpPayload } from '../composables/followUpDelivery'
 import SkillCommandMenu from './SkillCommandMenu.vue'
 import { useAgentStreamStore } from '@/store/modules/agentStream'
 import { useAIConfigStore } from '@/store/modules/aiConfig'
@@ -261,6 +262,45 @@ describe('生成中的技能菜单', () => {
     await wrapper.get('.send-btn').trigger('click')
     expect(wrapper.emitted('steer')?.[0]?.[0]).toMatchObject({
       text: '$godot-check 继续检查工程'
+    })
+    wrapper.unmount()
+  })
+})
+
+describe('停止后退回排着的消息', () => {
+  it('字、图、附件、来源都回到输入框，再发一次内容不变；没打字的那条不塞「（附件）」', async () => {
+    const wrapper = await steeringComposer([])
+    await wrapper.setProps({ isGenerating: false })
+    useAgentStreamStore().cleanupStream('agent-1')
+    await wrapper.get('textarea').setValue('正在写的')
+    const payloads: FollowUpPayload[] = [
+      {
+        content: '照着改',
+        images: ['data:image/png;base64,eA=='],
+        forcedSources: [{ id: 's1', title: '设定集', type: 'note' }]
+      },
+      {
+        content: '',
+        excelContext: '### 文件：数值.xlsx\n\n| 攻击 |',
+        excelFiles: [{ fileName: '数值.xlsx', rowCount: 1 }],
+        docFiles: [{ fileName: '演示.mp4', kind: 'video' }],
+        mediaFiles: [{ filePath: 'D:/演示.mp4', fileName: '演示.mp4', kind: 'video' }]
+      }
+    ]
+    ;(wrapper.vm as unknown as { restoreQueued: (p: FollowUpPayload[]) => void }).restoreQueued(
+      payloads
+    )
+    await flushPromises()
+    expect(wrapper.get('textarea').element.value).toBe('照着改\n\n正在写的')
+
+    await wrapper.get('textarea').trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('send')?.[0]?.[0]).toMatchObject({
+      content: '照着改\n\n正在写的',
+      images: ['data:image/png;base64,eA=='],
+      forcedSources: [{ id: 's1' }],
+      excelContext: '### 文件：数值.xlsx\n\n| 攻击 |',
+      docFiles: [{ fileName: '数值.xlsx' }, { fileName: '演示.mp4', kind: 'video' }],
+      mediaFiles: [{ filePath: 'D:/演示.mp4', fileName: '演示.mp4', kind: 'video' }]
     })
     wrapper.unmount()
   })

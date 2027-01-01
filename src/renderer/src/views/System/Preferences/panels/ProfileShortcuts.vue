@@ -75,7 +75,11 @@ const handleKeyDown = async (e: KeyboardEvent, shortcut: Shortcut): Promise<void
   }
 
   if (outcome.kind === 'rejected') {
-    recordingError.value = t('profile.shortcuts.needsModifier')
+    recordingError.value = t(
+      outcome.reason === 'editing'
+        ? 'profile.shortcuts.editingKey'
+        : 'profile.shortcuts.needsModifier'
+    )
     return
   }
 
@@ -100,17 +104,29 @@ const handleKeyDown = async (e: KeyboardEvent, shortcut: Shortcut): Promise<void
  *
  * 按键在 window 上收，不挂在表格行上：点完「修改」这个按钮就被「取消」换掉了，焦点落回
  * body，挂在行上一个键都收不到，所有快捷键都改不了。
+ *
+ * 点到、或者焦点去了这一行以外的地方就算不录了：不收的话，在旁边搜索框里打的字、
+ * 粘贴的内容都会被当成快捷键录走。
  */
 const startRecording = (key: string): void => {
   recordingKey.value = key
   recordingError.value = ''
   window.addEventListener('keydown', onRecordingKeyDown, true)
+  window.addEventListener('pointerdown', stopWhenLeavingRow, true)
+  window.addEventListener('focusin', stopWhenLeavingRow, true)
 }
 
 const stopRecording = (): void => {
   window.removeEventListener('keydown', onRecordingKeyDown, true)
+  window.removeEventListener('pointerdown', stopWhenLeavingRow, true)
+  window.removeEventListener('focusin', stopWhenLeavingRow, true)
   recordingKey.value = null
   recordingError.value = ''
+}
+
+function stopWhenLeavingRow(event: Event): void {
+  const row = (event.target as Element | null)?.closest?.('tr')
+  if (row?.getAttribute('data-action-key') !== recordingKey.value) stopRecording()
 }
 
 function onRecordingKeyDown(e: KeyboardEvent): void {
@@ -186,6 +202,7 @@ const toggleShortcut = async (shortcut: Shortcut): Promise<void> => {
           <tr
             v-for="shortcut in visibleShortcuts"
             :key="shortcut.action_key"
+            :data-action-key="shortcut.action_key"
             class="shortcut-row"
             :class="{ disabled: !shortcut.enabled }"
           >

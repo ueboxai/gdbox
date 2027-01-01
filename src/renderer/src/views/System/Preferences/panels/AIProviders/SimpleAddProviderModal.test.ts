@@ -129,6 +129,55 @@ describe('SimpleAddProviderModal', () => {
     expect(wrapper.emitted('added')).toEqual([[['local-stt']]])
   })
 
+  describe('目录里没有预置模型的本机服务', () => {
+    function connectOllama(listed: {
+      ok: boolean
+      models?: { id: string }[]
+      error?: { code: string }
+    }): { wrapper: ReturnType<typeof mountModal>; save: ReturnType<typeof vi.fn> } {
+      const draft = ref<{ id: string; baseUrl: string; models: { id: string }[] }>({
+        id: 'ollama',
+        baseUrl: '',
+        models: []
+      })
+      const save = vi.fn(async () => ({ ok: true }))
+      const wrapper = mountModal([], {
+        catalog: ref([{ ...entry('ollama', 'local'), baseUrl: 'http://127.0.0.1:11434/v1' }]),
+        roles: ref({}),
+        draft,
+        startCreate: vi.fn(),
+        importModels: vi.fn(async () => {
+          draft.value.models = listed.models ?? []
+          return { ok: listed.ok, error: listed.error }
+        }),
+        save
+      })
+      return { wrapper, save }
+    }
+
+    it('先问到模型再存', async () => {
+      const { wrapper, save } = connectOllama({ ok: true, models: [{ id: 'qwen3' }] })
+      await wrapper.get('[data-entry-id="ollama"]').trigger('click')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(save).toHaveBeenCalledOnce()
+      expect(wrapper.emitted('added')).toEqual([[['ollama']]])
+    })
+
+    it.each([
+      { ok: false, error: { code: 'unreachable' } },
+      { ok: true, models: [] }
+    ])('连不上或一个模型都没有：报错，不存', async (listed) => {
+      const { wrapper, save } = connectOllama(listed)
+      await wrapper.get('[data-entry-id="ollama"]').trigger('click')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(wrapper.find('.error').exists()).toBe(true)
+      expect(save).not.toHaveBeenCalled()
+      expect(wrapper.emitted('added')).toBeUndefined()
+    })
+  })
+
   it.each(['muse-video-2', 'kling-4.5-preview'])(
     '视频中转通过用户填写的地址和密钥连接，模型列表不可用时可补填 %s',
     async (modelId) => {

@@ -221,4 +221,24 @@ describe('AgentStepGroup', () => {
     expect(steps[1]).toContain('BP_NightTrafficCar_5')
     expect(wrapper.text()).not.toContain('只做车辆，不动灯光')
   })
+
+  it('消息已经收尾：没等到结果的工具和子任务不再转圈', async () => {
+    const parts: StepPart[] = [
+      {
+        kind: 'process',
+        key: 'p',
+        items: [
+          call('list_local_dir', { path: 'I:/a' }, 1000, 'a'),
+          call('task', { prompt: '检查碰撞设置' }, 1001, 'b')
+        ]
+      }
+    ]
+    const wrapper = mountGroup(parts, { flat: true })
+    expect(wrapper.text()).toContain('进行中')
+    expect(wrapper.find('.step-spin').exists()).toBe(true)
+
+    await wrapper.setProps({ finished: true })
+    expect(wrapper.text()).not.toContain('进行中')
+    expect(wrapper.find('.step-spin').exists()).toBe(false)
+  })
 })

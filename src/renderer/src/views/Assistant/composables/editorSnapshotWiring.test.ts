@@ -158,11 +158,11 @@ describe('等后台释放的保护要盖全三条起跑路径', () => {
   })
 
   /** 起不来的那一轮主进程不会发 released —— 不摘的话这条对话永远显示「忙」 */
-  it('两条启动失败路径都摘掉标记', () => {
+  it('没交给主进程就结束的几条路径都摘掉标记', () => {
     const agentMode = read('src/renderer/src/views/Assistant/composables/useAgentMode.ts')
 
-    // executeAgent 的 onError、executeAgent 的外层 catch、resumeAgent 的 abandon
-    expect((agentMode.match(/clearAwaitingRelease\(/g) ?? []).length).toBe(3)
+    // executeAgent 的 onError、executeAgent 的外层 catch、resumeAgent 的 abandon、准备期间按停止
+    expect((agentMode.match(/clearAwaitingRelease\(/g) ?? []).length).toBe(4)
   })
 })
 

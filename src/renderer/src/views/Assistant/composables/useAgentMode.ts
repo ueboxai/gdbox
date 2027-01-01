@@ -15,7 +15,8 @@ import {
   registerAgentHandler,
   unregisterAgentHandler,
   findActiveSessionByChatSid,
-  hasActiveHandler
+  hasActiveHandler,
+  isCurrentRun
 } from './agentEventDispatcher'
 import { onAgentReattached } from './agentReattach'
 import { rememberSteerDraft } from './steerDrafts'
@@ -123,6 +124,13 @@ type SteerAgentOptions = {
    */
   restoreDraft?: () => void
 }
+
+/**
+ * 还在做准备（查知识库、定模型）、没交给主进程的那几轮，按内核 session 记。
+ *
+ * 模块级的：发起的可能是应用级运行器，按停止的是页面。
+ */
+const preparingRuns = new Map<string, { stopped: boolean }>()
 
 export function useAgentMode(params: UseAgentModeParams) {
   const { t } = useI18n()
@@ -590,6 +598,8 @@ export function useAgentMode(params: UseAgentModeParams) {
       })
       // 停止未确认时已收到运行中错误，不能把它当成启动失败，提前摘掉等释放标记。
       if (result?.success || result?.pendingStop) return
+      // 运行中报的错已经由 `agent-v3:error` 收过尾了，下一轮可能都开跑了，别再收一遍
+      if (!isCurrentRun(agentSessionId, runId)) return
 
       // 失败走的是返回值不是异常（同 execute）。不看它的话界面会一直转圈。
       const reason = describeStartupError(
@@ -722,6 +732,16 @@ export function useAgentMode(params: UseAgentModeParams) {
      */
     const runId = registerSessionHandlers(agentSessionId, chatSid, reportOutcome)
 
+    const preparing = { stopped: false }
+    preparingRuns.set(agentSessionId, preparing)
+
+    /** 准备期间按了停止（收尾在 `stopAgent` 里做过了）：这一轮不能再发出去 */
+    const stoppedWhilePreparing = (): boolean => {
+      if (!preparing.stopped) return false
+      reportOutcome({ status: 'stopped', text: '' })
+      return true
+    }
+
     try {
       const historyUserMessage = isCurrent
         ? fullConversationHistory.value[fullConversationHistory.value.length - 1]
@@ -783,6 +803,7 @@ export function useAgentMode(params: UseAgentModeParams) {
               ragContext.queuedIndexSourceIds
             )
           }
+          if (stoppedWhilePreparing()) return
 
           if (ragContext.contextMessage) {
             finalMessages.unshift(JSON.parse(JSON.stringify(ragContext.contextMessage)))
@@ -796,6 +817,7 @@ export function useAgentMode(params: UseAgentModeParams) {
             wikiHitState.notifyType
           )
         } catch (error) {
+          if (stoppedWhilePreparing()) return
           console.error('[Agent模式] notebook RAG 注入失败:', error)
           setWikiRagState(
             agentSessionId,
@@ -846,12 +868,15 @@ export function useAgentMode(params: UseAgentModeParams) {
           sessionModelOf: (id) => agentV3API.sessionModel(id),
           getSettings: () => aiProviderAPI.getSettings()
         })
+      if (stoppedWhilePreparing()) return
       if (sessionModel && sessionModelUnavailable) {
         message.warning(
           t('assistant.agentMode.sessionModelUnavailable', { model: sessionModel.modelId })
         )
       }
 
+      // 从这里起归主进程管，停止要走它
+      preparingRuns.delete(agentSessionId)
       const controller = await aiAPI.executeAgent(
         {
           messages: finalMessages,
@@ -899,9 +924,12 @@ export function useAgentMode(params: UseAgentModeParams) {
         },
         {
           onError: (error) => {
-            if (error?.sessionId === agentSessionId) {
-              return
-            }
+            /*
+             * 运行中报的错会来两遍：先是 `agent-v3:error` 事件，收过尾之后 invoke 才返回。
+             * 那时 `released` 也已经到了，同一条内核 session 上可能开跑了排队的下一轮 ——
+             * 再收一遍，收掉的就是新那一轮的气泡和流式状态。
+             */
+            if (!isCurrentRun(agentSessionId, runId)) return
 
             startupFailed = true
             // 主进程回的是码，文案在这边查 —— 直接显示 error.message 的话，
@@ -949,6 +977,8 @@ export function useAgentMode(params: UseAgentModeParams) {
       // 由 stopAgent 按 currentSessionId 走 IPC 停，不经过它
       if (isCurrent) currentAgentController.value = controller
     } catch (error) {
+      if (stoppedWhilePreparing()) return
+      preparingRuns.delete(agentSessionId)
       unregisterAgentHandler(agentSessionId, runId)
       agentStreamStore.cleanupStream(agentSessionId)
       agentStreamStore.clearAwaitingRelease(agentSessionId)
@@ -987,6 +1017,18 @@ export function useAgentMode(params: UseAgentModeParams) {
         message.warning(error instanceof Error ? error.message : String(error))
       }
       return false
+    }
+    /*
+     * 还没交给主进程的那一轮当场收掉，不去问它：它没见过这一轮，只会回「没什么可停的」，
+     * 也不会发 `released`；等回执的工夫里准备做完，这一轮反而发出去了。
+     */
+    const preparing = preparingRuns.get(currentSessionId.value)
+    if (preparing) {
+      preparing.stopped = true
+      preparingRuns.delete(currentSessionId.value)
+      handleAgentStopped(null, { sessionId: currentSessionId.value })
+      agentStreamStore.clearAwaitingRelease(currentSessionId.value)
+      return true
     }
     if (currentAgentController.value) {
       try {

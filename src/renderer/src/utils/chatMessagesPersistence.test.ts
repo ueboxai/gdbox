@@ -97,6 +97,20 @@ describe('chatMessagesPersistence', () => {
     expect(backend.write).toHaveBeenCalledTimes(1)
   })
 
+  it('终稿存完之后才到的追问建议也要落盘', () => {
+    const backend = memoryBackend()
+    const store = setup(backend)
+    const typingId = store.pushAssistantTyping('chat-a')
+    store.replaceTyping('chat-a', typingId, '终稿', true)
+
+    store.setSuggestions('chat-a', typingId, ['继续'])
+    vi.advanceTimersByTime(2000)
+
+    expect(JSON.parse(backend.write.mock.lastCall![0][0].json!).messages[0].suggestions).toEqual([
+      '继续'
+    ])
+  })
+
   it('对话用到才读', () => {
     const backend = memoryBackend(
       {

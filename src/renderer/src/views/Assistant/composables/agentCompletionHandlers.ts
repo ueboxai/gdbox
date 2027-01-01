@@ -288,6 +288,15 @@ export function createAgentCompletionHandlers(
     // 落进消息而不是留在流式状态 —— 后者马上会被 cleanupStream 删掉，
     // 而且不持久化，重开应用后历史回复下面会空一片。
     const turnUsage = agentStreamStore.getTurnUsage(agentSessionId)
+    // 要顺手收掉的别的气泡也在这里定：等回来时可能多了一条下一轮的，那条不归这一轮收
+    const staleTypingIds = new Set(
+      targetMessages
+        .filter(
+          (item) =>
+            item.role === 'assistant' && item.status === 'typing' && item.id !== lastAssistant.id
+        )
+        .map((item) => item.id)
+    )
 
     if (!finalText && data?.messages && Array.isArray(data.messages)) {
       chatMsgStore.replaceTyping(
@@ -412,13 +421,7 @@ export function createAgentCompletionHandlers(
 
     // Ensure no stale typing placeholder keeps the UI in "generating" state.
     for (const message of chatMsgStore.getMessages(targetChatSid)) {
-      if (
-        message.role !== 'assistant' ||
-        message.status !== 'typing' ||
-        message.id === lastAssistant.id
-      ) {
-        continue
-      }
+      if (message.status !== 'typing' || !staleTypingIds.has(message.id)) continue
 
       chatMsgStore.replaceTyping(
         targetChatSid,

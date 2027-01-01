@@ -454,6 +454,33 @@ describe('听写', () => {
     expect(dictation.state.value).toBe('idle')
   })
 
+  it.each<[string, VoiceSessionEvent[], boolean]>([
+    ['终稿到了', [{ type: 'user-text', text: '保存', final: true }, { type: 'closed' }], true],
+    ['这期间没说话', [{ type: 'closed' }], true],
+    ['没听清', [{ type: 'asr-failed' }, { type: 'closed' }], false],
+    ['识别出错', [{ type: 'error', message: '密钥不对' }], false]
+  ])('收尾时%s：回报最后一句进来了没有', async (_name, events, complete) => {
+    const dictation = useVoiceDictation({ onText: vi.fn() })
+    await dictation.start()
+    emit({ type: 'ready' })
+    const settled = dictation.finish()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    for (const event of events) emit(event)
+    expect(await settled).toBe(complete)
+  })
+
+  it('前面有一句没听清、后来说的都进来了：不算没收全', async () => {
+    const dictation = useVoiceDictation({ onText: vi.fn() })
+    await dictation.start()
+    emit({ type: 'ready' })
+    emit({ type: 'asr-failed' })
+    const settled = dictation.finish()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    emit({ type: 'user-text', text: '保存', final: true })
+    emit({ type: 'closed' })
+    expect(await settled).toBe(true)
+  })
+
   /**
    * 终稿可能永远不来（网断了、厂商吞了）。卡在「识别中」不动比少一句话更糟 ——
    * 用户完全没法判断该等还是该重说。

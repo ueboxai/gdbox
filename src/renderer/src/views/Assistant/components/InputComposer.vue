@@ -623,7 +623,8 @@
               :style="{ '--mic-level': dictationLevel }"
               :aria-label="dictationLabel"
               :aria-pressed="dictation.active.value"
-              @click="dictation.toggle"
+              @mousedown.prevent
+              @click="handleDictationClick"
             >
               <template #icon>
                 <PhCircleNotch v-if="dictation.state.value === 'finishing'" class="icon-spin" />
@@ -795,6 +796,8 @@ import {
   type ChatMediaFile,
   type SteerAttachments
 } from '../composables/turnAttachments'
+import type { FollowUpPayload } from '../composables/followUpDelivery'
+import { dataUrlToBlob } from '@renderer/utils/imageBlob'
 import type { ExcelFileInfo } from '@renderer/store/modules/chatMessages'
 import { objectStorageAPI } from '@renderer/api/objectStorage'
 import { resolveFollowUpAction } from '../composables/followUpQueue'
@@ -1109,6 +1112,11 @@ const dictation = useComposerDictation({
     }),
   onUnconfigured: offerBuiltinStt
 })
+/** 焦点要在输入框里：留在按钮上的话，回车按的是麦克风，不是发送 */
+function handleDictationClick(): void {
+  textareaElement()?.focus()
+  dictation.toggle()
+}
 const dictationLabel = computed(() => {
   switch (dictation.state.value) {
     case 'idle':
@@ -3197,6 +3205,71 @@ ${content.value}`
     : text
 }
 
+/** 排着的图只剩地址了，包回草稿要的样子。外链取不到字节，照样能发 */
+function queuedImageDraft(url: string): PendingImage {
+  const id = `queued-${crypto.randomUUID()}`
+  let bytes: Blob[] = []
+  try {
+    bytes = [dataUrlToBlob(url)]
+  } catch {
+    // 不是 data URL
+  }
+  const file = new File(bytes, `${id}.png`, { type: bytes[0]?.type ?? 'image/png' })
+  return { id, file, preview: url, url, uploading: false }
+}
+
+/**
+ * 停止时把排着没发的几条整个退回来：字、图、附件、@ 来源。
+ *
+ * 表格和文档的正文入队时已经并成一段，拆不回一个个文件，所以一条消息的并成一张卡片。
+ */
+function restoreQueued(payloads: readonly FollowUpPayload[]): void {
+  restoreText(
+    payloads
+      .map((item) => item.content.trim())
+      .filter(Boolean)
+      .join('\n\n')
+  )
+
+  const images = payloads.flatMap((item) => (item.images ?? []).map(queuedImageDraft))
+  if (images.length > 0) replacePendingImages([...images, ...pendingImages.value])
+
+  const docs = payloads.flatMap((item): PendingDocFile[] => {
+    const media = (item.mediaFiles ?? []).map((file) => ({
+      file: new File([], file.fileName),
+      fileName: file.fileName,
+      fileType: file.fileName.split('.').pop()?.toLowerCase() ?? '',
+      filePath: file.filePath,
+      deferredMedia: file.kind,
+      parsing: false
+    }))
+    if (!item.excelContext) return media
+    const fileName = [
+      ...(item.excelFiles ?? []),
+      ...(item.docFiles ?? []).filter((file) => (file.kind ?? 'document') === 'document')
+    ]
+      .map((file) => file.fileName)
+      .join('、')
+    return [
+      {
+        file: new File([], fileName),
+        fileName,
+        fileType: fileName.split('.').pop()?.toLowerCase() ?? '',
+        content: item.excelContext,
+        parsing: false
+      },
+      ...media
+    ]
+  })
+  if (docs.length > 0) pendingDocFiles.value = [...docs, ...pendingDocFiles.value]
+
+  for (const source of payloads.flatMap((item) => item.forcedSources ?? [])) {
+    if (!isSourceSelected(source.id)) {
+      mentionedSources.value = [...mentionedSources.value, source as NotebookSourceItem]
+    }
+  }
+}
+
 /**
  * 页面上的建议卡片点进来：当作用户在输入框里打了这句再按发送，
  * 没选模型时一样拦下来、保留草稿并打开模型选择。
@@ -3250,7 +3323,7 @@ function requireAgentModel(options: { keepsDraft?: boolean } = {}): boolean {
   return false
 }
 
-defineExpose({ restoreText, submitText, requireAgentModel })
+defineExpose({ restoreText, restoreQueued, submitText, requireAgentModel })
 
 /** 多条时默认只露队头（下一条就发它），其余收起来 */
 const queuedExpanded = ref(false)

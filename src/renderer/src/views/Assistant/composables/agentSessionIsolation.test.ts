@@ -275,6 +275,26 @@ describe('agent session isolation handlers', () => {
     expect(ctx.chatMsgStore.getMessages(ctx.chatB)).toEqual([])
   })
 
+  it('收尾等风险表时下一轮已经开跑：只收自己这一轮的气泡，不碰新的', async () => {
+    const ctx = createAgentDeps()
+    const typingId = ctx.startBackgroundSession('第一件')
+    ctx.agentStreamStore.appendText(ctx.sessionA, '做完了')
+    ctx.agentStreamStore.flushBuffer(ctx.sessionA)
+    const handlers = createAgentCompletionHandlers(ctx.deps as unknown as AgentModeHandlersDeps, {
+      flushDeltaBuffer: vi.fn()
+    })
+
+    const finishing = handlers.handleAgentDone(null, { sessionId: ctx.sessionA, runId: 1 })
+    vi.mocked(isCurrentRun).mockImplementation((_id, runId) => runId === 2)
+    const nextTypingId = ctx.startBackgroundSession('第二件')
+    await finishing
+
+    const statusOf = (id: string): string | undefined =>
+      ctx.chatMsgStore.getMessages(ctx.chatA).find((m) => m.id === id)?.status
+    expect(statusOf(typingId)).toBe('done')
+    expect(statusOf(nextTypingId)).toBe('typing')
+  })
+
   it('下一轮已开始时丢弃迟到的建议', async () => {
     const ctx = createAgentDeps()
     ctx.deps.aiConfigStore.followUpSuggestionsEnabled = true

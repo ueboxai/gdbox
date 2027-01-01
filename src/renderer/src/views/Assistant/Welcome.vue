@@ -31,8 +31,8 @@
         <button
           type="button"
           class="hero-sphere-button"
-          :aria-label="t(skyOpen ? 'desktopVoice.recall' : 'desktopVoice.launch')"
-          :title="t(skyOpen ? 'desktopVoice.recall' : 'desktopVoice.launch')"
+          :aria-label="sphereLabel"
+          :title="sphereLabel"
           :disabled="!skyOpen && voice.connecting.value"
           @click="openSky"
         >
@@ -468,6 +468,7 @@ import type { AgentProcessItem } from './components/AgentProcessLog.types'
 import { useAgentStreamStore } from '../../store/modules/agentStream'
 import { useFollowUpQueueStore } from '../../store/modules/followUpQueue'
 import { agentV3API } from '@renderer/api/agentV3'
+import { isChatWindow } from '@renderer/api/chatWindow'
 import { branchChat } from './composables/chatBranch'
 import { startFreshContext } from './composables/freshContext'
 import { generateChatSessionId, isSessionTab } from '@renderer/common/chatRoute'
@@ -1012,7 +1013,17 @@ const voiceInterruptLabel = computed(() =>
 )
 const voiceInterruptHint = computed(() => t('assistantInputComposer.voice.interruptHint'))
 
+/** Sky 的浮条只有主窗口能开。独立对话窗口里点球体就在这条对话里通话 */
+const sphereLabel = computed(() => {
+  if (isChatWindow()) return t('assistantInputComposer.voice.start')
+  return t(skyOpen.value ? 'desktopVoice.recall' : 'desktopVoice.launch')
+})
+
 function openSky(): void {
+  if (isChatWindow()) {
+    toggleVoice()
+    return
+  }
   const projectName = pendingProjectName.value
   const projectPath =
     typeof route.query.projectPath === 'string' ? route.query.projectPath.trim() : ''
@@ -1225,8 +1236,9 @@ function handleComposerSend(payload: ComposerSendPayload): void {
   // 语音是应用级的一路：只有正对着**这次通话绑的那条**对话时，打的字才归它。
   // 在别的对话里打字仍然是普通发送 —— 用户在「语音任务」里补一句，不是在跟语音聊。
   // 这一条判在排队之前：语音那边本来就有自己的排活机制（taskBus），
-  // 再攒一层等于同一句话有两个地方在等它
-  if (voice.active.value && plainTextOnly && sid.value === voiceChatSid()) {
+  // 再攒一层等于同一句话有两个地方在等它。
+  // Sky 开着时不算：那一路的字幕不写进对话，打的字交过去就没有记录了
+  if (voice.active.value && !skyOpen.value && plainTextOnly && sid.value === voiceChatSid()) {
     voice.sendText(payload.content)
     return
   }
@@ -1883,11 +1895,9 @@ function handleBubbleSuggest(payload: { id: string; text: string }): void {
  */
 function stopAgentAndDropQueue(): Promise<boolean> {
   // 排着的话退回输入框，不悄悄丢掉：停掉的是这一轮，不是用户写好的下一句
-  const dropped = listFollowUps(followUpQueues.value, sid.value)
-    .map((item) => item.text.trim())
-    .filter(Boolean)
+  const dropped = listFollowUps(followUpQueues.value, sid.value).map((item) => item.payload)
   followUpQueues.value = clearFollowUps(followUpQueues.value, sid.value)
-  if (dropped.length > 0) composerRef.value?.restoreText(dropped.join('\n\n'))
+  if (dropped.length > 0) composerRef.value?.restoreQueued(dropped)
   return stopAgent()
 }
 

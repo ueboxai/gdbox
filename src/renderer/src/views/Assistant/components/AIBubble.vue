@@ -39,6 +39,7 @@
             v-if="block.kind === 'steps'"
             :parts="block.parts"
             :live="block.key === liveBlockKey"
+            :finished="status === 'done'"
             :start-time="blockStartTime(block)"
           />
           <!--

@@ -244,9 +244,10 @@ function readNoteTone(notifyType: unknown): NoteStepRow['tone'] {
 
 function collectProcessRows(
   part: { key: string; items: AgentProcessItem[] },
-  rows: StepRow[]
+  rows: StepRow[],
+  finished: boolean
 ): void {
-  const { laneAt, absorbed } = buildSubtaskView(part.items)
+  const { laneAt, absorbed } = buildSubtaskView(part.items, finished)
   const byCallId = new Map<string, ToolStepRow>()
   /** 老消息没有 toolCallId，按工具名先进先出对上号 */
   const openByName = new Map<string, ToolStepRow[]>()
@@ -345,7 +346,8 @@ function collectProcessRows(
   })
 }
 
-export function buildStepGroup(parts: readonly StepPart[]): StepGroupView {
+/** `finished`：这条消息已经收尾，没等到结果的步骤按失败算（见 `buildSubtaskView`） */
+export function buildStepGroup(parts: readonly StepPart[], finished = false): StepGroupView {
   const rows: StepRow[] = []
   let startedAt: number | undefined
   let endedAt: number | undefined
@@ -362,8 +364,13 @@ export function buildStepGroup(parts: readonly StepPart[]): StepGroupView {
       touch(part.at)
       continue
     }
-    collectProcessRows(part, rows)
+    collectProcessRows(part, rows, finished)
     for (const item of part.items) touch(item.timestamp)
+  }
+  if (finished) {
+    for (const row of rows) {
+      if (row.kind === 'tool' && row.status === 'running') row.status = 'failed'
+    }
   }
 
   const toolCounts: StepGroupView['toolCounts'] = []

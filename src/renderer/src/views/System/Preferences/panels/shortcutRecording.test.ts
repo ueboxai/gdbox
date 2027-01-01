@@ -97,4 +97,20 @@ describe('interpretRecordingKey', () => {
       accelerator: 'CommandOrControl+P'
     })
   })
+
+  it('复制粘贴这类编辑键不能当全局热键；加了别的修饰键、或只在应用内生效的可以', () => {
+    for (const key of ['c', 'x', 'v', 'z', 'a', 's']) {
+      expect(interpretRecordingKey({ key, ctrlKey: true }, 'global')).toEqual({
+        kind: 'rejected',
+        reason: 'editing'
+      })
+    }
+    expect(interpretRecordingKey({ key: 'v', metaKey: true }, 'global', 'darwin').kind).toBe(
+      'rejected'
+    )
+    expect(interpretRecordingKey({ key: 'v', ctrlKey: true, altKey: true }, 'global').kind).toBe(
+      'accelerator'
+    )
+    expect(interpretRecordingKey({ key: 's', ctrlKey: true }, 'local').kind).toBe('accelerator')
+  })
 })
