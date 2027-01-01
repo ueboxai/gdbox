@@ -20,7 +20,8 @@
  * - 服务器回 401：凭据已被换掉，另一个 runner 接手了。立刻停下这一轮并退出，不再做任何事。
  * - 服务器连不上：重试，不丢任务。agent 那一轮照常跑。
  * - 批准等多久由服务器定（`setApprovalTimeoutMs` 把本地超时调长），服务器判过期后这里回拒绝。
- * - 反问（ask_user）服务器还不支持：这里回「取消」并把问题作为进度报上去，agent 按取消继续。
+ * - 反问（ask_user）服务器还不支持：这里回「你自己定」并把问题作为进度报上去，agent 按自己的判断继续。
+ *   回「取消」的话它会停下来等人，任务就断在那儿了。
  */
 
 import { randomUUID } from 'node:crypto'
@@ -290,7 +291,7 @@ class TaskRun {
           type: 'question',
           chatId: this.chatId,
           toolCallId: signal.toolCallId,
-          action: 'cancel'
+          action: 'decline'
         })
         await this.reliably(() =>
           this.deps.server.progress(id, {

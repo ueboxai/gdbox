@@ -62,7 +62,7 @@ runner 就是 GDBox 本体。环境里同时有 `GDBOX_RUNNER_TOKEN`、`GDBOX_SE
 
 - 把模型代理配成服务商「工作台服务器」，对话和 agent 角色都绑上去；密钥按环境变量引用，不落盘。`GDBOX_MODEL` 可指定用哪个模型，不填用代理列出的第一个。
 - 一个工作台一条对话。任务通过和手机远程控制相同的渲染层命令发进对话，所以工具、技能、审批档位、运行中插话都和桌面版一样。
-- 批准推到服务器，等多久由服务器定；服务器判过期就回拒绝。agent 反问（ask_user）服务器还不支持，runner 回「取消」并把问题作为进度报上去。
+- 批准推到服务器，等多久由服务器定；服务器判过期就回拒绝。agent 反问（ask_user）服务器还不支持，runner 回「你自己定」并把问题作为进度报上去，参考板工具在 runner 里不提供。
 - 空闲 `GDBOX_RUNNER_IDLE_SECONDS`（默认 600）秒后退出，调度器有新任务再拉起来。
 
 runner.json 里还要给：`GDBOX_USER_DATA_DIR`（这个工作台自己的数据目录；不给会用本机 GDBox 的目录，撞上单实例锁直接退出）和 `GDBOX_PROJECT_DIR`（项目目录，可选）。Linux 上 Electron 需要显示环境，在容器里用 `xvfb-run` 包一层。

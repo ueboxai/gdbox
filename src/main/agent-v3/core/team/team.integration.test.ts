@@ -58,7 +58,9 @@ vi.mock('../compactionCheckpoint', async (importOriginal) => ({
 }))
 
 import { createUnrealAgent } from '../createAgent'
-import { createTeamStore } from './teamStore'
+import { startsUserTurn } from '../midRunMessage'
+import { createTeamLive } from './teamLive'
+import { createTeamStore, PRODUCER } from './teamStore'
 
 const root = mkdtempSync(join(tmpdir(), 'team-e2e-'))
 afterAll(() => {
@@ -240,6 +242,31 @@ describe('工作室模式装配', () => {
     // 队员的记忆落盘了：下次派活它记得这件
     const history = await store.history('材质师')
     expect(JSON.stringify(history)).toContain('把地面材质做成草地')
+  })
+
+  it('跑到一半收到的团队留言不算一条用户消息，重新生成和分支才切得准', async () => {
+    const store = createTeamStore({
+      stateDir: join(root, 'mail', 'state'),
+      workspaceDir: join(root, 'mail', 'ws')
+    })
+    await store.ensure()
+    const live = createTeamLive(store)
+    const { agent } = await createUnrealAgent({
+      sessionId: 'team-mail',
+      ueConnected: true,
+      skills: [],
+      team: { objective: '做一个塔防游戏', store, live }
+    })
+    faux.setResponses([
+      async () => {
+        await live.send('材质师', PRODUCER, '草地做好了', undefined, { interrupt: true })
+        return fauxAssistantMessage([fauxToolCall('read_state', {}, { id: 'r' })])
+      },
+      fauxAssistantMessage('知道了')
+    ])
+    await agent.prompt('做一个塔防游戏')
+    expect(JSON.stringify(agent.state.messages)).toContain('草地做好了')
+    expect(agent.state.messages.filter(startsUserTurn)).toHaveLength(1)
   })
 
   it('不是工作室的会话一个团队工具都没有', async () => {

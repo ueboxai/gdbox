@@ -391,6 +391,18 @@ describe('Agent V3 真实 IPC 生命周期', () => {
     expect(context.isReadOnly?.()).toBe(false)
   })
 
+  it('改权限时当场告诉正在跑的那一轮', async () => {
+    const sessionId = 'live-lowered'
+    const entry = reserveRun(sessionId, event.sender.id)!
+    entry.permissionChanged = vi.fn()
+    try {
+      await invoke('set-approval-mode', { sessionId, approvalMode: 'ask', mode: 'ask' })
+      expect(entry.permissionChanged).toHaveBeenCalledOnce()
+    } finally {
+      activeAgents.release(sessionId)
+    }
+  })
+
   it('下一轮带着只读进来时，本对话内都允许的名单也清掉', async () => {
     await invoke('execute', { sessionId: 'allow-reset', prompt: 'work', mode: 'agent' })
     const allowed = (mock.create.mock.calls[0][0] as SessionContext).alwaysAllowed!

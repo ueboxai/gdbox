@@ -63,6 +63,7 @@ export function createGenSpriteTool(
       '自动套用工程风格（art_style）。同名重出原地覆盖，旧文件备份到 .gdbox/history/。返回预览图，用之前先看。' +
       SPENDING_NOTE,
     input: Input,
+    tracksSubmission: true,
     execute: async (args, ctx) => {
       const projectDir = requireProjectDir(args.project_path)
       const style = (await styleStoreFor(projectDir, presetsDir)).get()
@@ -92,7 +93,12 @@ export function createGenSpriteTool(
       ].join(' ')
 
       ctx.report({ text: `正在生成精灵表（${total} 帧）…` })
-      const raw = await generateOneImage({ prompt, referenceImages, signal: ctx.signal })
+      const raw = await generateOneImage({
+        prompt,
+        referenceImages,
+        signal: ctx.signal,
+        markSubmission: ctx.markSubmission
+      })
 
       const assets = new ProjectAssets(projectDir)
       const name = ProjectAssets.slug(args.name)

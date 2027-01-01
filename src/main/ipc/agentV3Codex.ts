@@ -32,7 +32,7 @@ import {
 import type { SessionModel } from '../agent-v3/core/sessionModel'
 import type { SessionProjectScope } from '../agent-v3/core/sessionScope'
 import { parsePmCommand, parseTeamCommand } from '../agent-v3/core/team/teamCommand'
-import type { CodexPermissionMode } from '../agent-v3/external/codex/approvals'
+import { looserThan, type CodexPermissionMode } from '../agent-v3/external/codex/approvals'
 import { prepareCodexThread, runCodexTurn, type CodexSteer } from '../agent-v3/external/codex/run'
 import { CodexNotInstalledError, codexService } from '../agent-v3/external/codex/service'
 import { createApprovalRequester } from '../agent-v3/host/approvalChannel'
@@ -239,6 +239,18 @@ export async function executeCodex(
           return blocked?.block !== true
         },
         saveThread: save,
+        onModeApplied: (applied) => {
+          run.permissionChanged = () => {
+            if (run.ending || signal.aborted || !looserThan(applied, mode())) return
+            send('agent-v3:notice', {
+              sessionId,
+              message: mt('codex.permissionLowered'),
+              level: 'warning'
+            })
+            run.ending = true
+            run.controller.abort()
+          }
+        },
         onSteerable: (steer) => {
           run.steerExternal = steer
         },

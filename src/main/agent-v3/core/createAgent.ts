@@ -24,6 +24,7 @@ import type { ModelRequest } from '../../ai/types'
 import { isPlanProvider } from '../../ai/creatorPlan/apply'
 import { buildAllTools } from '../tools/registry'
 import { ReferenceRun } from '../tools/builtin/referenceBoard'
+import { isRunnerMode } from '../../remote/workstationRunner'
 import type { NotebookScope } from '../tools/builtin/notebookSources'
 import {
   applySkillLearningMode,
@@ -83,6 +84,7 @@ import { createApprovalGate, type ApprovalDeps, type ApprovalMode } from './appr
 import { VIEWPORT_CAPTURE_TOOLS } from './editorScreenshotScope'
 import { createLoopBreaker } from './loopBreaker'
 import { InstantSteering } from './instantSteering'
+import { midRunMessage } from './midRunMessage'
 import { createHookConfigReader, projectRootOf } from '../capabilities/hooks/config'
 import {
   createHookEngine,
@@ -559,6 +561,16 @@ export function computerToolsAvailable(ctx: SessionContext): boolean {
   )
 }
 
+/**
+ * 这条对话能不能用参考板。
+ *
+ * 要有人在桌面界面上选：子 agent、外部客户端、没有提问通道的都不给。云端工作台也不给 ——
+ * 那边还答不了提问，板子一展示就按没人选处理，整个任务当场结束。
+ */
+function referenceBoardAvailable(ctx: SessionContext): boolean {
+  return !ctx.isSubAgent && !ctx.externalClient && Boolean(ctx.requestQuestion) && !isRunnerMode()
+}
+
 function resolveCandidateTools(
   ctx: SessionContext,
   references = new ReferenceRun()
@@ -641,8 +653,7 @@ function resolveCandidateTools(
         }
       }) as unknown as UnrealAgentTool<never>
     )
-    // 任务清单和收尾提问：只有人看着盒子界面时才有意义，外部客户端画不出来
-    if (!ctx.externalClient) {
+    if (referenceBoardAvailable(ctx)) {
       const visualTools = references.tools({
         sessionId: ctx.sessionId,
         request: ctx.requestQuestion,
@@ -655,6 +666,9 @@ function resolveCandidateTools(
             (tool.name !== 'search_references' || !ctx.disabledToolNames?.includes('web_search'))
         )
       )
+    }
+    // 任务清单和收尾提问：只有人看着盒子界面时才有意义，外部客户端画不出来
+    if (!ctx.externalClient) {
       tools.push(
         createUpdatePlanTool() as unknown as UnrealAgentTool<never>,
         createWrapUpTool() as unknown as UnrealAgentTool<never>
@@ -1015,7 +1029,8 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
     // 对话归属的工程优先：它才是「这条对话在干哪个工程的活」；没有归属才看连着的那个
     ctx.skills ?? (await discoverEnabledSkills(ctx.sessionProject?.path ?? ctx.project?.path)),
     ctx.skillLearning ?? 'ask'
-  )
+    // 这份技能从头到尾都在用参考板，云端工作台里没有那两个工具
+  ).filter((skill) => skill.name !== 'visual-references' || !isRunnerMode())
 
   // 子 agent 不再向下派生，避免无限递归；主 agent 才创建 task 工具。
   // 闭包只会在 Agent 构造完之后执行，因此可以引用下面声明的 `agent`。
@@ -1935,7 +1950,7 @@ function attachTeamLive(ctx: SessionContext, agent: Agent): void {
     if (event.type === 'agent_start') {
       void detach?.()
       detach = live.attach(name, {
-        steer: (text) => agent.steer({ role: 'user', content: text, timestamp: Date.now() })
+        steer: (text) => agent.steer(midRunMessage(text, Date.now()))
       })
       return
     }
@@ -2231,7 +2246,7 @@ export function buildSystemPrompt(
     "- GDBox: asset library search and tagging, notebooks, project library, in-app navigation; the box itself — its assistant's past conversations, import tasks, skills, backups",
     // 检索是无头只读的，任何会话都有 —— 包括 Ask 模式和子 agent
     '- The web, read-only: `web_search` finds pages (add `site:` to narrow it), `web_read` returns a page as filtered Markdown. Neither opens a window nor needs approval.',
-    ...(ctx.requestQuestion && !ctx.externalClient && !ctx.isSubAgent
+    ...(referenceBoardAvailable(ctx)
       ? [
           '- For visual direction or reference requests (先找参考 / 生成参考), load visual-references. Use search_references or the requested image/video generation tools, then present_reference_board alone. Never start production before explicit selection.'
         ]

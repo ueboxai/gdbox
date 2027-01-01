@@ -66,13 +66,13 @@ footer textarea { resize: none; height: 44px; }
     chats: '对话', empty: '没有对话', back: '返回', stop: '停止', send: '发送', placeholder: '输入消息',
     approve: '批准', always: '本次对话都批准', reject: '拒绝', submit: '提交', skip: '跳过',
     readOnly: '这台设备只能查看', failed: '操作失败', running: '运行中', offline: '连接断开，正在重连',
-    approval: '需要审批', question: '需要回答'
+    approval: '需要审批', question: '需要回答', onComputer: '请在电脑上选择'
   } : {
     pair: 'Pair', code: 'Pairing code', invalid: 'Code is wrong or expired', locked: 'Too many attempts. Try again later',
     chats: 'Chats', empty: 'No chats', back: 'Back', stop: 'Stop', send: 'Send', placeholder: 'Message',
     approve: 'Approve', always: 'Approve for this chat', reject: 'Reject', submit: 'Submit', skip: 'Skip',
     readOnly: 'This device is view-only', failed: 'Action failed', running: 'Running', offline: 'Disconnected. Reconnecting',
-    approval: 'Approval needed', question: 'Question'
+    approval: 'Approval needed', question: 'Question', onComputer: 'Choose on the computer'
   };
   // 经中转打开时路径是 /relay/h/<主机 id>/，密钥在 # 后面（浏览器不会发给中转）
   var relayMatch = /^\\/relay\\/h\\/([A-Za-z0-9_-]+)\\//.exec(location.pathname);
@@ -302,6 +302,11 @@ footer textarea { resize: none; height: 44px; }
       });
       card.appendChild(row);
     });
+    // 参考板要看着图选，这里交不出它认的答案；提交或跳过都会让那边停止制作
+    if (item.questions.some(function (q) { return q.referenceBoard; })) {
+      card.appendChild(el('div', { class: 'meta', text: T.onComputer }));
+      return card;
+    }
     if (state.scope === 'operate') {
       card.appendChild(el('div', { class: 'row' }, [
         el('button', { class: 'primary', text: T.submit, onclick: function (e) {

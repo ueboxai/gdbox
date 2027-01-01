@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { BOX_MCP_SERVER } from '../../capabilities/mcp/clientLinks'
+
 import type { CodexItem } from './protocol'
 import { CodexTranslator, describeTurnError, unwrapShell } from './translate'
 
@@ -124,7 +126,7 @@ describe('CodexTranslator', () => {
       feed('item/started', {
         item: { type: 'mcpToolCall', id: `${server}-${tool}`, server, tool, arguments: { a: 1 } }
       })[0][1].toolName
-    expect(call('gdbox', 'box_status')).toBe('box_status')
+    expect(call(BOX_MCP_SERVER, 'box_status')).toBe('box_status')
     expect(call('github', 'list_issues')).toBe('mcp_github_list_issues')
   })
 
@@ -134,7 +136,7 @@ describe('CodexTranslator', () => {
       item: {
         type: 'mcpToolCall',
         id: 't1',
-        server: 'gdbox',
+        server: BOX_MCP_SERVER,
         tool: 'box_status',
         status: 'completed',
         arguments: {},

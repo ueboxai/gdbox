@@ -368,7 +368,7 @@ describe('WorkstationRunner', () => {
     expect(h.finished).toEqual([])
   })
 
-  it('cancels a question it cannot forward and reports it as progress', async () => {
+  it('declines a question it cannot forward, so the agent keeps going, and reports it as progress', async () => {
     const h = harness({
       onCommand: (command, hh) => {
         if (command.type === 'new') {
@@ -384,7 +384,7 @@ describe('WorkstationRunner', () => {
     await h.runner.run(task())
     expect(h.commands.find((c) => c.type === 'question')).toMatchObject({
       toolCallId: 'q1',
-      action: 'cancel'
+      action: 'decline'
     })
     expect(h.progress).toContainEqual({ kind: 'question', questions: [], answered: false })
   })

@@ -115,6 +115,7 @@ import {
   isUserAbort,
   planResume,
   repairPendingQuestions,
+  settleLostBackgroundJobs,
   trimForResume,
   trimDanglingToolCalls
 } from '../agent-v3/core/resume'
@@ -1353,7 +1354,7 @@ export function registerAgentV3IPC(): void {
       // 崩在「等用户回答」那一刻的会话，盘上留着一个没有结果的 ask_user 调用。
       // 不补上这一条，整份上下文会被厂商以「toolCall 没有配对的 toolResult」拒掉，
       // 也就是这条对话从此再也发不出消息 —— 见 `core/resume.ts`。
-      const previous = repairPendingQuestions(loaded)
+      const previous = settleLostBackgroundJobs(repairPendingQuestions(loaded))
       if (previous.length > 0) {
         restoreTranscript(agent, previous)
         // 只标「盘上本来就有的」。补出来的那条不在文件里，
@@ -1685,7 +1686,7 @@ export function registerAgentV3IPC(): void {
 
     // 先补掉半路挂着的提问。不补的话 `planResume` 会看见末尾是一条 assistant，
     // 回一句「上一轮已正常结束，没有可续跑的断点」—— 而它明明停在等人回答上。
-    const previous = repairPendingQuestions(loaded)
+    const previous = settleLostBackgroundJobs(repairPendingQuestions(loaded))
     const repaired = previous.length - loaded.length
     const onDisk = await loadExecutionOptions(sessionId)
     const options = resumeExecutionOptions(onDisk, args.mode)
@@ -2563,6 +2564,7 @@ export function registerAgentV3IPC(): void {
       if (args.mode) {
         setReadOnly(args.sessionId, args.mode === 'ask')
       }
+      activeAgents.get(args.sessionId)?.permissionChanged?.()
       return { success: true }
     }
   )

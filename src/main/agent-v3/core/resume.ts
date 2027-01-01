@@ -180,6 +180,43 @@ export function repairPendingQuestions(messages: AgentMessage[]): AgentMessage[]
   return repaired.length === messages.length ? messages : repaired
 }
 
+/**
+ * 把「已转后台」的占位回执改成「没等到结果」。
+ *
+ * 后台任务只活在发起它的那一轮里，轮次正常结束前一定会换成真结果。读盘时还留着占位，
+ * 说明盒子中途退出了：那份结果不会再来，而占位上写着「结果会自动返回、不要重复提交」，
+ * 模型会一直等下去。只在开新一轮之前用，正在跑的对话不能这么改。
+ */
+export function settleLostBackgroundJobs(messages: AgentMessage[]): AgentMessage[] {
+  let changed = false
+  const settled = messages.map((message) => {
+    const receipt = message as {
+      role?: string
+      toolCallId?: string
+      toolName?: string
+      details?: { backgroundToolCall?: string; submitted?: string }
+    }
+    if (
+      receipt.role !== 'toolResult' ||
+      !receipt.toolCallId ||
+      receipt.details?.backgroundToolCall !== receipt.toolCallId
+    )
+      return message
+    changed = true
+    const text =
+      `盒子在拿到 ${receipt.toolName ?? '这个工具'} 的结果之前退出了，结果未知，不会再自动返回。` +
+      (receipt.details.submitted ??
+        '它可能已经提交并扣费。按这个工具的说明能续查就续查，不能的先告诉用户，由他决定要不要重新提交。')
+    return {
+      ...message,
+      content: [{ type: 'text', text }],
+      details: undefined,
+      isError: true
+    } as unknown as AgentMessage
+  })
+  return changed ? settled : messages
+}
+
 export type ResumePlan =
   | { ok: true; messages: AgentMessage[]; trimmed: number }
   | { ok: false; reason: string }

@@ -28,6 +28,8 @@ import { join } from 'path'
 import { randomBytes } from 'crypto'
 import { app } from 'electron'
 
+import { BOX_MCP_SERVER } from './clientLinks'
+
 const FILE = 'mcp-server.json'
 
 /** 盒子连编辑器的 WebSocket 占 17870，这个挨着放 */
@@ -153,7 +155,7 @@ export function clientConfigSnippet(settings: McpHostSettings): string {
   return JSON.stringify(
     {
       mcpServers: {
-        'godot-box': {
+        [BOX_MCP_SERVER]: {
           type: 'http',
           url: hostUrl(settings),
           headers: { Authorization: `Bearer ${settings.token}` }

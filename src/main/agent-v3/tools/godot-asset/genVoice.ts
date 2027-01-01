@@ -69,6 +69,9 @@ export interface GenVoiceDetails {
 export const VOICE_NOT_CONFIGURED =
   '未配置语音合成模型。请用户到偏好设置 → 模型来源配置语音合成，并绑定到「语音合成」。'
 
+/** `requestSpeech` 发请求之前的检查没过时抛的那几个 */
+const SPEECH_NOT_SENT = new Set(['TTS_NOT_CONFIGURED', 'TTS_INVALID_TEXT', 'TTS_UNSUPPORTED_MODEL'])
+
 /** PCM16 单声道 → WAV */
 export function pcm16ToWav(pcm: Buffer, sampleRate = SAMPLE_RATE): Buffer {
   const header = Buffer.alloc(44)
@@ -144,6 +147,7 @@ export function createGenVoiceTool(): UnrealAgentTool<GenVoiceDetails> {
       '文字、音色和演法都没变的台词直接跳过、不花钱。' +
       SPENDING_NOTE,
     input: Input,
+    tracksSubmission: true,
     execute: async (args, ctx) => {
       const projectDir = requireProjectDir(args.project_path)
       // 先把每句台词用哪个来源、哪个音色定下来：缺角色、模型没配好都在花第一分钱之前报出来
@@ -174,6 +178,7 @@ export function createGenVoiceTool(): UnrealAgentTool<GenVoiceDetails> {
         })
         try {
           const chunks: Buffer[] = []
+          ctx.markSubmission?.(true)
           // 超长的一句按模型层的上限拆开合成再拼起来，别让整条台词因为长度被拒
           for (const piece of splitSpeechText(line.text, MAX_SPEECH_CHARS)) {
             await requestSpeech(
@@ -195,6 +200,8 @@ export function createGenVoiceTool(): UnrealAgentTool<GenVoiceDetails> {
           if (ctx.signal?.aborted) throw error
           // 多半是配置或额度问题，后面的台词也会同样失败：停下来如实报，不接着烧
           failed = { id, error: error instanceof Error ? error.message : String(error) }
+          // 一条都还没合成、这条又没发出去：没花钱，改好配置能原样再来
+          if (!generated.length && SPEECH_NOT_SENT.has(failed.error)) ctx.markSubmission?.(false)
           break
         }
       }

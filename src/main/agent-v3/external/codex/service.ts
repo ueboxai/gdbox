@@ -33,6 +33,14 @@ export interface CodexThreadHandler {
   onExit: (error: CodexExitedError) => void
 }
 
+/** 已经打开的一条对话，打开时定死的那几项 */
+export interface LoadedCodexThread {
+  /** 它带给盒子 MCP 的编号（见 `clientLinks.ts`） */
+  link: string
+  /** 打开时用的盒子 MCP 地址和令牌（`boxMcpKey`）。变了就得重新打开，见 `openThread` */
+  boxMcp: string
+}
+
 /** 本机没装 Codex，或者装的版本起不来 */
 export class CodexNotInstalledError extends Error {
   constructor() {
@@ -62,8 +70,8 @@ export class CodexService {
   private readonly handlers = new Map<string, CodexThreadHandler>()
   /** Codex 自己派的子线程 → 派它的那条。子线程要审批时得有人答，不然整轮挂住 */
   private readonly parents = new Map<string, string>()
-  /** 这个进程里已经打开的对话 → 它带给盒子 MCP 的编号（见 `clientLinks.ts`）。再说话不用重新加载 */
-  private readonly loaded = new Map<string, string>()
+  /** 这个进程里已经打开的对话。再说话不用重新加载 */
+  private readonly loaded = new Map<string, LoadedCodexThread>()
   private models: { at: number; list: CodexHarnessModel[] } | null = null
   private idleTimer: ReturnType<typeof setTimeout> | undefined
   /** 提前开着、还没人用的那条对话，只留一条 */
@@ -83,14 +91,14 @@ export class CodexService {
     }
   }
 
-  loadedLink(threadId: string): string | undefined {
+  loadedThread(threadId: string): LoadedCodexThread | undefined {
     return this.loaded.get(threadId)
   }
 
-  markLoaded(threadId: string, link: string): void {
+  markLoaded(threadId: string, thread: LoadedCodexThread): void {
     const previous = this.loaded.get(threadId)
-    if (previous && previous !== link) closeClientLink(previous)
-    this.loaded.set(threadId, link)
+    if (previous && previous.link !== thread.link) closeClientLink(previous.link)
+    this.loaded.set(threadId, thread)
     clearTimeout(this.idleTimer)
   }
 
@@ -160,7 +168,7 @@ export class CodexService {
   private clearLinks(): void {
     if (this.prepared) closeClientLink(this.prepared.link)
     this.prepared = null
-    for (const link of this.loaded.values()) closeClientLink(link)
+    for (const { link } of this.loaded.values()) closeClientLink(link)
     this.loaded.clear()
   }
 

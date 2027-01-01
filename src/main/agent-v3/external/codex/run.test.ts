@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  BOX_MCP_SERVER,
   CLIENT_LINK_HEADER,
   clientLinkState,
   openClientLink
@@ -9,6 +10,7 @@ import type { AgentV3Event } from '../../host/eventBridge'
 
 import { CodexExitedError } from './client'
 import {
+  boxMcpKey,
   effortFor,
   runCodexTurn,
   type CodexSessionPort,
@@ -16,7 +18,7 @@ import {
   type CodexTurnHost,
   type CodexTurnInput
 } from './run'
-import type { CodexThreadHandler } from './service'
+import type { CodexThreadHandler, LoadedCodexThread } from './service'
 
 const MODEL = {
   id: 'gpt-x',
@@ -45,7 +47,7 @@ function setup(
     replies?: Record<string, Reply>
     input?: Partial<CodexTurnInput>
     model?: typeof MODEL
-    loaded?: Record<string, string>
+    loaded?: Record<string, LoadedCodexThread>
     prepared?: { threadId: string; link: string }
   } = {}
 ): Run {
@@ -69,8 +71,8 @@ function setup(
       attached.set(threadId, handler)
       return () => attached.delete(threadId)
     },
-    loadedLink: (id: string) => loaded.get(id),
-    markLoaded: (id: string, link: string) => loaded.set(id, link),
+    loadedThread: (id: string) => loaded.get(id),
+    markLoaded: (id: string, thread: LoadedCodexThread) => loaded.set(id, thread),
     listModels: async () => [options.model ?? MODEL],
     takePrepared
   } as unknown as CodexSessionPort
@@ -84,6 +86,7 @@ function setup(
     requestQuestion: vi.fn(),
     approveBoxTool: vi.fn(),
     saveThread: vi.fn(async () => undefined),
+    onModeApplied: vi.fn(),
     onSteerable: vi.fn((steer: CodexSteer) => steerable.resolve(steer)),
     onEnding: vi.fn(),
     onHistoryLost: vi.fn()
@@ -150,7 +153,7 @@ describe('runCodexTurn', () => {
         approvalPolicy: 'untrusted',
         config: {
           mcp_servers: {
-            gdbox: {
+            [BOX_MCP_SERVER]: {
               url: 'http://127.0.0.1:1/',
               http_headers: { A: 'b' },
               // 可撤销的改动 Codex 自己不问，只读对话里也直接做，所以每次都要它来问盒子
@@ -161,9 +164,9 @@ describe('runCodexTurn', () => {
       }
     ])
     const { config } = run.calls[0][1] as {
-      config: { mcp_servers: { gdbox: { http_headers: Record<string, string> } } }
+      config: { mcp_servers: Record<string, { http_headers: Record<string, string> }> }
     }
-    const link = config.mcp_servers.gdbox.http_headers[CLIENT_LINK_HEADER]
+    const link = config.mcp_servers[BOX_MCP_SERVER].http_headers[CLIENT_LINK_HEADER]
     expect(clientLinkState(link)).toEqual({ projectPath: 'H:\\Game' })
     expect(run.calls[1]).toMatchObject(['turn/start', { model: 'gpt-x', effort: 'medium' }])
   })
@@ -190,12 +193,51 @@ describe('runCodexTurn', () => {
     // 中途换了工程、关了截图：对话已经开着，设置照样要换成这一轮的
     const link = openClientLink()
     const state = { projectPath: 'H:\\Other', editorScreenshotEnabled: false }
-    const open = setup({ input: { threadId: 'old', link: state }, loaded: { old: link } })
+    const open = setup({
+      input: { threadId: 'old', link: state },
+      loaded: { old: { link, boxMcp: boxMcpKey({}) } }
+    })
     await open.steer
     open.notify('turn/completed', completed, 'old')
     await open.result
     expect(open.methods()).toEqual(['turn/start'])
     expect(clientLinkState(link)).toEqual(state)
+  })
+
+  it('盒子 MCP 的令牌或端口变了就按新的重新打开；没变不重开', async () => {
+    const stale = openClientLink()
+    const before = { url: 'http://127.0.0.1:1/', headers: { Authorization: 'Bearer old' } }
+    const boxMcp = { ...before, headers: { Authorization: 'Bearer new' } }
+    const run = setup({
+      input: { threadId: 'old', boxMcp },
+      loaded: { old: { link: stale, boxMcp: boxMcpKey({ boxMcp: before }) } }
+    })
+    await run.steer
+    run.notify('turn/completed', completed, 'old')
+    await run.result
+    expect(run.methods()).toEqual(['thread/unsubscribe', 'thread/resume', 'turn/start'])
+    expect(run.calls[1][1]).toMatchObject({
+      threadId: 'old',
+      config: { mcp_servers: { [BOX_MCP_SERVER]: { http_headers: boxMcp.headers } } }
+    })
+
+    const same = setup({
+      input: { threadId: 'old', boxMcp },
+      loaded: { old: { link: openClientLink(), boxMcp: boxMcpKey({ boxMcp }) } }
+    })
+    await same.steer
+    same.notify('turn/completed', completed, 'old')
+    await same.result
+    expect(same.methods()).toEqual(['turn/start'])
+  })
+
+  it('交给 Codex 的是哪一档就报哪一档', async () => {
+    const run = setup({ input: { mode: () => 'yolo' } })
+    await run.steer
+    expect(run.host.onModeApplied).toHaveBeenCalledWith('yolo')
+    expect(run.calls.at(-1)?.[1]).toMatchObject({ approvalPolicy: 'never' })
+    run.notify('turn/completed', completed)
+    await run.result
   })
 
   it('被 Codex 桌面版占着就复制一条接着聊，以后都用复制的', async () => {

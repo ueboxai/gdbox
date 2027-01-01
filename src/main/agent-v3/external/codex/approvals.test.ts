@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { BOX_MCP_SERVER } from '../../capabilities/mcp/clientLinks'
 import type { ApprovalRequest, ApprovalVerdict } from '../../core/approval'
 import type { QuestionOutcome } from '../../host/questionChannel'
 
@@ -150,7 +151,7 @@ describe('提问', () => {
 describe('MCP 服务的询问', () => {
   const METHOD = 'mcpServer/elicitation/request'
   const approval = {
-    serverName: 'gdbox',
+    serverName: BOX_MCP_SERVER,
     mode: 'form',
     message: 'Allow?',
     requestedSchema: { type: 'object', properties: {} },

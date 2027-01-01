@@ -97,6 +97,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     'spotlight.askAi': '与 AI 对话：{query}',
     'spotlight.askAiDesc': '发送此消息给 AI 助手',
 
+    'codex.permissionLowered': '权限已调低，Codex 已停止当前任务。再次发送消息后按新权限执行。',
     'codex.historyLost': 'Codex 中已没有此对话的记录，本轮从头开始',
     'codex.stopUnconfirmed':
       '未能确认 Codex 已停止，任务可能还在运行。请先检查执行结果，避免重复提交。',
@@ -130,7 +131,10 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     'browser.closeAllTabs': '关闭所有标签页',
 
     // Sky 自己说出口的几句。平时的话由模型按用户的语言说
-    'sky.failed': '试了几次没做成：{reason}',
+    'sky.failed': '试了几次都没有做成，已经停下。',
+    'sky.notDone': '没有做成。',
+    'sky.noGodot': '没能切到 Godot，这一步没有执行。',
+    'sky.noChange': '操作已发出，但画面没有变化，请确认结果。',
     'sky.computerDisabled': '电脑查看与操作已关闭，请先在设置中开启后再启动 Sky。',
     'sky.unconfirmed': '编辑器操作结果待确认。请先检查实际改动。',
     'sky.stuck': '试了几次，界面没有反应，已经停下。',
@@ -185,11 +189,16 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     'spotlight.askAi': 'Ask the AI: {query}',
     'spotlight.askAiDesc': 'Send this message to the AI assistant',
 
+    'codex.permissionLowered':
+      'Permissions were lowered, so Codex stopped the current task. Your next message runs with the new permissions.',
     'codex.historyLost': 'Codex no longer has this chat. This turn starts from scratch',
     'codex.stopUnconfirmed':
       'Codex may still be running. Check the result before submitting again.',
 
-    'sky.failed': 'It did not work after a few tries: {reason}',
+    'sky.failed': 'It did not work after a few tries, so I stopped.',
+    'sky.notDone': 'That did not work.',
+    'sky.noGodot': 'I could not switch to Godot, so nothing was done.',
+    'sky.noChange': 'The action was sent, but nothing changed on screen. Please check the result.',
     'sky.computerDisabled': 'Enable computer viewing and control in Settings before starting Sky.',
     'sky.unconfirmed': 'The editor action is unconfirmed. Check what changed before continuing.',
     'sky.stuck': 'The interface did not respond after a few tries, so I stopped.',

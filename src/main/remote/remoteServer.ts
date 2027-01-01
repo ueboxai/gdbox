@@ -689,6 +689,11 @@ export class RemoteServer {
       if (!toolCallId || !['accept', 'decline', 'cancel', 'hold'].includes(action)) {
         return res.status(400).json({ error: 'badRequest' })
       }
+      // 参考板只能在电脑上选。已经装出去的手机端还会给它画「提交」「跳过」，按下去那边就停止制作了
+      const asked = this.pending.get(toolCallId)
+      if (asked?.type === 'question' && asked.questions.some((item) => item.referenceBoard)) {
+        return res.status(409).json({ error: 'desktopOnly' })
+      }
       return run(res, {
         type: 'question',
         chatId: String(req.params.id),

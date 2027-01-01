@@ -2,7 +2,9 @@
  * Codex 停下来问人的几种请求 → 盒子的审批卡片、提问卡片，再把答复翻回去。
  *
  * 命令和改文件能不能做由 Codex 自己的审批策略和沙盒判断（见 `permissionsFor`），这里只处理它
- * 决定要问的那些。用户中途换了档位则当场生效：切到只读一律拒，切到全部放行一律批。
+ * 决定要问的那些，档位每次现读：切到只读一律拒，切到全部放行一律批。
+ * 它不问的那些（全部放行时的命令、自动编辑时的改文件）没有回头改的接口，所以中途调低档位
+ * 要停掉这一轮（见 `looserThan`）。
  *
  * 盒子的工具例外：Codex 只认 MCP 注解里「不可撤销」那一项，可撤销的改动在只读对话里也直接做。
  * 所以让它每次都来问（`run.ts` 的 `default_tools_approval_mode`），由盒子的审批门回答。
@@ -10,6 +12,7 @@
 
 import type { AgentQuestion } from '../../../../shared/agentQuestion'
 import { DELEGATED_ANSWER, splitAnswer } from '../../../../shared/agentQuestion'
+import { BOX_MCP_SERVER } from '../../capabilities/mcp/clientLinks'
 import type { ApprovalRequest, ApprovalVerdict } from '../../core/approval'
 import type { QuestionOutcome, QuestionRequest } from '../../host/questionChannel'
 
@@ -20,7 +23,7 @@ import type {
   CodexSandboxPolicy,
   CodexServerRequest
 } from './protocol'
-import { BOX_MCP_SERVER, toolCallsOf, unwrapShell } from './translate'
+import { toolCallsOf, unwrapShell } from './translate'
 
 export type CodexPermissionMode = 'read-only' | 'ask' | 'auto-edit' | 'yolo'
 
@@ -59,6 +62,19 @@ export function permissionsFor(mode: CodexPermissionMode): CodexPermissions {
         sandboxPolicy: { type: 'readOnly', networkAccess: false }
       }
   }
+}
+
+const LOOSENESS: Record<CodexPermissionMode, number> = {
+  yolo: 2,
+  'auto-edit': 1,
+  ask: 0,
+  // 和「每次都问」是同一套设置，切过来之后 Codex 照样来问，这边拒掉就行，不用停
+  'read-only': 0
+}
+
+/** 正在跑的这一轮是按 `applied` 交给 Codex 的，换成 `next` 之后它是不是放得太宽了 */
+export function looserThan(applied: CodexPermissionMode, next: CodexPermissionMode): boolean {
+  return LOOSENESS[applied] > LOOSENESS[next]
 }
 
 export interface CodexApprovalDeps {

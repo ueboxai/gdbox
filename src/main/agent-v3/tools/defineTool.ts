@@ -212,6 +212,13 @@ export function failedBeforeSubmit(error: unknown): boolean {
   return error instanceof Error && PRE_SUBMIT_ERRORS.has(error.name)
 }
 
+const submissionNotes = new WeakMap<AbortSignal, () => string | undefined>()
+
+/** 这次调用登记过的「停止时要补充的话」，里面有任务号。按调用自己的那个信号取 */
+export function submissionNoteOf(signal: AbortSignal): string | undefined {
+  return submissionNotes.get(signal)?.()
+}
+
 /** 附在 AgentTool 上的 V3 元数据，注册表和审批门读它 */
 export interface ToolMeta {
   namespace: string
@@ -360,6 +367,7 @@ export function defineTool<TIn extends z.ZodTypeAny, TDetails = unknown>(
             },
             setAbortNote: (note) => {
               abortNote = note
+              if (signal) submissionNotes.set(signal, note)
             },
             // 进度回调只喂界面，不进模型上下文（进上下文的是最终那份），
             // 所以不必让工具体等压缩跑完。但**必须串成一条链**：两次 report

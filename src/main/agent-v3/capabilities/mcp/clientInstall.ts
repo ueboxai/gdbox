@@ -14,11 +14,10 @@ import { promises as fs } from 'fs'
 import { homedir } from 'os'
 import { dirname, join } from 'path'
 
+import { BOX_MCP_SERVER } from './clientLinks'
 import { hostUrl, readHostSettings, type McpHostSettings } from './hostStore'
 
 export type McpClientId = 'claude-code' | 'codex'
-
-export const SERVER_NAME = 'godot-box'
 
 export function clientConfigPath(client: McpClientId, env = process.env): string {
   if (client === 'claude-code') return join(homedir(), '.claude.json')
@@ -41,7 +40,7 @@ export function mergeClaudeCodeConfig(raw: string | null, settings: McpHostSetti
       : {}
   config.mcpServers = {
     ...servers,
-    [SERVER_NAME]: {
+    [BOX_MCP_SERVER]: {
       type: 'http',
       url: hostUrl(settings),
       headers: { Authorization: `Bearer ${settings.token}` }
@@ -68,7 +67,7 @@ export function mergeCodexConfig(raw: string | null, settings: McpHostSettings):
   }
   while (kept.length && !kept[kept.length - 1].trim()) kept.pop()
   const block = [
-    `[mcp_servers.${SERVER_NAME}]`,
+    `[mcp_servers.${BOX_MCP_SERVER}]`,
     `url = ${tomlString(hostUrl(settings))}`,
     `http_headers = { Authorization = ${tomlString(`Bearer ${settings.token}`)} }`
   ]

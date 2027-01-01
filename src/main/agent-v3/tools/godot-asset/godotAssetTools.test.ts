@@ -44,6 +44,7 @@ vi.mock('../../../ai/speech', () => ({
 import { encodeWav, type Pcm } from '../../../godot/aigc/musicLoop'
 import { blank, type Rgba } from '../../../godot/aigc/pixels'
 import { seededRandom } from '../../../godot/aigc/sfxr'
+import { isNotSubmitted } from '../defineTool'
 import { godotAssetTools } from './index'
 
 type AnyTool = {
@@ -260,6 +261,38 @@ describe('gen_sprite', () => {
       run('gen_sprite', { project_path: newProject(), name: 'x', description: 'y' })
     ).rejects.toThrow(/设置 → 模型/)
     expect(generateImages).not.toHaveBeenCalled()
+  })
+})
+
+/** 插话之后同样的请求放不放行，看的就是失败有没有标成「没提交」（见 `core/instantSteering.ts`） */
+describe('付费工具的失败有没有提交给厂商', () => {
+  const sprite = (): Promise<unknown> =>
+    run('gen_sprite', { project_path: newProject(), name: 'x', description: 'y' })
+  const tileset = (): Promise<unknown> =>
+    run('gen_tileset', { project_path: newProject(), name: 'x', style: 's', tiles: ['a'] })
+  const voice = (): Promise<unknown> =>
+    run('gen_voice', { project_path: newProject(), lines: [{ id: 'a', text: '一' }] })
+  const failure = (work: Promise<unknown>): Promise<unknown> =>
+    work.then(
+      () => undefined,
+      (error: unknown) => error
+    )
+
+  it('没配模型、没配密钥：没提交', async () => {
+    resolveImageBinding.mockRejectedValue(new Error('尚未配置「生图」模型'))
+    requestSpeech.mockRejectedValue(new Error('TTS_NOT_CONFIGURED'))
+    for (const attempt of [sprite, tileset, voice])
+      expect(isNotSubmitted(await failure(attempt()))).toBe(true)
+  })
+
+  it('请求发出去之后才失败：算提交过', async () => {
+    generateImages.mockRejectedValue(new Error('socket hang up'))
+    requestSpeech.mockRejectedValue(new Error('TTS_HTTP_500'))
+    for (const attempt of [sprite, tileset, voice]) {
+      const error = await failure(attempt())
+      expect(error).toBeInstanceOf(Error)
+      expect(isNotSubmitted(error)).toBe(false)
+    }
   })
 })
 

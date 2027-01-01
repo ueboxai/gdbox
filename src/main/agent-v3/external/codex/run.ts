@@ -10,6 +10,7 @@ import { mt } from '../../../i18n'
 import type { CodexHarnessModel } from '../../../../shared/codexHarness'
 import { isCodexMode, STANDARD_EFFORTS } from '../../../../shared/thinkingLevels'
 import {
+  BOX_MCP_SERVER,
   CLIENT_LINK_HEADER,
   closeClientLink,
   openClientLink,
@@ -32,8 +33,8 @@ import {
   type CodexTurn,
   type CodexUserInput
 } from './protocol'
-import type { CodexService, CodexThreadHandler } from './service'
-import { BOX_MCP_SERVER, CodexTranslator } from './translate'
+import type { CodexService, CodexThreadHandler, LoadedCodexThread } from './service'
+import { CodexTranslator } from './translate'
 
 /** 停止之后等 Codex 收尾的上限。到点仍未确认中断时保留占位，界面提示用户。 */
 const INTERRUPT_GRACE_MS = 5000
@@ -45,9 +46,9 @@ const BOX_TOOL_TIMEOUT_SEC = 4 * 60 * 60
 export interface CodexSessionPort {
   request: <T>(method: string, params: unknown, observer?: CodexStartObserver) => Promise<T>
   attach: (threadId: string, handler: CodexThreadHandler) => () => void
-  /** 已经打开的对话带给盒子 MCP 的编号。没打开过返回 undefined */
-  loadedLink: (threadId: string) => string | undefined
-  markLoaded: (threadId: string, link: string) => void
+  /** 没打开过返回 undefined */
+  loadedThread: (threadId: string) => LoadedCodexThread | undefined
+  markLoaded: (threadId: string, thread: LoadedCodexThread) => void
   listModels: () => Promise<CodexHarnessModel[]>
   /** 提前开好的对话，拿走就归调用方。没有对得上的返回 null */
   takePrepared: (key: string) => Promise<{ threadId: string; link: string } | null>
@@ -83,6 +84,8 @@ export interface CodexTurnHost {
   approveBoxTool: CodexApprovalDeps['approveBoxTool']
   /** Codex 对话 id 定下来（或者换了）就存，盒子重启后靠它续上 */
   saveThread: (threadId: string) => Promise<void>
+  /** 这一轮按哪一档交给 Codex 的。交出去就改不了，中途调低要由调用方停掉这一轮 */
+  onModeApplied: (mode: CodexPermissionMode) => void
   /** 可以插话了 */
   onSteerable: (steer: CodexSteer) => void
   /** 这一轮说完了，不再收插话 */
@@ -147,9 +150,13 @@ function threadSettings(
   }
 }
 
+export function boxMcpKey({ boxMcp }: Pick<CodexThreadInput, 'boxMcp'>): string {
+  return JSON.stringify(boxMcp ?? null)
+}
+
 /** 模型和权限每一轮都会重新带上，只有这两项开了就改不了 */
-function preparedKey({ cwd, boxMcp }: CodexThreadInput): string {
-  return JSON.stringify([cwd, boxMcp ?? null])
+function preparedKey(input: CodexThreadInput): string {
+  return JSON.stringify([input.cwd, boxMcpKey(input)])
 }
 
 /**
@@ -171,10 +178,18 @@ async function openThread(
   input: CodexTurnInput,
   host: Pick<CodexTurnHost, 'saveThread' | 'onHistoryLost'>
 ): Promise<string> {
-  const loaded = input.threadId ? port.loadedLink(input.threadId) : undefined
+  const boxMcp = boxMcpKey(input)
+  const loaded = input.threadId ? port.loadedThread(input.threadId) : undefined
   if (input.threadId && loaded) {
-    updateClientLink(loaded, input.link)
-    return input.threadId
+    if (loaded.boxMcp === boxMcp) {
+      updateClientLink(loaded.link, input.link)
+      return input.threadId
+    }
+    // 重置了令牌、换了端口、服务刚打开：MCP 配置只在打开对话时读。先放手，Codex 才会按新配置重新打开
+    await port
+      .request('thread/unsubscribe', { threadId: input.threadId })
+      .catch((error: unknown) => console.warn('[Codex] 重新打开对话前没能放手:', error))
+    input.signal.throwIfAborted()
   }
 
   const ownLink = openClientLink()
@@ -187,7 +202,7 @@ async function openThread(
         input.signal.throwIfAborted()
       }
       updateClientLink(link, input.link)
-      port.markLoaded(threadId, link)
+      port.markLoaded(threadId, { link, boxMcp })
       retained = link === ownLink
       if (threadId !== input.threadId) await host.saveThread(threadId)
       return threadId
@@ -456,7 +471,9 @@ export async function runCodexTurn(
   signal.addEventListener('abort', interrupt)
 
   try {
-    const permissions = permissionsFor(input.mode())
+    const mode = input.mode()
+    const permissions = permissionsFor(mode)
+    host.onModeApplied(mode)
     const effort = effortFor(input.thinkingLevel, model)
     const starting = port
       .request<{ turn: CodexTurn }>(

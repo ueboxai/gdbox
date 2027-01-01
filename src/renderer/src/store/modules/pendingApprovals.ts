@@ -12,6 +12,7 @@ import { agentV3API } from '@renderer/api/agentV3'
  */
 export interface PendingApproval {
   sessionId: string
+  /** 这一次审批的编号，主进程现生成，和时间线上的工具调用对不上 */
   toolCallId: string
   toolName: string
   namespace: string
@@ -69,7 +70,7 @@ export const usePendingApprovalsStore = defineStore('pending-approvals', () => {
   /**
    * 收下一条待审批。
    *
-   * 按 toolCallId 去重：刷新后 `resendPendingApprovals` 会把同一条再发一遍，
+   * 按审批编号去重：刷新后 `resendPendingApprovals` 会把同一条再发一遍，
    * 不去重的话界面上会排出两张一模一样的确认框。
    */
   function enqueue(request: PendingApproval): void {

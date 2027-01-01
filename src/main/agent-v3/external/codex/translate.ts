@@ -9,12 +9,10 @@
 
 import type { PlanItem } from '../../../../shared/agentTurnReport'
 import { UPDATE_PLAN_TOOL_NAME } from '../../../../shared/agentTurnReport'
+import { BOX_MCP_SERVER } from '../../capabilities/mcp/clientLinks'
 import type { AgentV3Event } from '../../host/eventBridge'
 
 import type { CodexItem, CodexNotification, CodexTokenBreakdown, CodexTurn } from './protocol'
-
-/** 盒子自己的 MCP 服务在 Codex 那边的名字。它的工具直接用原名，不加 `mcp_` 前缀 */
-export const BOX_MCP_SERVER = 'gdbox'
 
 /** 工具输出只推最后一行，再快也没人看得清 */
 const PROGRESS_INTERVAL_MS = 500
@@ -70,6 +68,7 @@ export function toolCallsOf(item: CodexItem): ToolCall[] {
       return [
         {
           toolCallId: item.id,
+          // 盒子自己的工具直接用原名，不加 `mcp_` 前缀
           toolName:
             item.server === BOX_MCP_SERVER
               ? (item.tool ?? '')

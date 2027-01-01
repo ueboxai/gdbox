@@ -9,7 +9,12 @@ import type {
 import type { ToolResultMessage } from '@earendil-works/pi-ai'
 
 import { userSteerSignal } from '../host/steerQueue'
-import { effectiveRisk, isNotSubmitted, type UnrealAgentTool } from '../tools/defineTool'
+import {
+  effectiveRisk,
+  isNotSubmitted,
+  submissionNoteOf,
+  type UnrealAgentTool
+} from '../tools/defineTool'
 import { needsEditor } from '../tools/toolNames'
 import { steerStream } from './steerStream'
 
@@ -43,6 +48,9 @@ const MEDIA = new Set([
   'gen_tileset',
   'gen_voice'
 ])
+// 这几个自己在盘上记回执：同样的请求再来一次是接着查原来的任务或直接取现成文件，不会再扣一次。
+// 拦下来反而断了「中断后用相同参数再调一次」这条续查的路。
+const RECEIPTED = new Set(['gen_music', 'gen_sfx', 'generate_task_music', 'generate_sound_effect'])
 // 这些任务可能占用工程。允许交谈和独立查询，但直到拿到最终结果都不能再碰工程。
 const PROJECT_JOBS = new Set(['publish_playtest'])
 const SKIPPED = '用户已插话，这一步没有执行。请先读新消息，按最新要求重新判断，不要自动重试。'
@@ -108,6 +116,7 @@ export class InstantSteering {
         effectiveRisk(unrealBox, args) === 'safe'
       const project = PROJECT_JOBS.has(name)
       const media = MEDIA.has(name)
+      const once = media && !RECEIPTED.has(name)
       const run = (stop?: AbortSignal): Promise<Result> => tool.execute(id, args, stop, update)
       if (read) {
         const child = signal ? AbortSignal.any([signal, input]) : input
@@ -136,11 +145,13 @@ export class InstantSteering {
       }
       // 包括「刚拿到结果，模型总结时才插话」的窗口。编译等可重复操作不沿用计费限制。
       const entry = { name, args, input }
-      if (media) this.paid.push(entry)
+      if (once) this.paid.push(entry)
       const started = performance.now()
-      const work = run(signal).catch((error: unknown) => {
+      // 每次调用单独一个信号：任务号按它记（见 `submissionNoteOf`），共用一轮的信号会串到别的调用上
+      const own = signal ? AbortSignal.any([signal]) : new AbortController().signal
+      const work = run(own).catch((error: unknown) => {
         // 只放行明确没提交的失败。结果不明的继续拦，避免重复扣费。
-        if (media && isNotSubmitted(error)) this.paid.splice(this.paid.indexOf(entry), 1)
+        if (once && isNotSubmitted(error)) this.paid.splice(this.paid.indexOf(entry), 1)
         return failure(error)
       })
       const result = await untilInput(work, input)
@@ -151,6 +162,7 @@ export class InstantSteering {
       void work.then((final) => {
         job.ready = final
       })
+      const note = submissionNoteOf(own)
       return {
         content: [
           {
@@ -158,7 +170,8 @@ export class InstantSteering {
             text: `${name} 已转后台（${id}），尚未确认结果。不要重复提交或改参数重试。请先处理用户插话，结果会自动返回。`
           }
         ],
-        details: { backgroundToolCall: id }
+        // 任务号只留在记录里：盒子中途退出时靠它找回结果（见 `settleLostBackgroundJobs`）
+        details: { backgroundToolCall: id, ...(note ? { submitted: note } : {}) }
       }
     }
     return { ...tool, execute } as UnrealAgentTool<never>

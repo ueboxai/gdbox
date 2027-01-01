@@ -7,6 +7,7 @@ import {
   isUserAbort,
   planResume,
   repairPendingQuestions,
+  settleLostBackgroundJobs,
   trimDanglingToolCalls,
   trimForResume
 } from './resume'
@@ -247,6 +248,42 @@ describe('trimDanglingToolCalls', () => {
  * 盘上就留下一个没有结果的 toolCall。厂商要求两者配对，不补的话这条对话
  * 从此再也发不出消息，而「从断点继续」会回一句「上一轮已正常结束」。
  */
+describe('settleLostBackgroundJobs', () => {
+  const receipt = (details: object): AgentMessage =>
+    ({
+      role: 'toolResult',
+      toolCallId: 'v1',
+      toolName: 'generate_video',
+      content: [{ type: 'text', text: '已转后台，结果会自动返回' }],
+      details,
+      isError: false,
+      timestamp: 0
+    }) as unknown as AgentMessage
+  const text = (message: AgentMessage): string => JSON.stringify(message)
+
+  it('占位改成结果未知，带上提交时留下的任务号', () => {
+    const note = '用 resume_job_id=job-7 取回结果'
+    const [, settled] = settleLostBackgroundJobs([
+      user('做段视频'),
+      receipt({ backgroundToolCall: 'v1', submitted: note })
+    ])
+    expect(settled).toMatchObject({ toolCallId: 'v1', isError: true, details: undefined })
+    expect(text(settled)).toContain('结果未知')
+    expect(text(settled)).toContain('job-7')
+    expect(text(settled)).not.toContain('会自动返回，')
+  })
+
+  it('没有任务号时让模型先告诉用户', () => {
+    const [settled] = settleLostBackgroundJobs([receipt({ backgroundToolCall: 'v1' })])
+    expect(text(settled)).toContain('先告诉用户')
+  })
+
+  it('真结果不动，没有占位时原样返回同一个引用', () => {
+    const messages = [user('做段视频'), receipt({ path: 'a.mp4' })]
+    expect(settleLostBackgroundJobs(messages)).toBe(messages)
+  })
+})
+
 describe('repairPendingQuestions', () => {
   const askingUser = (id: string): AgentMessage =>
     ({

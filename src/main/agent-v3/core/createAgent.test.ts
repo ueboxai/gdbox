@@ -253,6 +253,23 @@ describe('resolveTools —— 动态工具过滤', () => {
       expect(names({ ...withQuestion, toolNames: ['ask_user'] })).toEqual([])
     })
 
+    // 云端工作台答不了提问：板子一展示整个任务就结束，写操作也一直被「参考方向尚未确认」挡着
+    it('云端工作台里不给参考板，提示词也不提，普通反问照给', () => {
+      vi.stubEnv('GDBOX_RUNNER_TOKEN', 't')
+      vi.stubEnv('GDBOX_SERVER_URL', 'http://127.0.0.1:1')
+      vi.stubEnv('GDBOX_MODEL_URL', 'http://127.0.0.1:1')
+      try {
+        const names = resolveTools(withQuestion).map((tool) => tool.name)
+        expect(names).not.toContain('present_reference_board')
+        expect(names).not.toContain('search_references')
+        expect(names).toEqual(expect.arrayContaining(['ask_user', 'update_plan']))
+        expect(buildSystemPrompt(withQuestion)).not.toContain('present_reference_board')
+      } finally {
+        vi.unstubAllEnvs()
+      }
+      expect(buildSystemPrompt(withQuestion)).toContain('present_reference_board')
+    })
+
     // 只读会话同样会遇到「你到底想问哪一层」，而且问一句什么都不改
     it('Ask 模式照给', () => {
       expect(hasAskUser({ ...withQuestion, mode: 'ask' })).toBe(true)

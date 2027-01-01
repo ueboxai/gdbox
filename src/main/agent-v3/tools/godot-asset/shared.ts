@@ -14,6 +14,7 @@ import { readSettings } from '../../../ai/store'
 import type { ProviderConfig } from '../../../ai/types'
 import type { Rgba } from '../../../godot/aigc/pixels'
 import { applyPalette, StyleStore, type StylePack } from '../../../godot/aigc/style'
+import { failedBeforeSubmit } from '../defineTool'
 
 export const projectPathInput = z
   .string()
@@ -115,8 +116,11 @@ export async function generateOneImage(request: {
   prompt: string
   referenceImages: string[]
   signal?: AbortSignal
+  /** 工具的 `ctx.markSubmission` */
+  markSubmission?: (submitted: boolean) => void
 }): Promise<{ data: Buffer; used: ModelUsed }> {
   const { provider, modelId } = await resolveImageBinding({ prompt: request.prompt })
+  request.markSubmission?.(true)
   const images = await generateImages({
     prompt: request.prompt,
     providerId: provider.id,
@@ -125,6 +129,9 @@ export async function generateOneImage(request: {
     aspectRatio: '1:1',
     ...(request.referenceImages.length ? { referenceImages: request.referenceImages } : {}),
     ...(request.signal ? { signal: request.signal } : {})
+  }).catch((error: unknown) => {
+    if (failedBeforeSubmit(error)) request.markSubmission?.(false)
+    throw error
   })
   const first = images[0]
   if (!first) throw new Error('生图服务没有返回图片。')

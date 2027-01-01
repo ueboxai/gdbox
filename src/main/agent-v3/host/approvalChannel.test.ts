@@ -45,6 +45,14 @@ function request(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
   }
 }
 
+/** 这个窗口最近收到的那张审批卡的编号 */
+function cardOf(sender: { send: ReturnType<typeof vi.fn> }): string {
+  const cards = sender.send.mock.calls.filter(
+    ([channel]) => channel === 'agent-v3:approval-required'
+  )
+  return (cards.at(-1)?.[1] as { toolCallId: string }).toolCallId
+}
+
 /** 回复一次审批：模拟渲染层点了按钮 */
 function reply(toolCallId: string, verdict: 'approve' | 'reject'): void {
   for (const handler of [...ipcHandlers]) {
@@ -78,7 +86,7 @@ describe('resendPendingApprovals', () => {
     expect(sender.send).toHaveBeenCalledTimes(2)
     expect(sender.send.mock.calls[1]).toEqual(sender.send.mock.calls[0])
 
-    reply('call-1', 'approve')
+    reply(cardOf(sender), 'approve')
     return expect(pending).resolves.toBe('approve')
   })
 
@@ -86,7 +94,7 @@ describe('resendPendingApprovals', () => {
     const sender = fakeSender(1)
     const pending = createApprovalRequester(sender as never)(request())
 
-    reply('call-1', 'reject')
+    reply(cardOf(sender), 'reject')
     await expect(pending).resolves.toBe('reject')
 
     expect(resendPendingApprovals(sender as never, ['session-1'])).toBe(0)
@@ -104,7 +112,7 @@ describe('resendPendingApprovals', () => {
     expect(resendPendingApprovals(stranger as never, ['session-1'])).toBe(0)
     expect(stranger.send).not.toHaveBeenCalled()
 
-    reply('call-1', 'reject')
+    reply(cardOf(owner), 'reject')
   })
 
   it('没有待审批时不发任何东西', () => {
@@ -137,19 +145,19 @@ describe('审批镜像', () => {
     const pending = createApprovalRequester(owner as never)(request())
     expect(viewer.send).toHaveBeenCalledWith(
       'agent-v3:approval-required',
-      expect.objectContaining({ toolCallId: 'call-1' })
+      expect.objectContaining({ toolCallId: cardOf(owner) })
     )
 
-    reply('call-1', 'approve')
+    reply(cardOf(owner), 'approve')
     await expect(pending).resolves.toBe('approve')
     expect(viewer.send).toHaveBeenLastCalledWith('agent-v3:approval-settled', {
       sessionId: 'session-1',
-      toolCallId: 'call-1',
+      toolCallId: cardOf(owner),
       verdict: 'approve'
     })
     expect(owner.send).toHaveBeenLastCalledWith(
       'agent-v3:approval-settled',
-      expect.objectContaining({ toolCallId: 'call-1' })
+      expect.objectContaining({ toolCallId: cardOf(owner) })
     )
   })
 
@@ -158,7 +166,7 @@ describe('审批镜像', () => {
     setApprovalMirrorResolver(() => [owner as never])
     void createApprovalRequester(owner as never)(request())
     expect(owner.send).toHaveBeenCalledTimes(1)
-    reply('call-1', 'reject')
+    reply(cardOf(owner), 'reject')
   })
 
   it('解析器出错就只发给发起窗口，不耽误这一次审批', async () => {
@@ -169,7 +177,7 @@ describe('审批镜像', () => {
     })
     const pending = createApprovalRequester(owner as never)(request())
     expect(owner.send).toHaveBeenCalledTimes(1)
-    reply('call-1', 'approve')
+    reply(cardOf(owner), 'approve')
     await expect(pending).resolves.toBe('approve')
     error.mockRestore()
   })
@@ -183,9 +191,30 @@ describe('审批镜像', () => {
     expect(resendPendingApprovalsTo(viewer as never, ['session-1'])).toBe(1)
     expect(viewer.send).toHaveBeenCalledWith(
       'agent-v3:approval-required',
-      expect.objectContaining({ toolCallId: 'call-1' })
+      expect.objectContaining({ toolCallId: cardOf(owner) })
     )
-    reply('call-1', 'reject')
+    reply(cardOf(owner), 'reject')
+  })
+})
+
+/** 有的厂商每轮都从同一个号开始编工具调用 id，两条对话会同时等在同一个号上 */
+describe('两次审批的工具调用 id 相同', () => {
+  it('各有各的编号，答一张不影响另一张', async () => {
+    const sender = fakeSender(1)
+    const ask = createApprovalRequester(sender as never)
+    const first = ask(request())
+    const firstCard = cardOf(sender)
+    const second = ask(request({ sessionId: 'session-2', toolName: 'run_shell_command' }))
+    const secondCard = cardOf(sender)
+    expect(secondCard).not.toBe(firstCard)
+
+    reply(firstCard, 'approve')
+    await expect(first).resolves.toBe('approve')
+    expect(resendPendingApprovals(sender as never, ['session-1', 'session-2'])).toBe(1)
+    expect(cardOf(sender)).toBe(secondCard)
+
+    reply(secondCard, 'reject')
+    await expect(second).resolves.toBe('reject')
   })
 })
 
@@ -200,13 +229,14 @@ describe('不限时的审批', () => {
     vi.useFakeTimers()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const settled = vi.fn()
-    const waiting = createApprovalRequester(sender() as never, null)(request()).then(settled)
+    const patient = sender()
+    const waiting = createApprovalRequester(patient as never, null)(request()).then(settled)
     const limited = createApprovalRequester(sender() as never)(request({ toolCallId: 'call-2' }))
     await vi.advanceTimersByTimeAsync(60 * 60_000)
     await expect(limited).resolves.toBe('reject')
     expect(settled).not.toHaveBeenCalled()
 
-    reply('call-1', 'approve')
+    reply(cardOf(patient), 'approve')
     await waiting
     expect(settled).toHaveBeenCalledWith('approve')
     warn.mockRestore()

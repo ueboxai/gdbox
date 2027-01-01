@@ -7,6 +7,7 @@ vi.mock('./hostStore', () => ({
 }))
 
 import { clientConfigPath, mergeClaudeCodeConfig, mergeCodexConfig } from './clientInstall'
+import { BOX_MCP_SERVER } from './clientLinks'
 
 const settings = { enabled: true, port: 8790, token: 'tok', includeMutating: true }
 
@@ -49,6 +50,10 @@ describe('写进 Codex 的 config.toml', () => {
       '[mcp_servers.godot-box]\nurl = "http://127.0.0.1:8790/"\n' +
         'http_headers = { Authorization = "Bearer tok" }\n'
     )
+  })
+
+  it('写进去的名字和盒子自己开 Codex 对话时带的是同一个，后者才盖得住', () => {
+    expect(mergeCodexConfig(null, settings)).toContain(`[mcp_servers.${BOX_MCP_SERVER}]`)
   })
 
   it('已有旧的 godot-box（含子表、带引号的写法）整段换掉，后面的表保留', () => {

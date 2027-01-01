@@ -58,6 +58,7 @@ export function createGenTilesetTool(
       '返回每块瓦片对应的图集坐标和预览图。自动套用工程风格；同名重出原地覆盖并备份。' +
       SPENDING_NOTE,
     input: Input,
+    tracksSubmission: true,
     execute: async (args, ctx) => {
       const projectDir = requireProjectDir(args.project_path)
       const style = (await styleStoreFor(projectDir, presetsDir)).get()
@@ -77,7 +78,12 @@ export function createGenTilesetTool(
         .join(' ')
 
       ctx.report({ text: `正在生成瓦片（${args.tiles.length} 块）…` })
-      const raw = await generateOneImage({ prompt, referenceImages, signal: ctx.signal })
+      const raw = await generateOneImage({
+        prompt,
+        referenceImages,
+        signal: ctx.signal,
+        markSubmission: ctx.markSubmission
+      })
 
       const assets = new ProjectAssets(projectDir)
       const name = ProjectAssets.slug(args.name)

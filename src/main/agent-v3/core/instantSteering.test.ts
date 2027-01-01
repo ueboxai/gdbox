@@ -172,7 +172,7 @@ describe('即时插话', () => {
   })
 
   it('后台计费任务只提交一次，允许连续插话，真实结果进原回执且只结束一次', async () => {
-    const music = controlled('generate_task_music')
+    const music = controlled('generate_video')
     const { agent, steer, faux, inputs, events, after } = setup([music.tool])
     faux.setResponses([
       call(music.tool.name),
@@ -285,6 +285,67 @@ describe('即时插话', () => {
     expect(agent.state.errorMessage).toBe('Operation aborted')
     task.release('late')
   })
+})
+
+describe('自己记回执的付费工具', () => {
+  it.each(['gen_music', 'gen_sfx'])('%s 插话后用相同参数再调，不拦', async (name) => {
+    let attempts = 0
+    const tool = defineTool({
+      name,
+      namespace: 'godot.asset',
+      description: name,
+      input: z.object({}),
+      execute: async () => {
+        if (++attempts > 1) return { text: '续查到了' }
+        throw new Error('音乐查询失败。任务已保存，继续同一请求可恢复查询。')
+      }
+    })
+    const { agent, steer, faux, inputs } = setup([tool])
+    faux.setResponses([
+      call(name, 'one'),
+      () => {
+        steer('接着查')
+        return fauxAssistantMessage('旧回答')
+      },
+      call(name, 'two'),
+      fauxAssistantMessage('完成')
+    ])
+    await agent.prompt('做首曲子')
+    expect(attempts).toBe(2)
+    expect(inputs.at(-1)).toContain('续查到了')
+  })
+})
+
+it('转后台的回执里留着任务号，不写进给模型的文字', async () => {
+  const done = Promise.withResolvers<{ text: string }>()
+  const tool = defineTool({
+    name: 'generate_video',
+    namespace: 'aigc',
+    description: 'generate_video',
+    input: z.object({}),
+    execute: (_args, ctx) => {
+      ctx.setAbortNote?.(() => '用 resume_job_id=job-7 取回结果')
+      return done.promise
+    }
+  })
+  const { agent, steer, faux, inputs } = setup([tool])
+  faux.setResponses([
+    call('generate_video'),
+    fauxAssistantMessage('在等'),
+    fauxAssistantMessage('好了')
+  ])
+  const run = agent.prompt('做段视频')
+  await vi.waitFor(() => expect(inputs).toHaveLength(1))
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  steer('进度如何')
+  await vi.waitFor(() => expect(inputs).toHaveLength(2))
+  const receipt = agent.state.messages.find((message) => message.role === 'toolResult')
+  expect(receipt).toMatchObject({
+    details: { backgroundToolCall: 'one', submitted: '用 resume_job_id=job-7 取回结果' }
+  })
+  expect(JSON.stringify((receipt as { content: unknown }).content)).not.toContain('job-7')
+  done.resolve({ text: 'a.mp4' })
+  await run
 })
 
 describe('付费工具失败后插话重试', () => {

@@ -65,6 +65,8 @@ export interface ActiveAgentRun {
   hooks?: HookEngine
   /** 这一轮由 Codex 跑时，插话走这里。这种轮次没有 `agent` */
   steerExternal?: CodexSteer
+  /** 用户改了这条对话的权限。Codex 一轮中途改不了权限，调低时靠它停掉这一轮 */
+  permissionChanged?: () => void
   /** 界面已收到中断失败，仍要防止另一轮接管这条尚未停止的对话。 */
   pendingStop?: CodexTurnResult['pendingStop']
 }

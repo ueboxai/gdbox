@@ -125,7 +125,7 @@ describe('CodexService', () => {
     const used = fakeCodex({ 'account/read': LOGGED_IN, 'model/list': MODELS })
     const service = serviceWith(used)
     await service.listModels()
-    service.markLoaded('t1', 'l1')
+    service.markLoaded('t1', { link: 'l1', boxMcp: '' })
     await vi.advanceTimersByTimeAsync(60 * 60_000)
     expect(used.kill).not.toHaveBeenCalled()
   })
@@ -143,7 +143,7 @@ describe('CodexService', () => {
     await service.prepare('b', second, {})
     expect(clientLinkState(first)).toBeUndefined()
     const loaded = openClientLink()
-    service.markLoaded('active', loaded)
+    service.markLoaded('active', { link: loaded, boxMcp: '' })
     await service.shutdown()
     expect(clientLinkState(second)).toBeUndefined()
     expect(clientLinkState(loaded)).toBeUndefined()
@@ -204,7 +204,7 @@ describe('CodexService', () => {
     const codex = fakeCodex()
     const service = serviceWith(codex)
     await service.request('ping', {})
-    service.markLoaded('mine', 'link')
+    service.markLoaded('mine', { link: 'link', boxMcp: '' })
     service.attach('mine', handler())()
     for (const threadId of ['other', 'mine', 'mine']) {
       codex.push({ method: 'turn/started', params: { threadId, turn: { id: 'late' } } })
@@ -222,7 +222,7 @@ describe('CodexService', () => {
       vi.useFakeTimers()
       const codex = fakeCodex()
       const service = serviceWith(codex)
-      service.markLoaded('t', openClientLink())
+      service.markLoaded('t', { link: openClientLink(), boxMcp: '' })
       const first = service.request('turn/start', { threadId: 't' })
       const expired = expect(first).rejects.toThrow('timed out')
       await vi.advanceTimersByTimeAsync(120_000)
@@ -233,6 +233,7 @@ describe('CodexService', () => {
         requestQuestion: vi.fn(),
         approveBoxTool: vi.fn(),
         saveThread: vi.fn(),
+        onModeApplied: vi.fn(),
         onSteerable: vi.fn(),
         onEnding: vi.fn(),
         onHistoryLost: vi.fn()
@@ -293,7 +294,7 @@ describe('CodexService', () => {
       vi.useFakeTimers()
       const codex = fakeCodex({ 'turn/interrupt': new Error('refused') })
       const service = serviceWith(codex)
-      service.markLoaded('t', openClientLink())
+      service.markLoaded('t', { link: openClientLink(), boxMcp: '' })
       const controller = new AbortController()
       const emit = vi.fn()
       const work = runCodexTurn(
@@ -316,6 +317,7 @@ describe('CodexService', () => {
           requestQuestion: vi.fn(),
           approveBoxTool: vi.fn(),
           saveThread: vi.fn(),
+          onModeApplied: vi.fn(),
           onSteerable: vi.fn(),
           onEnding: vi.fn(),
           onHistoryLost: vi.fn()
@@ -364,13 +366,14 @@ describe('CodexService', () => {
         previous === 'refused' ? { 'turn/interrupt': new Error('refused') } : {}
       )
       const service = serviceWith(codex)
-      service.markLoaded('t', openClientLink())
+      service.markLoaded('t', { link: openClientLink(), boxMcp: '' })
       const host = {
         emit: vi.fn(),
         requestApproval: vi.fn(),
         requestQuestion: vi.fn(),
         approveBoxTool: vi.fn(),
         saveThread: vi.fn(),
+        onModeApplied: vi.fn(),
         onSteerable: vi.fn(),
         onEnding: vi.fn(),
         onHistoryLost: vi.fn()
@@ -469,10 +472,10 @@ describe('CodexService', () => {
     await service.request('ping', {})
     const running = handler()
     service.attach('t1', running)
-    service.markLoaded('t1', 'l1')
+    service.markLoaded('t1', { link: 'l1', boxMcp: '' })
     codex.exit('crashed')
     expect(running.onExit).toHaveBeenCalledOnce()
-    expect(service.loadedLink('t1')).toBeUndefined()
+    expect(service.loadedThread('t1')).toBeUndefined()
     await service.request('ping', {})
     expect(codex.spawn).toHaveBeenCalledTimes(2)
     await service.shutdown()

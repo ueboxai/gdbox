@@ -84,6 +84,7 @@ export type AgentRunSignal =
   | {
       type: 'approval'
       sessionId: string
+      /** 这一次审批的编号，答复时原样带回（见 `approvalChannel.ts`） */
       toolCallId: string
       toolName: string
       risk: string

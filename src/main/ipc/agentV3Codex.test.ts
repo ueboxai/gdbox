@@ -76,7 +76,7 @@ const MODEL = { providerId: 'codex-cli', modelId: 'gpt-x' }
 function start(
   args: Record<string, unknown> = {},
   scope: Partial<SessionProjectScope> = {},
-  mode: CodexPermissionMode = 'ask'
+  mode: CodexPermissionMode | (() => CodexPermissionMode) = 'ask'
 ): { run: ActiveAgentRun; sent: () => unknown[]; result: Promise<unknown> } {
   const send = vi.fn()
   const run = { controller: new AbortController() } as unknown as ActiveAgentRun
@@ -89,7 +89,7 @@ function start(
       { sessionId: 's1', prompt: '你好', sessionModel: MODEL, ...args } as never,
       scope as SessionProjectScope,
       run,
-      () => mode,
+      typeof mode === 'function' ? mode : () => mode,
       new Set()
     )
   }
@@ -277,6 +277,29 @@ describe('executeCodex', () => {
     await drained.promise
     expect(mock.release).toHaveBeenCalledOnce()
     expect(current.sent()).toContain('agent-v3:released')
+  })
+
+  it.each([
+    ['yolo', 'read-only', true],
+    ['yolo', 'auto-edit', true],
+    ['auto-edit', 'ask', true],
+    ['ask', 'read-only', false],
+    ['ask', 'yolo', false]
+  ] as const)('一轮跑到一半从 %s 换成 %s：停下 = %s', async (from, to, stops) => {
+    let mode: CodexPermissionMode = from
+    mock.run.mockImplementationOnce(async (_port, input: CodexTurnInput, host: CodexTurnHost) => {
+      host.onModeApplied(input.mode())
+      mode = to
+      current.run.permissionChanged?.()
+      current.run.permissionChanged?.()
+      return { stopped: input.signal.aborted }
+    })
+    const current = start({}, {}, () => mode)
+    await current.result
+    expect(current.run.controller.signal.aborted).toBe(stops)
+    expect(current.sent().filter((channel) => channel === 'agent-v3:notice')).toHaveLength(
+      stops ? 1 : 0
+    )
   })
 
   it('没装 Codex 按码报错；停止不算出错', async () => {

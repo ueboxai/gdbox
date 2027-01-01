@@ -6,6 +6,8 @@
  * 但**不中断** —— 用户可以同时 steer 插话改方向。
  */
 
+import { randomUUID } from 'node:crypto'
+
 import { ipcMain, type WebContents } from 'electron'
 
 import type { ApprovalRequest, ApprovalVerdict } from '../core/approval'
@@ -30,6 +32,7 @@ export function setApprovalTimeoutMs(ms: number): void {
 }
 
 interface ReplyPayload {
+  /** 见 `ApprovalPayload.toolCallId` */
   toolCallId: string
   verdict: ApprovalVerdict
 }
@@ -37,6 +40,11 @@ interface ReplyPayload {
 /** 发给渲染层的那条审批请求，原样留一份好补发 */
 interface ApprovalPayload {
   sessionId: string
+  /**
+   * **这一次审批的编号**，不是厂商给的工具调用 id：有的厂商每轮都从同一个号开始编，
+   * 两条对话会同时等在同一个号上，点一下就把两个都批了。收到的人一律原样带回来。
+   * 字段名沿用旧的，已经装出去的手机端认它。
+   */
   toolCallId: string
   toolName: string
   namespace: string
@@ -51,7 +59,7 @@ interface ApprovalPayload {
 }
 
 /**
- * 还等着用户点的审批：toolCallId -> 请求本身。
+ * 还等着用户点的审批：审批编号 -> 请求本身。
  *
  * 存这一份是为了**刷新页面之后能补发**。agent 跑在主进程，刷新只重启了界面 ——
  * 但弹窗和它的状态是渲染层的，一起没了，而主进程这边还阻塞在 `beforeToolCall`
@@ -130,7 +138,7 @@ export function resendPendingApprovals(sender: WebContents, sessionIds: readonly
 /**
  * 构造发给 `createUnrealAgent` 的 `requestApproval`。
  *
- * 用 toolCallId 匹配而不是 ipcMain.once —— `toolExecution: 'parallel'` 下
+ * 按每次现生成的审批编号匹配而不是 ipcMain.once —— `toolExecution: 'parallel'` 下
  * 可能同时有多个审批在等，once 会串线。V2 的 token 刷新握手就踩过这个坑。
  */
 export function createApprovalRequester(
@@ -145,6 +153,7 @@ export function createApprovalRequester(
         return
       }
 
+      const approvalId = randomUUID()
       let settled = false
       const finish = (verdict: ApprovalVerdict): void => {
         if (settled) return
@@ -153,17 +162,17 @@ export function createApprovalRequester(
         ipcMain.removeListener(REPLY_CHANNEL, handler)
         signal?.removeEventListener('abort', onAbort)
         if (timeoutMs === null) sender.off('destroyed', onAbort)
-        pendingApprovals.delete(req.toolCallId)
+        pendingApprovals.delete(approvalId)
         // 语音前台可能正把这个确认念给用户听。不说一声的话，用户在界面上点完了，
         // 语音那边还在等一个已经不存在的确认
         notifyAgentRun({
           type: 'approval-settled',
           sessionId: req.sessionId,
-          toolCallId: req.toolCallId
+          toolCallId: approvalId
         })
         // 反过来也一样：用户口头批了（语音那条路直接回传），屏幕上那个确认框
         // 还开着，他再点一下等于对一个已经不存在的审批表态。告诉界面收掉它
-        const outcome = { sessionId: req.sessionId, toolCallId: req.toolCallId, verdict }
+        const outcome = { sessionId: req.sessionId, toolCallId: approvalId, verdict }
         if (!sender.isDestroyed()) sender.send('agent-v3:approval-settled', outcome)
         // 另一个窗口里那份也得收掉，否则用户在这边点完，那边还开着
         for (const mirror of mirrorsOf(req.sessionId, sender.id)) {
@@ -174,7 +183,7 @@ export function createApprovalRequester(
 
       const handler = (_event: Electron.IpcMainEvent, payload: ReplyPayload): void => {
         // 只处理本次调用的回复，其他并发审批的回复留给它们自己的监听器
-        if (payload?.toolCallId !== req.toolCallId) return
+        if (payload?.toolCallId !== approvalId) return
         finish(payload.verdict)
       }
 
@@ -195,7 +204,7 @@ export function createApprovalRequester(
 
       const payload: ApprovalPayload = {
         sessionId: req.sessionId,
-        toolCallId: req.toolCallId,
+        toolCallId: approvalId,
         toolName: req.toolName,
         namespace: req.namespace,
         risk: req.risk,
@@ -204,7 +213,7 @@ export function createApprovalRequester(
         allowForever: req.allowForever,
         ...(req.scope ? { scope: req.scope } : {})
       }
-      pendingApprovals.set(req.toolCallId, { senderId: sender.id, payload })
+      pendingApprovals.set(approvalId, { senderId: sender.id, payload })
       sender.send('agent-v3:approval-required', payload)
       for (const mirror of mirrorsOf(req.sessionId, sender.id)) {
         mirror.send('agent-v3:approval-required', payload)
@@ -219,7 +228,7 @@ export function createApprovalRequester(
       notifyAgentRun({
         type: 'approval',
         sessionId: req.sessionId,
-        toolCallId: req.toolCallId,
+        toolCallId: approvalId,
         toolName: req.toolName,
         risk: req.risk,
         allowAlways: req.allowAlways,

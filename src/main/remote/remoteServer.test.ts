@@ -838,6 +838,30 @@ describe('RemoteServer', () => {
     expect(idle.live?.toolsRunning).toBe(0)
   })
 
+  it('参考板的提问手机答不了，按下去也不会传给那一轮', async () => {
+    const token = await pair('operate')
+    const questions = [
+      {
+        header: '参考',
+        question: '选方向',
+        multiSelect: true,
+        options: [],
+        referenceBoard: { title: '选方向', items: [] }
+      }
+    ]
+    emit({ type: 'question', sessionId: 'agent-1', toolCallId: 'board', questions })
+    await vi.waitFor(async () => {
+      const chat = (await (await get('/rc/chats/chat1', token)).json()) as { pending: unknown[] }
+      expect(chat.pending).toHaveLength(1)
+    })
+    sendCommand.mockClear()
+    for (const action of ['accept', 'decline']) {
+      const body = { toolCallId: 'board', action, answers: [''] }
+      expect((await post('/rc/chats/chat1/question', token, body)).status).toBe(409)
+    }
+    expect(sendCommand).not.toHaveBeenCalled()
+  })
+
   it('提问：倒计时的时刻推给手机，有人开始答就撤掉；答完把每一问的结果推过去并留在这一轮里', async () => {
     const token = await pair('operate')
     const ws = new WebSocket(`ws://127.0.0.1:${server.port}/rc/events`)

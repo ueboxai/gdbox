@@ -7,6 +7,14 @@
 
 import { randomUUID } from 'node:crypto'
 
+/**
+ * 盒子的对外 MCP 在客户端配置里的名字。
+ *
+ * 写进用户配置的那条和盒子自己开 Codex 对话时带的那条必须同名：同名才会盖住用户配置里的，
+ * 不同名两条一起生效，没带编号、不走盒子审批的那条就绕过去了。
+ */
+export const BOX_MCP_SERVER = 'godot-box'
+
 /** 编号放在这个请求头里，只在初始化请求上读 */
 export const CLIENT_LINK_HEADER = 'x-unreal-box-link'
 
