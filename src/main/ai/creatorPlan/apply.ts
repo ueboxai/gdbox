@@ -8,6 +8,7 @@
  *   脱离套餐（渲染层改绑定时不带 source），重新导入也不会覆盖它。
  * - 导入时默认只接管「没绑的」和「本来就由套餐管着的」角色；用户手动配过的，
  *   要在预览里自己勾上才会被换掉。
+ * - 连接之后套餐新增的角色，用户那一项空着就自动接上（`bindNewRoles`），不用重新导入。
  * - 被接管的角色原来绑的是什么，记在套餐自己的状态文件里（`planState.ts`），
  *   不往 models.json 里塞；断开时照着还原。
  */
@@ -220,7 +221,7 @@ const str = (value: unknown): string | undefined =>
  * - video / model3d / music：Provider 上的 `uebox-tasks`（见 PLAN_PROVIDER_EXTRA）
  * - realtime / tts：音色取清单（realtime 取第一个，tts 取 default_voice）；tts 的单次字数上限
  *   写进 ttsMaxInputChars，渲染层按它切段
- * - stt / search / judge：按来源 id（`isPlanProvider`）选分支，模型上不用额外字段
+ * - stt / search / judge：按来源 id（`isPlanProvider`）选分支；judge 另记能不能收图片
  */
 const MODEL_OF_KIND: Readonly<
   Record<ProviderKind, (spec: PlanRoleSpec) => Omit<ModelConfig, 'id' | 'displayName'>>
@@ -251,7 +252,7 @@ const MODEL_OF_KIND: Readonly<
   },
   stt: () => ({}),
   search: () => ({}),
-  judge: () => ({}),
+  judge: (spec: PlanRoleSpec) => (spec.supports_images === true ? { supportsVision: true } : {}),
   rerank: () => ({})
 })
 
@@ -825,9 +826,99 @@ export function releaseDroppedRoles(
 }
 
 /**
+ * 套餐给这个用户提供过、不再自动接的角色。没有记录（这个功能之前连接的）就从清单缓存推：
+ * 导入过的，缓存和这次清单里有的都算提供过 —— 空着的分不清是没勾还是后来才有，按没勾算。
+ * 判定例外：这个功能之前套餐从没给过它，一定是新的。
+ */
+export function offeredRolesOf(
+  state: {
+    offeredRoles?: readonly ModelRole[]
+    originals: OriginalBindings
+    manifest: CreatorPlanManifest | null
+  },
+  manifest: CreatorPlanManifest
+): ModelRole[] {
+  if (state.offeredRoles) return [...state.offeredRoles]
+  const imported =
+    Object.keys(state.originals).length > 0 || planHasQuota(state.manifest?.plan?.status)
+  if (!imported) return []
+  const offered = new Set([
+    ...offeredRoles(manifest),
+    ...(state.manifest ? offeredRoles(state.manifest) : [])
+  ])
+  offered.delete('judge')
+  return [...offered]
+}
+
+/** 清单这次提供、用户能接的角色。没有额度时不算提供：导入预览里默认也不勾 */
+export function offeredRoles(manifest: CreatorPlanManifest): ModelRole[] {
+  return planHasQuota(manifest.plan?.status)
+    ? (Object.keys(bindableRoleSpecs(manifest)) as ModelRole[])
+    : []
+}
+
+/**
+ * 清单刷新后的「提供过」。套餐收回了还在它手里的角色，就不再算提供过：
+ * 那不是用户取消的，以后重新提供时照样自动接上。
+ */
+export function nextOfferedRoles(
+  offered: readonly ModelRole[],
+  settings: AiProviderSettings,
+  manifest: CreatorPlanManifest
+): ModelRole[] {
+  if (!isLivePlan(manifest)) return [...offered]
+  const current = offeredRoles(manifest)
+  const withdrawn = (role: ModelRole): boolean =>
+    !current.includes(role) && settings.roles[role]?.source === 'plan'
+  return [...new Set([...offered.filter((role) => !withdrawn(role)), ...current])]
+}
+
+/**
+ * 套餐新增的角色自动接上：没提供过、用户那一项空着、有额度时才接。
+ * 单独计价的模型不接，那要用户在导入预览里接受价格。
+ * 没变化时原样返回同一个对象。
+ */
+export function bindNewRoles(
+  settings: AiProviderSettings,
+  manifest: CreatorPlanManifest,
+  offered: readonly ModelRole[]
+): AiProviderSettings {
+  const apiKey = settings.providers.find((p) => isPlanProvider(p.id))?.apiKey
+  if (!apiKey) return settings
+  const fresh = offeredRoles(manifest).filter(
+    (role) => !offered.includes(role) && !settings.roles[role]
+  )
+  if (fresh.length === 0) return settings
+
+  const specs = bindableRoleSpecs(manifest)
+  const slots = planSlots(manifest)
+  const available = planProviders(manifest, apiKey)
+  const providers = [...settings.providers]
+  const roles: RoleBindings = { ...settings.roles }
+  let changed = false
+  for (const role of fresh) {
+    const modelId = specs[role]!.model
+    const source = available.find((p) => p.id === slotIdOf(slots, ROLE_KIND[role], modelId))
+    const model = source?.models.find((m) => m.id === modelId)
+    if (!source || !model || source.headers?.[PLAN_PRICING_HEADER]) continue
+    const index = providers.findIndex((p) => p.id === source.id)
+    if (index === -1) providers.push(source)
+    else if (!providers[index].models.some((m) => m.id === modelId)) {
+      providers[index] = {
+        ...providers[index],
+        models: [...providers[index].models, model]
+      }
+    }
+    roles[role] = { providerId: source.id, modelId, source: 'plan' }
+    changed = true
+  }
+  return changed ? { ...settings, providers, roles } : settings
+}
+
+/**
  * 清单刷新后更新套餐来源里各模型的能力（能力只升不降，服务端后台换模型时会变）。
  *
- * 只改已有的模型，不增不删：增删角色是用户在「重新导入」里做的决定；
+ * 只改已有的模型，不增不删：套餐新增的角色由 bindNewRoles 接；
  * 订阅失效时清单的 roles 全是 null，这里要是跟着删，来源一没，连接也就没了。
  * 口子有两个，都只在订阅生效时开：套餐明确不再给某个角色（releaseDroppedRoles），
  * 清单 `models` 增删了模型（syncPlanModels）。

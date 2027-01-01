@@ -18,6 +18,7 @@ import type { AgentQuestion, AgentQuestionAction } from '@core/shared/agentQuest
 import type { EditorSnapshotCaptureResult } from '@core/shared/editorSnapshot'
 import type { PmResponse } from '@core/shared/pmContract'
 import { unwrapResult } from '@renderer/common/utils'
+import type { FrameCommand, FrameState } from '@core/shared/referencePlayback'
 import { toSessionProjectPayload } from '@renderer/views/Assistant/composables/sessionProjectBinding'
 
 /** agent 运行过程中推给界面的事件。与主进程 host/eventBridge.ts 的投影一一对应 */
@@ -127,6 +128,14 @@ export interface AgentV3SkillSummary {
 }
 
 export const agentV3API = {
+  async openReference(url: string): Promise<void> {
+    unwrapResult({ ...(await window.api.shell.openExternal(url)), data: undefined })
+  },
+
+  async referencePlayer(command: FrameCommand): Promise<FrameState | null> {
+    const result = await window.api.agentV3.referencePlayer(command)
+    return unwrapResult({ ...result, data: result.success ? result.data : null })
+  },
   execute(args: {
     sessionId: string
     prompt: string

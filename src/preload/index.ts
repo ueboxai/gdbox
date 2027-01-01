@@ -1453,6 +1453,20 @@ const api = {
     }): void => {
       ipcRenderer.send('agent-v3:question-reply', args)
     },
+    referencePlayer: (command: import('../shared/referencePlayback').FrameCommand) =>
+      ipcRenderer.invoke('agent-v3:reference-player', command),
+    referenceWorkspace: (request: import('../shared/referenceBoard').WorkspaceRequest) =>
+      ipcRenderer.invoke('agent-v3:reference-workspace', request),
+    onReferenceProgress: (
+      listener: (progress: import('../shared/referenceGeneration').GenerationProgress) => void
+    ) => {
+      const receive = (
+        _event: Electron.IpcRendererEvent,
+        data: import('../shared/referenceGeneration').GenerationProgress
+      ): void => listener(data)
+      ipcRenderer.on('agent-v3:reference-progress', receive)
+      return () => ipcRenderer.removeListener('agent-v3:reference-progress', receive)
+    },
     /** 用户开始答提问卡片了：撤掉「全部权限」档的自动作答倒计时，一直等他答完 */
     holdQuestion: (args: { toolCallId: string }): void => {
       ipcRenderer.send('agent-v3:question-hold', args)

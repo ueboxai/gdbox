@@ -7,6 +7,8 @@
  * 而漏掉的那一处表现是「卡片上少了一个选项」——没有报错，只是用户少了个出路。
  */
 
+import type { ReferenceBoard } from './referenceBoard'
+
 export interface AgentQuestionOption {
   /** 选项标题，1~5 个词 */
   label: string
@@ -15,6 +17,8 @@ export interface AgentQuestionOption {
 }
 
 export interface AgentQuestion {
+  /** Desktop-only visual choice. The ordinary ask_user schema cannot create a board. */
+  referenceBoard?: ReferenceBoard
   /** 卡片上的短标签，不超过 12 个字符 */
   header: string
   question: string

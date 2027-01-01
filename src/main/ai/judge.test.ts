@@ -263,6 +263,7 @@ describe('Jev 1.14 实验能力', () => {
     expect(findCatalogEntry('typesafe')?.models.map((model) => model.id)).toEqual([
       'jev-latest',
       'jev-preview',
+      'jev-1.16.0',
       'jev-1.14.0',
       'jev-1.13.0'
     ])
@@ -345,6 +346,43 @@ describe('Jev 1.14 实验能力', () => {
     ).toBe('true')
     expect(await judge('x'.repeat(262_001), q, { longContext: true, onError })).toBeNull()
     expect(fetcher).toHaveBeenCalledOnce()
+  })
+
+  it('套餐清单说能看图时按套餐协议发图片，不带 TypeSafe 的请求头', async () => {
+    const plan = {
+      ...provider,
+      id: 'creator-plan-judge',
+      models: [{ id: 'uebox-judge', displayName: 'Box-Judge', supportsVision: true }]
+    }
+    const fetcher = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(
+      async () =>
+        new Response(
+          JSON.stringify({ answers: { q: { type: 'boolean', value: true, probability: 0.9 } } })
+        )
+    )
+    vi.stubGlobal('fetch', fetcher)
+    const q = { q: { type: 'noul' as const, instructions: 'Snow in `photo`?' } }
+    const result = await requestJudgement(
+      plan,
+      'uebox-judge',
+      { photo: 'image-reference' },
+      q,
+      undefined,
+      undefined,
+      { assets }
+    )
+    expect(result.answers.q).toEqual({ type: 'noul', noul: 0.9 })
+    const init = fetcher.mock.calls[0][1]
+    expect(JSON.parse(init.body as string)).toEqual({
+      model: 'uebox-judge',
+      state: '{"photo":"image-reference"}',
+      questions: { q: { type: 'boolean', instructions: 'Snow in `photo`?' } },
+      images: { 'image-reference': { format: 'png', data: assets['image-reference'].data_base64 } }
+    })
+    expect(new Headers(init.headers).has('TypeSafe-Danger-Zone-Images')).toBe(false)
+    await expect(
+      requestJudgement(plan, 'uebox-judge', 'x', q, undefined, undefined, { longContext: true })
+    ).rejects.toThrow('套餐判定接口不支持')
   })
 
   it.each([{ assets }, { longContext: true }, { assets, longContext: true }])(

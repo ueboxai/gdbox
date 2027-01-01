@@ -133,6 +133,60 @@ const ENGINES = [
   }
 ] as const
 
+/** 必应图片正常 1 秒左右出图。第一次等不到就重开，不必把整段等待用完 */
+const FIRST_IMAGE_TIMEOUT_MS = 4_000
+
+interface BrowserSearchOptions {
+  resultTimeoutMs?: number
+  preferEngine?: string
+  media?: 'image' | 'video'
+}
+
+// Only the visual search tool opts in. Use the same anonymous window, serialization, timeout
+// and challenge handling as text search. Never interpolate the query into page JavaScript.
+const VISUAL_ENGINES = {
+  image: {
+    id: 'bing-images',
+    url: (query: string) =>
+      `https://www.bing.com/images/search?q=${encodeURIComponent(query)}&safesearch=Strict&first=1`,
+    extract: `(() => {
+      const out = []
+      for (const link of document.querySelectorAll('a.iusc[m]')) {
+        try {
+          const data = JSON.parse(link.getAttribute('m'))
+          if (!data.purl || !data.murl) continue
+          out.push({ url: data.purl, title: data.t || link.querySelector('img')?.alt || '',
+            snippet: data.desc || '', previews: [data.murl, data.turl].filter(Boolean) })
+        } catch { continue }
+        if (out.length >= 40) break
+      }
+      return out
+    })()`
+  },
+  video: {
+    id: 'bilibili',
+    url: (query: string) =>
+      `https://search.bilibili.com/video?keyword=${encodeURIComponent(query)}`,
+    extract: `(() => {
+      const out = new Map()
+      for (const link of document.querySelectorAll('a[href*="/video/BV"]')) {
+        const source = new URL(link.href)
+        if (source.hostname !== 'www.bilibili.com') continue
+        const card = link.closest('.bili-video-card, .video-item') || link
+        const name = card.querySelector('h3, .title')
+        const title = (name?.title || name?.textContent || link.title || link.innerText || '').trim()
+        if (!title) continue
+        const img = card.querySelector('img')
+        const cover = img?.getAttribute('data-src') || img?.currentSrc || img?.src
+        const url = source.origin + source.pathname
+        out.set(url, { url, title, snippet: '', previews: cover ? [new URL(cover, location.href).href] : [] })
+        if (out.size >= 20) break
+      }
+      return [...out.values()]
+    })()`
+  }
+}
+
 export interface BrowserSearchResult {
   success: boolean
   items?: WebSearchItem[]
@@ -245,12 +299,25 @@ async function waitForResults(
 
 async function searchOnEngine(
   window: BrowserWindow,
-  engine: (typeof ENGINES)[number],
+  engine: { id: string; url: (query: string) => string; extract: string },
   query: string,
   timeoutMs: number
 ): Promise<{ items: WebSearchItem[]; challenged: boolean }> {
   await Promise.race([
-    window.webContents.loadURL(engine.url(query)),
+    window.webContents.loadURL(engine.url(query)).catch((error: unknown) => {
+      // Bing Images may replace its initial navigation to add viewport dimensions. Only keep
+      // polling when Chromium actually committed the same search, never a previous query.
+      if (engine.id === 'bing-images' && (error as { code?: string }).code === 'ERR_ABORTED') {
+        const current = new URL(window.webContents.getURL())
+        if (
+          current.hostname === 'www.bing.com' &&
+          current.pathname === '/images/search' &&
+          current.searchParams.get('q') === query
+        )
+          return
+      }
+      throw error
+    }),
     sleep(NAV_TIMEOUT_MS).then(() => Promise.reject(new Error(`打开 ${engine.id} 超时`)))
   ])
   return await waitForResults(window, engine.extract, timeoutMs)
@@ -279,7 +346,7 @@ let queue: Promise<unknown> = Promise.resolve()
 export async function searchViaBrowser(
   query: string,
   limit: number,
-  options: { resultTimeoutMs?: number; preferEngine?: string } = {}
+  options: BrowserSearchOptions = {}
 ): Promise<BrowserSearchResult> {
   const run = queue.then(() => runSearch(query, limit, options))
   queue = run.catch(() => undefined)
@@ -297,7 +364,7 @@ export async function searchViaBrowser(
 async function runSearch(
   query: string,
   limit: number,
-  options: { resultTimeoutMs?: number; preferEngine?: string }
+  options: BrowserSearchOptions
 ): Promise<BrowserSearchResult> {
   const timeoutMs = options.resultTimeoutMs ?? RESULT_TIMEOUT_MS
   const window = ensureWindow()
@@ -311,11 +378,20 @@ async function runSearch(
       )
     : ENGINES
 
+  const media = options.media && !/site:/i.test(query) ? options.media : undefined
+  const engines = media ? [VISUAL_ENGINES[media], ...ordered] : ordered
   try {
-    for (const engine of ordered) {
+    for (const engine of engines) {
       let outcome: { items: WebSearchItem[]; challenged: boolean }
       try {
-        outcome = await searchOnEngine(window, engine, query, timeoutMs)
+        const term = media === 'video' && engine.id !== 'bilibili' ? query + ' video' : query
+        // 必应图片在全新的窗口里，第一次打开经常回「没有结果」，同一个词再开一次就有了
+        const image = engine.id === VISUAL_ENGINES.image.id
+        const firstTry = image ? Math.min(timeoutMs, FIRST_IMAGE_TIMEOUT_MS) : timeoutMs
+        outcome = await searchOnEngine(window, engine, term, firstTry)
+        if (image && !outcome.items.length && !outcome.challenged) {
+          outcome = await searchOnEngine(window, engine, term, timeoutMs)
+        }
       } catch (error) {
         failures.push(`${engine.id}：${error instanceof Error ? error.message : String(error)}`)
         continue
@@ -330,7 +406,7 @@ async function runSearch(
 
     return {
       success: false,
-      error: `${ENGINES.length} 个搜索站都没拿到结果（${failures.join('；')}）。`
+      error: `${engines.length} 个搜索站都没拿到结果（${failures.join('；')}）。`
     }
   } finally {
     scheduleIdleClose()

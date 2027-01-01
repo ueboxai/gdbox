@@ -239,6 +239,20 @@ describe('resolveTools —— 动态工具过滤', () => {
       expect(hasAskUser(withQuestion)).toBe(true)
     })
 
+    it('参考工作流仅在有提问通道的桌面主会话中可用，遵守工具白名单和联网开关', () => {
+      const names = (ctx: Parameters<typeof resolveTools>[0]): string[] =>
+        resolveTools(ctx)
+          .map((tool) => tool.name)
+          .filter((name) => ['present_reference_board', 'search_references'].includes(name))
+      expect(names(withQuestion)).toEqual(['search_references', 'present_reference_board'])
+      expect(names({ ...withQuestion, isSubAgent: true })).toEqual([])
+      expect(names({ ...withQuestion, externalClient: true })).toEqual([])
+      expect(names({ ...withQuestion, disabledToolNames: ['web_search'] })).toEqual([
+        'present_reference_board'
+      ])
+      expect(names({ ...withQuestion, toolNames: ['ask_user'] })).toEqual([])
+    })
+
     // 只读会话同样会遇到「你到底想问哪一层」，而且问一句什么都不改
     it('Ask 模式照给', () => {
       expect(hasAskUser({ ...withQuestion, mode: 'ask' })).toBe(true)

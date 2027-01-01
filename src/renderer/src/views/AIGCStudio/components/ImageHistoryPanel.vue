@@ -3,6 +3,8 @@ import AppDropdown from '@renderer/components/AppDropdown.vue'
 import AppMenu from '@renderer/components/AppMenu.vue'
 import AppMenuItem from '@renderer/components/AppMenuItem.vue'
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useReferenceWorkspace } from '@renderer/store/modules/referenceWorkspace'
 import { useI18n } from 'vue-i18n'
 import {
   PhCheckCircle,
@@ -286,7 +288,26 @@ function toggleViewMode() {
  * 「填回参数 / 下载」只是快捷方式，不从清单里去掉 ——
  * 找不到就点「⋯」，这条规则要在哪儿都成立。
  */
-function runCardAction(key: ImageTaskActionKey, task: ImageGenerationTask | null): void {
+const router = useRouter()
+async function addToBoard(task: ImageGenerationTask): Promise<void> {
+  if (!task.localPaths?.length) return
+  try {
+    const desk = useReferenceWorkspace()
+    await desk.importFiles(task.localPaths.filter(Boolean), { model: task.model })
+    await router.push({ name: 'ReferenceBoard' })
+  } catch {
+    message.error(t('assistant.referenceBoard.importError'))
+  }
+}
+
+function runCardAction(
+  key: ImageTaskActionKey | 'reference-board',
+  task: ImageGenerationTask | null
+): void {
+  if (key === 'reference-board') {
+    if (task) void addToBoard(task)
+    return
+  }
   emit('action', { key, task })
 }
 
@@ -616,7 +637,16 @@ function getEmptyDescription(): string {
                     <PhDotsThree />
                   </button>
                   <template #overlay>
-                    <AppMenu @click="(info) => runCardAction(info.key as ImageTaskActionKey, task)">
+                    <AppMenu
+                      @click="
+                        (info) =>
+                          runCardAction(info.key as ImageTaskActionKey | 'reference-board', task)
+                      "
+                    >
+                      <AppMenuItem v-if="task.localPaths?.some(Boolean)" item-key="reference-board">
+                        <template #icon><PhImage /></template>
+                        {{ t('assistant.referenceBoard.addFromAssets') }}
+                      </AppMenuItem>
                       <AppMenuItem
                         v-for="action in menuActionsFor(task)"
                         :key="action.key"

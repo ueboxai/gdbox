@@ -97,6 +97,32 @@ function headerSafe(part: string): string {
 }
 
 /**
+ * 给请求体换上一把共用的 `prompt_cache_key`，返回新请求体；本来没带这个字段的返回 undefined。
+ *
+ * 给 `task` 子任务用。同一段对话派出去的子任务，系统提示词和工具清单是同一份，但各有各的
+ * `sessionId`，缓存键跟着不同，OpenAI 可能把它们分到不同机器，开头那段就要重算。
+ *
+ * **只换请求体，不能让它们共用 `sessionId`**：pi 还拿 `sessionId` 认 Codex 的 WebSocket
+ * 连接，OpenCode 拿它区分对话。并行的子任务共用会互相抢连接，每一步都得重连、重发整段对话。
+ *
+ * 工具清单算进键里：清单不同，开头那段本来就对不上；分开还能摊薄单个键的请求频率
+ * （OpenAI 建议每个键每分钟不超过 15 次，再多会分流到别的机器）。
+ */
+export function withSharedPromptCacheKey(payload: unknown, group: string): unknown {
+  if (typeof payload !== 'object' || payload === null) return undefined
+  const body = payload as { prompt_cache_key?: unknown; tools?: unknown }
+  if (typeof body.prompt_cache_key !== 'string') return undefined
+  const hash = createHash('sha256')
+    .update(group)
+    .update('\0')
+    .update(JSON.stringify(body.tools ?? []))
+    .digest('hex')
+    .slice(0, 32)
+  // OpenAI 限 64 个字符，所以整个换成指纹，不拼会话 id
+  return { ...body, prompt_cache_key: `agent-v3:${PROMPT_PROTOCOL_VERSION}:sub:${hash}` }
+}
+
+/**
  * 一段消息的指纹。
  *
  * 逐条 `JSON.stringify` 而不是整体 —— 整体 stringify 在超长历史上会先拼出一个

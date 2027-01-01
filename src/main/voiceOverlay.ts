@@ -3,7 +3,9 @@ import { join } from 'node:path'
 import skyIcon from '../../resources/icon-sky.ico?asset'
 import type { SkyEvent, SkyPhase } from '../shared/sky'
 import {
+  HEARD_ID,
   voiceOverlayBounds,
+  type CaptionSize,
   type VoiceOverlayState,
   type VoiceOverlayView
 } from '../shared/voiceOverlay'
@@ -95,18 +97,22 @@ const EDGE_GAP = 24
 /** 离鼠标、标记、浮条留点空 */
 const CLEAR_GAP = 16
 
-/** 眼前画面里哪儿空，字幕就放哪儿。没有画面（眼睛关着、刚打开）时回 undefined */
+const toDip = (rect: Electron.Rectangle): Electron.Rectangle =>
+  process.platform === 'win32' ? screen.screenToDipRect(null, rect) : rect
+
+/** 没有画面（眼睛关着、刚打开）时当成一整块空的，只躲开别的字、标记和浮条 */
+const EMPTY = { data: new Uint8Array(4), width: 1, height: 1 }
+
+/** 眼前画面里哪儿空，这段字就放哪儿。放不下回 undefined */
 function captionSpot(
   size: { width: number; height: number },
-  current: Electron.Rectangle,
-  bar: Electron.Rectangle
+  near: Electron.Point,
+  workArea: Electron.Rectangle,
+  taken: Electron.Rectangle[]
 ): Electron.Point | undefined {
   const seen = currentSky()?.view
-  if (!seen?.frame) return undefined
-  const toDip = (rect: Electron.Rectangle): Electron.Rectangle =>
-    process.platform === 'win32' ? screen.screenToDipRect(null, rect) : rect
-  const frame = toDip(seen.frame.bounds)
-  const { workArea } = screen.getDisplayMatching(frame)
+  const eye = seen?.frame && toDip(seen.frame.bounds)
+  const frame = eye ?? workArea
   const share = (rect: Electron.Rectangle, gap = 0): Electron.Rectangle => ({
     x: (rect.x - gap - frame.x) / frame.width,
     y: (rect.y - gap - frame.y) / frame.height,
@@ -117,17 +123,19 @@ function captionSpot(
   const top = Math.max(frame.y, workArea.y) + EDGE_GAP
   const right = Math.min(frame.x + frame.width, workArea.x + workArea.width) - EDGE_GAP
   const bottom = Math.min(frame.y + frame.height, workArea.y + workArea.height) - EDGE_GAP
-  const image = nativeImage.createFromBuffer(Buffer.from(seen.frame.jpeg)).resize({
-    width: SCAN_WIDTH
-  })
+  const image =
+    seen?.frame &&
+    nativeImage.createFromBuffer(Buffer.from(seen.frame.jpeg)).resize({ width: SCAN_WIDTH })
   const cursor = { ...screen.getCursorScreenPoint(), width: 1, height: 1 }
   const spot = blankSpot(
-    { data: image.toBitmap(), ...image.getSize() },
+    image ? { data: image.toBitmap(), ...image.getSize() } : EMPTY,
     { width: size.width / frame.width, height: size.height / frame.height },
     {
-      near: share(current),
+      near: share({ ...near, ...size }),
       within: share({ x: left, y: top, width: right - left, height: bottom - top }),
-      avoid: [cursor, bar, ...seen.marks.map(toDip)].map((rect) => share(rect, CLEAR_GAP))
+      avoid: [cursor, ...taken, ...(seen?.marks ?? []).map(toDip)].map((rect) =>
+        share(rect, CLEAR_GAP)
+      )
     }
   )
   return (
@@ -137,6 +145,23 @@ function captionSpot(
     }
   )
 }
+
+/** 少盖一像素：正好铺满一块屏的置顶窗口会被 Windows 当成全屏程序 */
+const sheet = (area: Electron.Rectangle): Electron.Rectangle => ({
+  x: area.x,
+  y: area.y,
+  width: area.width,
+  height: area.height - 1
+})
+
+const touches = (a: Electron.Rectangle, b: Electron.Rectangle): boolean =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+
+const within = (rect: Electron.Rectangle, area: Electron.Rectangle): boolean =>
+  rect.x >= area.x &&
+  rect.y >= area.y &&
+  rect.x + rect.width <= area.x + area.width &&
+  rect.y + rect.height <= area.y + area.height
 
 /** 只有控制条进入任务栏。字幕不截获 Godot 的鼠标和键盘。 */
 async function openVoiceOverlay(
@@ -150,7 +175,7 @@ async function openVoiceOverlay(
     point?.length === 2 && point.every(Number.isFinite)
       ? screen.getDisplayNearestPoint(screen.screenToDipPoint({ x: point[0], y: point[1] }))
       : screen.getDisplayMatching(owner.getBounds())
-  const { bar, captions } = voiceOverlayBounds(display.workArea)
+  const { bar } = voiceOverlayBounds(display.workArea)
   const create = (rect: typeof bar, toolbar: boolean): BrowserWindow =>
     new BrowserWindow({
       ...rect,
@@ -176,7 +201,7 @@ async function openVoiceOverlay(
       }
     })
   const controls = create(bar, true)
-  const text = create(captions, false)
+  const text = create(sheet(display.workArea), false)
   if (process.platform === 'win32') {
     controls.setAppDetails({ appId: 'com.unreal.agent.sky', appIconPath: skyIcon })
   }
@@ -197,8 +222,7 @@ async function openVoiceOverlay(
     if (current.x !== next.bar.x || current.y !== next.bar.y || current.width !== next.bar.width) {
       controls.setBounds(next.bar)
     }
-    text.setBounds(next.captions)
-    spoken = ''
+    spreadCaptions()
   }
   const drag = (event: Electron.IpcMainEvent, x: number, y: number): void => {
     if (controls.isDestroyed() || event.sender !== controls.webContents || text.isDestroyed())
@@ -211,22 +235,67 @@ async function openVoiceOverlay(
       y: Math.round(cursor.y - y)
     })
     controls.setPosition(next.bar.x, next.bar.y)
-    if (screen.getDisplayMatching(text.getBounds()).id !== target.id) text.setBounds(next.captions)
+    spreadCaptions()
   }
-  /** 这句字幕放在哪已经定了。句子边出边长时不挪，换一句才重新找 */
-  let spoken = ''
-  const placeCaption = (event: Electron.IpcMainEvent, width: number, height: number): void => {
-    if (event.sender !== text.webContents || text.isDestroyed() || !view) return
-    if (!Number.isFinite(width) || !Number.isFinite(height)) return
-    const words = view.caption || view.heard
-    if (!words) return
-    const same = text.isVisible() && spoken !== '' && words.startsWith(spoken)
-    if (!same) {
-      const spot = captionSpot({ width, height }, text.getBounds(), controls.getBounds())
-      if (spot) text.setPosition(spot.x, spot.y)
+  /** 每段字放在哪。同一段变长时不挪，除非长到出了屏幕或者压到别的字 */
+  const placed = new Map<number, Electron.Rectangle>()
+  /** 地方不够时收掉的旧段落，不再放回来 */
+  const gone = new Set<number>()
+  let lastSpot: Electron.Point | undefined
+  /** 字幕铺满 Sky 正看着的那块屏，没在看就跟着浮条。换了屏，原来的位置都作废 */
+  const spreadCaptions = (): Electron.Rectangle => {
+    const seen = currentSky()?.view.frame
+    const { workArea } = screen.getDisplayMatching(seen ? toDip(seen.bounds) : controls.getBounds())
+    const want = sheet(workArea)
+    const now = text.getBounds()
+    if (
+      now.x !== want.x ||
+      now.y !== want.y ||
+      now.width !== want.width ||
+      now.height !== want.height
+    ) {
+      text.setBounds(want)
+      placed.clear()
+      lastSpot = undefined
     }
-    spoken = words.split('\n')[0]
-    if (!text.isVisible()) text.showInactive()
+    return workArea
+  }
+  const placeCaptions = (event: Electron.IpcMainEvent, sizes: CaptionSize[]): void => {
+    if (event.sender !== text.webContents || text.isDestroyed() || !Array.isArray(sizes)) return
+    const area = spreadCaptions()
+    const shown = new Set(sizes.map((item) => item.id))
+    for (const id of placed.keys()) if (!shown.has(id)) placed.delete(id)
+    for (const id of gone) if (!shown.has(id)) gone.delete(id)
+    for (const { id, width, height } of sizes) {
+      if (gone.has(id) || !Number.isFinite(width) || !Number.isFinite(height)) continue
+      const old = placed.get(id)
+      placed.delete(id)
+      const kept = old && { ...old, width, height }
+      if (kept && within(kept, area) && ![...placed.values()].some((rect) => touches(rect, kept))) {
+        placed.set(id, kept)
+        continue
+      }
+      const near = old ?? lastSpot ?? voiceOverlayBounds(area).captions
+      for (;;) {
+        const taken = [controls.getBounds(), ...placed.values()]
+        const spot = captionSpot({ width, height }, near, area, taken)
+        // 整屏都放不下了才收掉最早的一段，给新的让地方
+        const oldest = spot ? undefined : [...placed.keys()].find((other) => other > HEARD_ID)
+        if (oldest !== undefined) {
+          placed.delete(oldest)
+          gone.add(oldest)
+          continue
+        }
+        lastSpot = spot ?? { x: near.x, y: near.y }
+        placed.set(id, { ...lastSpot, width, height })
+        break
+      }
+    }
+    text.webContents.send(
+      'desktop-voice:place',
+      [...placed].map(([id, rect]) => ({ id, x: rect.x - area.x, y: rect.y - area.y }))
+    )
+    if (placed.size && !text.isVisible()) text.showInactive()
   }
   screen.on('display-removed', positionBar)
   screen.on('display-metrics-changed', positionBar)
@@ -253,7 +322,7 @@ async function openVoiceOverlay(
         compact = false
         if (controls.isMinimized()) controls.restore()
         controls.setBounds(next.bar)
-        text.setBounds(next.captions)
+        spreadCaptions()
         draw()
         owner.hide()
         controls.show()
@@ -261,10 +330,7 @@ async function openVoiceOverlay(
       }
     }
     // 有字时由页面量好大小、找好位置再显示
-    if (!view.caption && !view.heard) {
-      text.hide()
-      spoken = ''
-    }
+    if (!view.captions.length) text.hide()
   }
   const update = (event: Electron.IpcMainEvent, data: VoiceOverlayView): void => {
     if (event.sender !== owner.webContents) return
@@ -329,7 +395,7 @@ async function openVoiceOverlay(
     ipcMain.off('desktop-voice:view', update)
     ipcMain.off('desktop-voice:click', act)
     ipcMain.off('desktop-voice:type', type)
-    ipcMain.off('desktop-voice:caption', placeCaption)
+    ipcMain.off('desktop-voice:caption', placeCaptions)
     if (!controls.isDestroyed()) controls.destroy()
     if (!text.isDestroyed()) text.destroy()
     readAloud = false
@@ -343,7 +409,7 @@ async function openVoiceOverlay(
   ipcMain.on('desktop-voice:drag', drag)
   ipcMain.on('desktop-voice:click', act)
   ipcMain.on('desktop-voice:type', type)
-  ipcMain.on('desktop-voice:caption', placeCaption)
+  ipcMain.on('desktop-voice:caption', placeCaptions)
   owner.once('closed', dispose)
   controls.once('closed', leave)
   app.once('before-quit', dispose)

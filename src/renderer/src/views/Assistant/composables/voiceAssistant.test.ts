@@ -104,6 +104,10 @@ function options(): NonNullable<typeof captured> {
   return captured
 }
 
+/** 屏幕上正好留着这几段话，每段一个编号 */
+const said = (...texts: string[]): unknown =>
+  texts.map((text) => ({ id: expect.any(Number) as number, text }))
+
 describe('voiceAssistant', () => {
   it('欢迎球体防连点，带入待建工程和当前模型，任务对话不审批，退出恢复普通通话', async () => {
     const openDesktop = vi.fn().mockResolvedValue({ success: true, data: null })
@@ -205,16 +209,16 @@ describe('voiceAssistant', () => {
       await onDesktopAction.mock.calls[0][0]('mic')
       await nextTick()
       expect(desktopView).toHaveBeenLastCalledWith(
-        expect.objectContaining({ listening: true, caption: 'desktopVoice.ready' })
+        expect.objectContaining({ listening: true, captions: said('desktopVoice.ready') })
       )
       await vi.advanceTimersByTimeAsync(6600)
       expect(desktopView).toHaveBeenLastCalledWith(
-        expect.objectContaining({ caption: 'desktopVoice.noSignal' })
+        expect.objectContaining({ captions: said('desktopVoice.noSignal') })
       )
       voice.inputLevel.value = 0.5
       await nextTick()
       expect(desktopView).toHaveBeenLastCalledWith(
-        expect.objectContaining({ caption: '', inputLevel: 1 })
+        expect.objectContaining({ captions: [], inputLevel: 1 })
       )
     } finally {
       dispose()
@@ -232,7 +236,7 @@ describe('voiceAssistant', () => {
       const voice = useVoiceAssistant()
       await vi.waitFor(() =>
         expect(desktopView).toHaveBeenLastCalledWith(
-          expect.objectContaining({ caption: 'desktopVoice.holdToTalk' })
+          expect.objectContaining({ captions: said('desktopVoice.holdToTalk') })
         )
       )
       expect(voice.start).not.toHaveBeenCalled()
@@ -249,14 +253,17 @@ describe('voiceAssistant', () => {
       options().onAnnouncement?.('大纲共有 17 个 Actor')
       await nextTick()
       expect(desktopView).toHaveBeenLastCalledWith(
-        expect.objectContaining({ caption: '大纲共有 17 个 Actor' })
+        expect.objectContaining({ captions: said('大纲共有 17 个 Actor') })
       )
       // 实时语音模型自己说的话也只上字幕
       options().onAssistantText?.('我去看')
       void options().onAssistantDone?.('我去看一下屏幕')
       await nextTick()
       expect(desktopView).toHaveBeenLastCalledWith(
-        expect.objectContaining({ caption: '我去看一下屏幕' })
+        expect.objectContaining({
+          // 前一段还留着，边说边长的那段只占一处
+          captions: said('大纲共有 17 个 Actor', '我去看一下屏幕')
+        })
       )
       expect(useChatMessagesStore().getMessages(voiceChatSid())).toHaveLength(0)
       await action('audio')
@@ -342,19 +349,49 @@ describe('voiceAssistant', () => {
     it('字幕、倒数、停止都画在浮条上；停止会停掉在跑的任务', async () => {
       await mounted()
       const last = (): unknown =>
-        vi.mocked(window.api.realtimeVoice.desktopView).mock.calls.at(-1)?.[0].caption
+        vi
+          .mocked(window.api.realtimeVoice.desktopView)
+          .mock.calls.at(-1)?.[0]
+          .captions.map((item) => item.text)
+          .join('\n')
       sendSky({ type: 'countdown', text: '删除材质', left: 3 } as SkyEvent)
       await nextTick()
-      expect(last()).toBe('desktopVoice.countdown')
+      expect(last()).toContain('desktopVoice.countdown')
       sendSky({ type: 'countdown', text: '删除材质', left: 0 } as SkyEvent)
       sendSky({ type: 'say', text: '好了' })
       await nextTick()
+      expect(last()).not.toContain('desktopVoice.countdown')
       expect(last()).toContain('好了')
       sendSky({ type: 'dispatch', id: 1, name: '灯光', text: '调暗' })
       await vi.waitFor(() => expect(dispatchTask).toHaveBeenCalled())
       sendSky({ type: 'stop-tasks' })
       await vi.waitFor(() => expect(agentV3API.stop).toHaveBeenCalled())
       dispose()
+    })
+
+    it('后一段话不顶掉前一段，各自到时间才消失', async () => {
+      vi.useFakeTimers()
+      try {
+        await mounted()
+        await vi.advanceTimersByTimeAsync(10_000)
+        const texts = (): string[] =>
+          vi
+            .mocked(window.api.realtimeVoice.desktopView)
+            .mock.calls.at(-1)![0]
+            .captions.map((item) => item.text)
+        sendSky({ type: 'say', text: '第一段' })
+        await vi.advanceTimersByTimeAsync(3_000)
+        sendSky({ type: 'say', text: '第二段' })
+        await nextTick()
+        expect(texts()).toEqual(['第一段', '第二段'])
+        await vi.advanceTimersByTimeAsync(2_500)
+        expect(texts()).toEqual(['第二段'])
+        await vi.advanceTimersByTimeAsync(3_000)
+        expect(texts()).toEqual([])
+      } finally {
+        dispose()
+        vi.useRealTimers()
+      }
     })
 
     it('交过来的活不开麦也起跑；起不来如实回给快脑，并从任务表里标掉', async () => {

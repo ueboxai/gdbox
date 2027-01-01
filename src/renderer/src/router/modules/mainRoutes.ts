@@ -46,6 +46,21 @@ const mainRoutes: RouteRecordRaw = {
         keepAlive: true // 启用 keep-alive 缓存
       }
     },
+    {
+      path: '/reference-board',
+      name: 'ReferenceBoard',
+      component: () => import('../../views/ReferenceBoard/index.vue'),
+      meta: {
+        title: 'menu.referenceBoard',
+        sort: 9.2,
+        isShowInTab: true,
+        isCanDelete: true,
+        showMenu: true,
+        showTab: true,
+        isShowInMenu: true,
+        keepAlive: false
+      }
+    },
 
     /**
      * 3D 模型查看器

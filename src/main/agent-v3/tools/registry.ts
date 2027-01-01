@@ -29,6 +29,7 @@ import { regressionTools } from './godot/regression'
 import { godotAssetTools } from './godot-asset'
 import { taskVideoTools } from './builtin/taskVideo'
 import { createWebTools } from './builtin/web'
+import { REFERENCE_BOARD, REFERENCE_SEARCH } from './builtin/referenceBoard'
 import { createLocalFileTools } from './builtin/localFiles'
 import { createLocalSearchTools } from './builtin/localSearch'
 import { createAddNotebookSourceTool } from './builtin/addNotebookSource'
@@ -135,6 +136,9 @@ export function allToolNames(): Set<string> {
   for (const name of COMPUTER_TOOL_NAMES) names.add(name)
   // 反问用户同理：在 `resolveTools` 里现造，不进 `buildAllTools()`
   names.add(ASK_USER_TOOL_NAME)
+  // Reference tools share the desktop session's question channel and generation receipts.
+  names.add(REFERENCE_BOARD)
+  names.add(REFERENCE_SEARCH)
   // 换对话归属同理。系统提示词和 `open_project` 的返回里都写着让模型调它，
   // 名字不在这儿的话，第一个把这套流程写进 SKILL.md 的人会被体检告知
   // 「引用了不存在的工具」，然后把唯一正确的那句删掉

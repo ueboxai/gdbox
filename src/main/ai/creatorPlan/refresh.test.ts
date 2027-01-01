@@ -356,6 +356,98 @@ describe('refreshPlan', () => {
   })
 })
 
+describe('套餐新增的角色', () => {
+  const judge = { model: 'jev', supports_images: true }
+  const offer = (
+    roles: Record<string, unknown>,
+    extra: Partial<CreatorPlanManifest> = {}
+  ): CreatorPlanManifest => ({ ...manifest(spec()), roles: { agent: spec(), ...roles }, ...extra })
+  const canceled = { plan: { ...offer({}).plan, status: 'canceled' as const } }
+  const refreshWith = async (next: CreatorPlanManifest): Promise<void> => {
+    stubFetch(() => new Response(JSON.stringify(next)))
+    await refreshPlan()
+  }
+  const planJudge = { providerId: `${PLAN_PROVIDER_ID}-judge`, modelId: 'jev', source: 'plan' }
+
+  beforeEach(() => {
+    planState = { ...planState, originals: { chat: null }, manifest: offer({}) }
+  })
+
+  it('用户那一项空着：自动接上，来源用同一把 Key，能看图也记上；下一轮不再写盘', async () => {
+    await refreshWith(offer({ judge }))
+    expect(settings.roles.judge).toEqual(planJudge)
+    expect(settings.providers.find((p) => p.id === planJudge.providerId)).toMatchObject({
+      kind: 'judge',
+      apiKey: { kind: 'literal', id: PLAN_KEY_ID },
+      models: [{ id: 'jev', supportsVision: true }]
+    })
+    expect(planState.offeredRoles).toEqual(['chat', 'judge'])
+    writes = 0
+    await refreshWith(offer({ judge }))
+    expect(writes).toBe(0)
+  })
+
+  it('旧版已经缓存了带判定的清单、这次是 304：照样接上', async () => {
+    planState = { ...planState, etag: '"p-1"', manifest: offer({ judge }) }
+    stubFetch(() => new Response(null, { status: 304 }))
+    await refreshPlan()
+    expect(settings.roles.judge).toEqual(planJudge)
+  })
+
+  it('用户自己配过的不动', async () => {
+    const own = { providerId: 'my-gateway', modelId: 'gpt-x' }
+    settings = { ...settings, roles: { ...settings.roles, judge: own } }
+    await refreshWith(offer({ judge }))
+    expect(settings.roles.judge).toEqual(own)
+    // 之后自己清空了，也不替用户接
+    settings = { ...settings, roles: { chat: settings.roles.chat } }
+    await refreshWith(offer({ judge }))
+    expect(settings.roles.judge).toBeUndefined()
+  })
+
+  it('接上后用户取消了：不再接回来', async () => {
+    await refreshWith(offer({ judge }))
+    settings = { ...settings, roles: { chat: settings.roles.chat } }
+    await refreshWith(offer({ judge }))
+    expect(settings.roles.judge).toBeUndefined()
+  })
+
+  it('没有记录的老用户：空着的旧角色按没勾算，不接；之后新增的才接', async () => {
+    const stt = { model: 'uebox-stt' }
+    planState = { ...planState, manifest: offer({ stt }) }
+    await refreshWith(offer({ stt }))
+    expect(settings.roles.stt).toBeUndefined()
+    await refreshWith(offer({ stt, tts: { model: 'uebox-tts', voices: [] } }))
+    expect(settings.roles.stt).toBeUndefined()
+    expect(settings.roles.tts).toMatchObject({ modelId: 'uebox-tts', source: 'plan' })
+  })
+
+  it('没有额度：不接也不记，订阅后再接', async () => {
+    await refreshWith(offer({ judge }, canceled))
+    expect(settings.roles.judge).toBeUndefined()
+    await refreshWith(offer({ judge }))
+    expect(settings.roles.judge).toEqual(planJudge)
+  })
+
+  it('套餐收回过又重新提供：原来在套餐手里的接回来', async () => {
+    await refreshWith(offer({ judge }))
+    await refreshWith(offer({ judge: null }))
+    expect(settings.roles.judge).toBeUndefined()
+    await refreshWith(offer({ judge }))
+    expect(settings.roles.judge).toEqual(planJudge)
+  })
+
+  it('写配置失败：不记成提供过，下一轮再接', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    failWrites = true
+    await refreshWith(offer({ judge }))
+    expect(planState.offeredRoles).toBeUndefined()
+    failWrites = false
+    await refreshWith(offer({ judge }))
+    expect(settings.roles.judge).toEqual(planJudge)
+  })
+})
+
 describe('startCreatorPlanRefresh', () => {
   it('启动后一轮、之后每 6 小时一轮；没连接时每一轮都不发请求', async () => {
     vi.useFakeTimers()

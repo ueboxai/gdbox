@@ -177,6 +177,37 @@ describe('窗口性质', () => {
 })
 
 describe('searchViaBrowser', () => {
+  it('only routes explicit visual requests to media search and respects site filters', async () => {
+    plan = {
+      bing: { results: RESULTS, bodyText: '' },
+      duckduckgo: { results: RESULTS, bodyText: '' }
+    }
+    const query = '山谷 & 雾'
+    expect((await searchViaBrowser(query, 2, { ...FAST, media: 'image' })).engine).toBe(
+      'bing-images'
+    )
+    expect(new URL(created[0].loaded[0]).searchParams.get('q')).toBe(query)
+    expect((await searchViaBrowser(query, 2, { ...FAST, media: 'video' })).engine).toBe('bilibili')
+    expect(new URL(created[0].loaded[1]).searchParams.get('keyword')).toBe(query)
+    expect(
+      (await searchViaBrowser('site:example.org fog', 2, { ...FAST, media: 'video' })).engine
+    ).toBe('duckduckgo')
+  })
+
+  it('必应图片第一次没结果时重开一次，不直接退到网页搜索', async () => {
+    planByQuery = {
+      雨夜港口: {
+        get results() {
+          return created[0].loaded.length > 1 ? RESULTS : []
+        },
+        bodyText: '未找到结果'
+      }
+    }
+    const found = await searchViaBrowser('雨夜港口', 2, { ...FAST, media: 'image' })
+    expect(found.engine).toBe('bing-images')
+    expect(created[0].loaded).toHaveLength(2)
+  })
+
   it('第一家就有结果时直接返回，并说明是哪家给的', async () => {
     plan = { duckduckgo: { results: RESULTS, bodyText: '' } }
 

@@ -3,7 +3,8 @@ extends EditorPlugin
 
 ## GDBox Link：把 Godot 编辑器连到 GDBox。
 ##
-## GDBox 是服务端（本机 17870 端口），插件主动连过去、断了每 3 秒重连。
+## GDBox 是服务端（本机 17870 端口，被占用时换一个并写进 ~/.gdbox/bridge.json），
+## 插件主动连过去、断了每 3 秒重连。
 ## 连上先报一次工程信息（project.info），之后每 10 秒一次心跳。
 ## 只回答 GDBox 的请求，不会自己改工程。
 ##
@@ -12,7 +13,7 @@ extends EditorPlugin
 ##   回包 {ver, type:"res", id, code, result, time}，code >= 400 时 result 里带 message
 ##   事件 {ver, type:"evt", method, payload, time}
 
-const URL := "ws://127.0.0.1:17870"
+const DEFAULT_PORT := 17870
 const VERSION := "1.0"
 const HEARTBEAT_SECONDS := 10.0
 const RETRY_SECONDS := 3.0
@@ -23,6 +24,10 @@ var _ws := WebSocketPeer.new()
 var _last_state := WebSocketPeer.STATE_CLOSED
 var _retry_in := 0.0
 var _heartbeat_in := 0.0
+## 上次照着连过的登记端口，0 是没有
+var _tried_port := 0
+## 上次连接时登记的端口
+var _seen_port := 0
 var _context_menu: EditorContextMenuPlugin = null
 
 
@@ -48,7 +53,22 @@ func _open() -> void:
 	_ws = WebSocketPeer.new()
 	_ws.inbound_buffer_size = 4 * 1024 * 1024
 	_ws.outbound_buffer_size = 4 * 1024 * 1024
-	_ws.connect_to_url(URL)
+	# GDBox 崩溃时来不及删登记文件，所以登记的端口和默认端口轮着试
+	var announced := _announced_port()
+	_seen_port = announced
+	_tried_port = announced if announced != _tried_port else 0
+	_ws.connect_to_url("ws://127.0.0.1:%d" % (_tried_port if _tried_port else DEFAULT_PORT))
+
+
+## GDBox 登记的端口，没登记返回 0。写的一方是 src/main/services/websocket/bridgeAnnouncement.ts
+func _announced_port() -> int:
+	var home := OS.get_environment("USERPROFILE" if OS.get_name() == "Windows" else "HOME")
+	var file := home.path_join(".gdbox/bridge.json")
+	if home.is_empty() or not FileAccess.file_exists(file):
+		return 0
+	var data = JSON.parse_string(FileAccess.get_file_as_string(file))
+	var port := int(data.get("port", 0)) if typeof(data) == TYPE_DICTIONARY else 0
+	return port if port > 0 and port <= 65535 else 0
 
 
 func _process(delta: float) -> void:
@@ -62,9 +82,14 @@ func _process(delta: float) -> void:
 		if _heartbeat_in <= 0.0:
 			_heartbeat_in = HEARTBEAT_SECONDS
 			_send_event("system.heartbeat", {})
+			# 编辑器先开、GDBox 后开时，默认端口上可能是别的系统账号的 GDBox
+			var announced := _announced_port()
+			if announced and announced != _seen_port:
+				_ws.close()
 		while _ws.get_available_packet_count() > 0:
 			_handle(_ws.get_packet().get_string_from_utf8())
-	elif state == WebSocketPeer.STATE_CLOSED:
+	elif state != WebSocketPeer.STATE_CLOSING:
+		# 端口没人听时 Windows 上要等 30 秒才算失败，所以正在连的也到点就重来
 		_retry_in -= delta
 		if _retry_in <= 0.0:
 			_retry_in = RETRY_SECONDS

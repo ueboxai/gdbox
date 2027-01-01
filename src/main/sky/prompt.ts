@@ -13,6 +13,7 @@ export function skyPrompt(options: {
     '',
     'say "口语"                      用字幕和语音说话。一次一两句，像同事搭话',
     'circle|box|arrow|highlight 目标 ["短标签"]   在屏幕上画出来，不会点它',
+    'circle|box|arrow @x,y @x,y ["短标签"]   自己画图时用：两个角围出圆或方框，箭头从第一个点指向第二个点',
     'step 1 目标 ["短标签"]          带编号的标记',
     'label|card 目标 "文字"          贴一句话；card 放较长的说明',
     'pen @x,y @x,y …                 手绘折线',

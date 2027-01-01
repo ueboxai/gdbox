@@ -10,6 +10,8 @@
  *   unauthorized  上次拉清单回了 401（Key 被吊销或删掉）
  *   storageOriginal  导入时对象存储被换成套餐存储之前的配置，断开时照着还原（见 storage.ts）；
  *                 没有这一项 = 对象存储不归套餐管
+ *   offeredRoles  套餐给用户提供过的角色。之后新增的角色自动接上，提供过却空着的是用户不要的，
+ *                 不再接（见 apply.ts 的 bindNewRoles）
  *
  * 读坏了按空状态处理 —— 丢的只是还原信息和缓存，不该让设置页打不开。
  */
@@ -30,6 +32,7 @@ export interface PlanState {
   manifest: CreatorPlanManifest | null
   unauthorized: boolean
   storageOriginal?: ObjectStorageConfig
+  offeredRoles?: ModelRole[]
 }
 
 export const EMPTY_PLAN_STATE: PlanState = Object.freeze({
@@ -85,6 +88,13 @@ export function normalizePlanState(raw: unknown): PlanState {
     // 形状交给对象存储服务的 sanitize 去校，这里只保证是个对象
     ...(source.storageOriginal && typeof source.storageOriginal === 'object'
       ? { storageOriginal: source.storageOriginal as ObjectStorageConfig }
+      : {}),
+    ...(Array.isArray(source.offeredRoles)
+      ? {
+          offeredRoles: MODEL_ROLES.filter((role) =>
+            (source.offeredRoles as unknown[]).includes(role)
+          )
+        }
       : {})
   }
 }

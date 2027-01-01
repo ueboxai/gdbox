@@ -733,6 +733,7 @@ import { computed, ref, reactive, onMounted, onUnmounted, watch, nextTick, injec
 import { useI18n } from 'vue-i18n'
 import { useInitialLoading } from '@renderer/composables/useInitialLoading'
 import { useRouter } from 'vue-router'
+import { useReferenceWorkspace } from '@renderer/store/modules/referenceWorkspace'
 import { message } from '@renderer/utils/messageManager'
 import {
   PhArrowClockwise,
@@ -3447,6 +3448,24 @@ const emptyAreaMenuItems = computed<MenuItem[]>(() => [
 
 // 当前右键菜单项
 // 当前右键菜单项
+function referencePaths(): string[] {
+  const clicked = currentRightClickAsset.value as AssetDataRow | null
+  if (
+    !clicked ||
+    currentVault.value?.vaultType === VaultType.NETWORK ||
+    !libraryCaps.value.vaultFeatures
+  )
+    return []
+  const rows = getSelectedIds().includes(getItemId(clicked)) ? selectedItems.value : [clicked]
+  return rows.flatMap((row) => {
+    if ((row as FolderItem).type === 'folder') return []
+    const path = getLocalFilePath(row)
+    return path && /\.(?:jpg|jpeg|png|webp|gif|avif|bmp|mp4|mov|m4v|webm|ogv|url)$/i.test(path)
+      ? [path]
+      : []
+  })
+}
+
 const currentContextMenuItems = computed(() => {
   // 不能改结构的库（服务器库）：只留"导入到工程"（经 lore 下载）和"跳转到所在目录"
   if (!libraryCaps.value.canEditStructure) {
@@ -3590,6 +3609,13 @@ const currentContextMenuItems = computed(() => {
 
   // 复制基础菜单
   const menuItems = buildAssetMenuItems(isFavorite)
+  if (referencePaths().length) {
+    menuItems.splice(1, 0, {
+      key: 'add-reference',
+      label: t('assistant.referenceBoard.addFromAssets'),
+      icon: PhImage
+    })
+  }
   if (props.canDiscover && currentRightClickAsset.value?.assetKey) {
     menuItems.splice(1, 0, {
       key: 'discover-similar',
@@ -4157,6 +4183,18 @@ const handleReimportFolder = async (folderKey: string) => {
 // 处理右键菜单点击
 const handleContextMenuClick = async (key: string, _item: MenuItem) => {
   switch (key) {
+    case 'add-reference': {
+      const paths = referencePaths()
+      if (!paths.length) break
+      try {
+        const desk = useReferenceWorkspace()
+        await desk.importFiles(paths)
+        await router.push({ name: 'ReferenceBoard' })
+      } catch {
+        message.error(t('assistant.referenceBoard.importError'))
+      }
+      break
+    }
     case 'discover-similar': {
       const item = currentRightClickAsset.value
       if (props.canDiscover && item?.assetKey)

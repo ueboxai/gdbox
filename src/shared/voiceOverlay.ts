@@ -1,6 +1,26 @@
 import type { SkyPhase } from './sky'
 
 export type VoiceOverlayCommand = 'mic' | 'audio' | 'close' | 'hold-start' | 'hold-end'
+/** 屏幕上的一段字。编号不变就是同一段在变长，位置不动 */
+export interface VoiceCaption {
+  id: number
+  text: string
+}
+/** 用户说的那句 */
+export const HEARD_ID = 0
+
+/** 一段字占多大，和放在哪 */
+export interface CaptionSize {
+  id: number
+  width: number
+  height: number
+}
+export interface CaptionSpot {
+  id: number
+  x: number
+  y: number
+}
+
 export interface VoiceOverlayView {
   mic: string
   micHint: string
@@ -13,8 +33,8 @@ export interface VoiceOverlayView {
   expand: string
   listening: boolean
   speakingEnabled: boolean
-  caption: string
-  heard: string
+  /** 先说的在前。每段各占一处，到时间各自消失 */
+  captions: VoiceCaption[]
   look: string
   lookOff: string
   /** 输入框里的提示 */
@@ -57,10 +77,8 @@ export function voiceOverlayBounds(
   }
 }
 
-/** 换成新字幕时，开头有几个字已经打出来过，不用再打一遍。上一句可能原样留在第一行 */
+/** 换成新字幕时，开头有几个字已经打出来过，不用再打一遍 */
 export function typedAlready(shown: string, next: string): number {
-  const last = shown.split('\n').at(-1) ?? ''
-  if (last && next.startsWith(`${last}\n`)) return last.length
   let same = 0
   while (same < shown.length && shown[same] === next[same]) same++
   return same

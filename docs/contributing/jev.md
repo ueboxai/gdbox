@@ -1,14 +1,14 @@
-# Jev 1.14 适配
+# Jev 判定适配
 
-> **English TL;DR** — Select `jev-1.14.0` in Settings → Models for reproducible
+> **English TL;DR** — Select `jev-1.16.0` in Settings → Models for reproducible
 > results. The judge adapter accepts explicit image assets, Box questions and opt-in
 > long context. Existing text callers keep their current behavior. Experimental
-> features are unsupported by the Box Plan judge endpoint. Image input is supported
-> by Jev 1.13 too; Box needs 1.14. Never treat a returned box as proof of presence.
+> features are unsupported by the Box Plan judge endpoint, except images when its
+> manifest sets `supports_images`. Image input is supported by Jev 1.13 too; Box needs 1.14. Never treat a returned box as proof of presence.
 
 ## 模型选择
 
-设置 → 模型 → TypeSafe → 管理模型，可从内置目录补入 `jev-1.14.0` 和
+设置 → 模型 → TypeSafe → 管理模型，可从内置目录补入 `jev-1.16.0`、`jev-1.14.0` 和
 `jev-preview`，保存后按需绑定「判定」角色。已有配置不会自动切换版本。
 `jev-latest` 和 `jev-preview` 都是会变化的别名；需要可复现结果时选择固定版本。
 
@@ -57,7 +57,15 @@ TypeSafe 图片协议不接受 URL，因此这里使用其支持的 JSON/base64 
 `judge()` 失败返回 `null` 并调用 `onError`，调用方沿用既有回退策略；
 `requestJudgement()` 会抛错，适用于连接探测。其第七个参数接受相同的
 `assets` / `longContext` 选项，原有参数顺序保持兼容。
-套餐 `/judge` 接口收到图片、Box 或长上下文选项时会在本地拒绝，不静默丢弃输入。
+套餐 `/judge` 接口收到 Box 或长上下文选项时会在本地拒绝，不静默丢弃输入。图片看清单：
+`roles.judge.supports_images` 为 `true` 才发（按套餐协议的 `images` 字段），否则同样拒绝。
+调用前用 `judgeSeesImages()` 判断当前绑定收不收图片。
+
+## 参考图搜索
+
+`src/main/services/referenceMatch.ts` 用它给搜图结果排序。每个搜索条件单独问一道 `noul`，
+分数是各条件概率的乘积。选型时用 80 张真实搜图结果对比过：整句打分会给漏掉视角的图高分；
+把 20 张拼成一张交给对话模型，找得更不准，也更慢。只排序不删图，没有固定的合格分数。
 
 未开启厂商的请求数据共享选项。多语言改善属于模型本身，选择新版即可生效。
 

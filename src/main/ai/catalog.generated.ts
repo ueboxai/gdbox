@@ -1629,6 +1629,10 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "displayName": "Jev Preview"
       },
       {
+        "id": "jev-1.16.0",
+        "displayName": "Jev 1.16.0"
+      },
+      {
         "id": "jev-1.14.0",
         "displayName": "Jev 1.14.0"
       },

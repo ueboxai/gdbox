@@ -504,7 +504,12 @@ function videoBilling(): string {
   return '**按秒 × 分辨率计费，失败也扣**'
 }
 
-export function createGenerateVideoTool(): UnrealAgentTool<GeneratedVideoDetails> {
+export function createGenerateVideoTool(
+  onVideoSubmitted?: (token: string) => void,
+  // Only temporary derivatives created by the main process from checked board inputs.
+  // Never populated from tool arguments or from renderer-supplied paths.
+  derivatives?: ReadonlySet<string>
+): UnrealAgentTool<GeneratedVideoDetails> {
   return defineTool<typeof GenerateVideoInput, GeneratedVideoDetails>({
     name: 'generate_video',
     namespace: 'aigc',
@@ -598,6 +603,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
       let accepted = false
       const noteSubmitted = (token: string, api?: VideoApi): void => {
         accepted = true
+        onVideoSubmitted?.(token)
         ctx.setAbortNote?.(() =>
           api
             ? `视频任务 ${token} 已提交。停止等待不会取消任务，请用 resume_job_id=${token} 取回结果，不要重新提交。`
@@ -769,6 +775,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         const { assertInAccessScope } = await import('../builtin/accessScope')
         const blocked = assertPathAllowed(file)
         if (blocked) return { isError: true, text: blocked }
+        if (derivatives?.has(file)) continue
         const denied = await assertInAccessScope(file)
         if (!denied) continue
         if (imagePaths.includes(file)) {

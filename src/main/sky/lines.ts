@@ -19,6 +19,8 @@ export type SkyLine =
       do: 'draw'
       kind: Exclude<SkyInkKind, 'pen'>
       target: LineTarget
+      /** 起点到终点的箭头，或者两个角围出来的框和圈。没有就画在 `target` 上 */
+      to?: { x: number; y: number }
       text?: string
       step?: number
       id?: string
@@ -96,6 +98,13 @@ function tokens(source: string): Token[] {
 const PLACES =
   /^(panel|window|tab|menu|section|category|toolbar|面板|窗口|标签页|菜单|分组|工具栏)$/i
 
+const POINT = /^@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/
+
+function inFrame({ x, y }: { x: number; y: number }): void {
+  if (Math.min(x, y) < 0 || Math.max(x, y) > 1000)
+    throw new Error('画面上的点只能在 0 到 1000 之间')
+}
+
 class Reader {
   private at = 0
   constructor(private readonly items: Token[]) {}
@@ -104,6 +113,14 @@ class Reader {
   word(expected?: string): string | undefined {
     const next = this.items[this.at]
     if (!next || next.quoted || (expected && next.value !== expected)) return undefined
+    this.at++
+    return next.value
+  }
+
+  /** 画图的 `id=…` 和 `keep` */
+  option(): string | undefined {
+    const next = this.items[this.at]
+    if (!next || next.quoted || !/^(keep$|id=)/.test(next.value)) return undefined
     this.at++
     return next.value
   }
@@ -119,6 +136,15 @@ class Reader {
     const value = this.text()?.trim()
     if (!value) throw new Error(`缺少${what}，要写成 "…"`)
     return value
+  }
+
+  /** 只用来画的点。画出屏幕边一点没关系，不像点击那样会点错东西 */
+  point(): { x: number; y: number } | undefined {
+    const next = this.items[this.at]
+    const match = !next || next.quoted ? null : POINT.exec(next.value)
+    if (!match) return undefined
+    this.at++
+    return { x: Number(match[1]), y: Number(match[2]) }
   }
 
   target(): LineTarget | undefined {
@@ -137,10 +163,10 @@ class Reader {
       this.at++
       return { by: 'ref', ref: next.value.slice(1) }
     }
-    const point = /^@(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/.exec(next.value)
+    const point = POINT.exec(next.value)
     if (!point) return undefined
     const [x, y] = [Number(point[1]), Number(point[2])]
-    if (x > 1000 || y > 1000) throw new Error('画面上的点只能在 0 到 1000 之间')
+    inFrame({ x, y })
     this.at++
     return { by: 'point', x, y }
   }
@@ -158,6 +184,8 @@ class Reader {
 }
 
 const SHAPES = new Set(['circle', 'box', 'arrow', 'label', 'card', 'highlight'])
+/** 能用两个点画的：箭头从哪到哪，框和圈占多大 */
+const SPANS = new Set(['circle', 'box', 'arrow', 'highlight'])
 const DIRECTIONS = new Set(['up', 'down', 'left', 'right'])
 
 /** 解一行。空行和代码围栏回 undefined；写错了抛，错因会原样告诉模型 */
@@ -189,29 +217,33 @@ function parseBody(verb: string, read: Reader): SkyLine {
     if (step !== undefined && !(Number.isInteger(step) && step > 0 && step < 100)) {
       throw new Error('step 后面要跟编号，例如 step 1 "目标"')
     }
-    const target = read.needTarget()
+    let options = drawOptions(read)
+    const first = SPANS.has(verb) ? read.point() : undefined
+    const to = first && read.point()
+    const target: LineTarget = first ? { by: 'point', ...first } : read.needTarget()
+    if (first && !to) inFrame(first)
+    options = drawOptions(read, options)
     const text = read.text()?.trim()
     if ((verb === 'label' || verb === 'card') && !text) throw new Error(`${verb} 缺少文字`)
     return {
       do: 'draw',
       kind: verb as Exclude<SkyInkKind, 'pen'>,
       target,
+      ...(to ? { to } : {}),
       ...(text ? { text } : {}),
       ...(step ? { step } : {}),
-      ...drawOptions(read)
+      ...drawOptions(read, options)
     }
   }
   switch (verb) {
     case 'say':
       return { do: 'say', text: read.needText('要说的话') }
     case 'pen': {
+      const options = drawOptions(read)
       const points: { x: number; y: number }[] = []
-      for (let next = read.target(); next; next = read.target()) {
-        if (next.by !== 'point') throw new Error('pen 只收 @x,y')
-        points.push({ x: next.x, y: next.y })
-      }
-      if (points.length < 2) throw new Error('pen 至少要两个点')
-      return { do: 'pen', points, ...drawOptions(read) }
+      for (let next = read.point(); next; next = read.point()) points.push(next)
+      if (points.length < 2) throw new Error('pen 至少要两个点，只收 @x,y')
+      return { do: 'pen', points, ...drawOptions(read, options) }
     }
     case 'erase': {
       const id = read.word()?.replace(/^id=/, '') || read.text()?.trim()
@@ -297,16 +329,19 @@ function parseBody(verb: string, read: Reader): SkyLine {
   }
 }
 
-function drawOptions(read: Reader): { id?: string; keep: boolean } {
-  let id: string | undefined
-  let keep = false
-  for (let word = read.word(); word; word = read.word()) {
+/** 名字和 keep 写在坐标前面、后面都认。模型两种都写，意思一样 */
+function drawOptions(
+  read: Reader,
+  before: { id?: string; keep: boolean } = { keep: false }
+): { id?: string; keep: boolean } {
+  let { id, keep } = before
+  for (let word = read.option(); word; word = read.option()) {
     if (word === 'keep') keep = true
-    else if (word.startsWith('id=')) {
+    else {
       // 模型常给笔画起中文名，也会加引号：id=猪脸、id="猪脸"
       id = (word.slice(3) || read.text())?.trim()
       if (!id) throw new Error('id= 后面要写名字')
-    } else throw new Error(`不认识的画图选项：${word.slice(0, 30)}`)
+    }
   }
   return { ...(id ? { id } : {}), keep }
 }

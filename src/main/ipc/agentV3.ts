@@ -201,6 +201,8 @@ import {
 import { registerAgentV3McpIPC } from './agentV3McpIpc'
 import { registerAgentV3SkillsIPC } from './agentV3SkillsIpc'
 import { registerAgentV3ToolsIPC } from './agentV3ToolsIpc'
+import { controlReferenceFrame } from './referencePlayback'
+import { handleReferenceWorkspace } from './referenceWorkspace'
 
 /**
  * 自动续跑（`core/autoResume.ts`）的宿主一侧：告诉界面、记日志、续跑前落盘。
@@ -725,6 +727,8 @@ function emitContextUsage(
 }
 
 export function registerAgentV3IPC(): void {
+  ipcMain.handle('agent-v3:reference-player', controlReferenceFrame)
+  ipcMain.handle('agent-v3:reference-workspace', handleReferenceWorkspace)
   setProviderUsageProbe(countRunsUsingProvider)
 
   /**

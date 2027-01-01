@@ -144,7 +144,7 @@ export const UNANSWERED_ON_RESTART =
  * 重新走一遍推理、再问一次同样的问题。补一条如实说明「没人回答」的结果，
  * 它才知道自己问过、也知道没得到答案。
  *
- * **只补 `ask_user`。** 别的工具挂在半路是意外，不是常态，照原样让它失败 ——
+ * **只补等待用户选择的工具。** 别的工具挂在半路是意外，不是常态，照原样让它失败 ——
  * 给一个真跑了一半的写操作补假结果，模型会以为那一步做完了。
  */
 export function repairPendingQuestions(messages: AgentMessage[]): AgentMessage[] {
@@ -154,12 +154,24 @@ export function repairPendingQuestions(messages: AgentMessage[]): AgentMessage[]
     // 接在本批已有的回答之后。插在前面会把真实回答挤到下一个同名、同 ID 的问题上。
     while (index < end) repaired.push(messages[index++])
     for (const call of calls) {
-      if (call.name !== ASK_USER_TOOL_NAME || call.resultIndex !== undefined) continue
+      if (
+        (call.name !== ASK_USER_TOOL_NAME && call.name !== 'present_reference_board') ||
+        call.resultIndex !== undefined
+      )
+        continue
       repaired.push({
         role: 'toolResult',
         toolCallId: call.id,
-        toolName: ASK_USER_TOOL_NAME,
-        content: [{ type: 'text', text: UNANSWERED_ON_RESTART }],
+        toolName: call.name,
+        content: [
+          {
+            type: 'text',
+            text:
+              call.name === 'present_reference_board'
+                ? '上次参考选择被中断。请重新展示候选，明确确认之前不得制作。'
+                : UNANSWERED_ON_RESTART
+          }
+        ],
         isError: false,
         timestamp: Date.now()
       } as unknown as AgentMessage)

@@ -1,4 +1,8 @@
 /** @vitest-environment node */
+import { promises as fs } from 'node:fs'
+import { type AddressInfo, createServer, type Server } from 'node:net'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 
@@ -587,6 +591,86 @@ describe('端口被占用', () => {
       await blocker.stopServer()
     }
   }, 20_000)
+})
+
+/**
+ * 默认端口被别的程序占用时换一个端口，并写文件告诉插件（#108）。
+ *
+ * 测试拿系统分配的端口冒充默认端口，不碰这台电脑上真的 17870 和真的文件。
+ */
+describe('默认端口用不了时自动换端口', () => {
+  let dir: string
+  let file: string
+  let blocker: Server
+  let taken: number
+  let box: WebSocketService
+
+  const readFile = async (): Promise<unknown> => JSON.parse(await fs.readFile(file, 'utf8'))
+
+  beforeEach(async () => {
+    dir = await fs.mkdtemp(join(tmpdir(), 'gdbox-bridge-'))
+    file = join(dir, 'GDBox', 'bridge.json')
+    blocker = createServer()
+    await new Promise<void>((done) => blocker.listen(0, '127.0.0.1', done))
+    taken = (blocker.address() as AddressInfo).port
+    box = new WebSocketService(onInbound, { port: taken, file })
+  })
+
+  afterEach(async () => {
+    await box.stopServer()
+    if (blocker.listening) await new Promise((done) => blocker.close(done))
+    await fs.rm(dir, { recursive: true, force: true })
+  })
+
+  it('换到空闲端口，状态不报错，文件里是实际端口', async () => {
+    await box.startServer(taken)
+    const status = box.getStatus()
+    expect(status.state).toBe('listening')
+    expect(status.startError).toBeUndefined()
+    expect(status.port).not.toBe(taken)
+    expect(await readFile()).toEqual({ port: status.port, pid: process.pid })
+  })
+
+  it('默认端口空着就用它，同样写文件；停止后删掉', async () => {
+    await new Promise((done) => blocker.close(done))
+    await box.startServer(taken)
+    expect(await readFile()).toEqual({ port: taken, pid: process.pid })
+    await box.stopServer()
+    await expect(fs.access(file)).rejects.toThrow()
+  })
+
+  it('另一个盒子正在接编辑器：报端口被占用，不动它的文件', async () => {
+    await fs.mkdir(dirname(file), { recursive: true })
+    const other = JSON.stringify({ port: taken, pid: process.ppid })
+    await fs.writeFile(file, other)
+    await expect(box.startServer(taken)).rejects.toMatchObject({
+      code: WebSocketErrorCode.E_ADDRINUSE
+    })
+    expect(await fs.readFile(file, 'utf8')).toBe(other)
+  })
+
+  it('崩溃留下的旧文件不算另一个盒子', async () => {
+    await fs.mkdir(dirname(file), { recursive: true })
+    await fs.writeFile(file, JSON.stringify({ port: taken, pid: 2 ** 30 }))
+    await box.startServer(taken)
+    expect(await readFile()).toEqual({ port: box.getStatus().port, pid: process.pid })
+  })
+
+  it('指定了别的端口就不换也不写文件', async () => {
+    const pinned = new WebSocketService(onInbound, { port: 1, file })
+    await expect(pinned.startServer(taken)).rejects.toMatchObject({
+      code: WebSocketErrorCode.E_ADDRINUSE
+    })
+    await expect(fs.access(file)).rejects.toThrow()
+  })
+
+  it('换了端口却写不了文件：插件找不到，照实报端口被占用', async () => {
+    await fs.writeFile(join(dir, 'GDBox'), '')
+    await expect(box.startServer(taken)).rejects.toMatchObject({
+      code: WebSocketErrorCode.E_ADDRINUSE
+    })
+    expect(box.getStatus().port).toBe(taken)
+  })
 })
 
 describe('describeListenError', () => {

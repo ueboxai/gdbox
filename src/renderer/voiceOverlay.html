@@ -19,8 +19,7 @@
         font: var(--font-size-base) / var(--line-height-normal) var(--font-family-base);
         color: var(--color-text-primary);
       }
-      [hidden],
-      p:empty {
+      [hidden] {
         display: none !important;
       }
       nav,
@@ -129,14 +128,14 @@
         font-size: var(--font-size-lg);
         line-height: 1;
       }
-      main {
-        margin: var(--space-2);
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: var(--space-2);
-      }
       p {
+        position: absolute;
+        visibility: hidden;
+        box-sizing: border-box;
+        width: max-content;
+        max-width: min(480px, 36vw);
+        max-height: 50vh;
+        overflow: hidden;
         margin: 0;
         border-radius: var(--radius-xl);
         padding: var(--space-2) var(--space-4);
@@ -144,10 +143,13 @@
         overflow-wrap: anywhere;
         white-space: pre-wrap;
       }
-      .rest {
+      p.placed {
+        visibility: visible;
+      }
+      p .rest {
         visibility: hidden;
       }
-      #heard {
+      .heard {
         font-size: var(--font-size-base);
         color: var(--color-text-secondary);
       }
@@ -189,9 +191,6 @@
       </button>
       <button id="close">×</button>
     </nav>
-    <main hidden>
-      <p id="heard"></p>
-      <p id="caption"></p>
-    </main>
+    <main id="captions" hidden></main>
   </body>
 </html>

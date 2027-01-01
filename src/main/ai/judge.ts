@@ -247,6 +247,24 @@ export function toPlanQuestions(
   )
 }
 
+/** 我们的图片 → 套餐协议的图片。键是引用，两边相同 */
+function toPlanImages(
+  assets: Record<string, JudgeImageAsset>
+): Record<string, { format: 'png' | 'jpeg'; data: string }> {
+  return Object.fromEntries(
+    Object.entries(assets).map(([ref, asset]) => [
+      ref,
+      { format: asset.format === 'png' ? 'png' : 'jpeg', data: asset.data_base64 }
+    ])
+  )
+}
+
+/** 套餐能不能看图由清单说了算（`supports_images`）；TypeSafe 的各版本都能 */
+function acceptsImages(provider: ProviderConfig, modelId: string): boolean {
+  if (!isPlanProvider(provider.id)) return true
+  return provider.models.find((model) => model.id === modelId)?.supportsVision === true
+}
+
 /** 最大值的下标。空数组回 undefined */
 function argmax(values: number[]): number | undefined {
   let best: number | undefined
@@ -362,7 +380,7 @@ export async function requestJudgement(
   const plan = isPlanProvider(provider.id)
   const hasImages = Object.keys(options.assets ?? {}).length > 0
   const hasBox = Object.values(questions).some((question) => question.type === 'box')
-  if (plan && (hasImages || hasBox || options.longContext)) {
+  if (plan && (hasBox || options.longContext || (hasImages && !acceptsImages(provider, modelId)))) {
     throw new Error('当前套餐判定接口不支持图片、Box 或实验长上下文，请使用 TypeSafe 来源')
   }
   if (hasBox && !hasImages) throw new Error('Box 判定需要提供图片 assets')
@@ -386,10 +404,15 @@ export async function requestJudgement(
       throw new Error('判定图片超过单图 16MiB 上限')
     }
   }
-  // 套餐协议的 state 只收文本。图片不计入字符预算，单独按实际 JSON 字节卡请求体。
+  // 套餐协议的 state 只收文本，图片字段叫 images，引用照样写在文本里。图片不计入字符预算，单独按实际 JSON 字节卡请求体。
   const requestBody = JSON.stringify(
     plan
-      ? { model: modelId, state: asText(state), questions: toPlanQuestions(questions) }
+      ? {
+          model: modelId,
+          state: asText(state),
+          questions: toPlanQuestions(questions),
+          ...(hasImages ? { images: toPlanImages(options.assets ?? {}) } : {})
+        }
       : { model: modelId, state, questions, ...(hasImages ? { assets: options.assets } : {}) }
   )
   if (Buffer.byteLength(requestBody, 'utf8') > MAX_REQUEST_BYTES) {
@@ -417,7 +440,7 @@ export async function requestJudgement(
       ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {})
     })
     for (const [name, value] of Object.entries(provider.headers ?? {})) headers.set(name, value)
-    if (hasImages) headers.set('TypeSafe-Danger-Zone-Images', 'true')
+    if (hasImages && !plan) headers.set('TypeSafe-Danger-Zone-Images', 'true')
     if (options.longContext) headers.set('TypeSafe-Danger-Zone-Long-Context', 'true')
     const response = await fetch(judgeUrl(provider), {
       method: 'POST',
@@ -469,6 +492,12 @@ export async function resolveJudgeBinding(): Promise<{
 /** 当前有没有可用的判定器。调用方用它决定要不要费力去组 state */
 export async function judgeAvailable(): Promise<boolean> {
   return (await resolveJudgeBinding()) !== null
+}
+
+/** 当前绑定的判定器收不收图片。没绑就是 false */
+export async function judgeSeesImages(): Promise<boolean> {
+  const binding = await resolveJudgeBinding()
+  return binding !== null && acceptsImages(binding.provider, binding.modelId)
 }
 
 export interface JudgeOptions extends JudgeRequestOptions {

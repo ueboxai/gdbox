@@ -2,6 +2,7 @@ import { RouteRecordRaw } from 'vue-router'
 import { markRaw } from 'vue'
 import {
   PhBooks,
+  PhImages,
   PhGear,
   PhCube,
   PhSphere,
@@ -129,6 +130,7 @@ function getIconByPath(path: string): any {
   }
 
   // 资产库图标
+  if (path === '/reference-board') return PhImages
   if (path.includes('asset-management')) {
     return PhCube
   }

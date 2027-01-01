@@ -63,7 +63,12 @@ const SEARCH_TIMEOUT_MS = 15_000
 /** 一次最多回多少条。再多只是灌满上下文 */
 export const MAX_SEARCH_RESULTS = 10
 
+/** 图片检索的上限。图不进上下文，多取一些给后面挑 */
+const MAX_IMAGE_RESULTS = 40
+
 export interface WebSearchItem {
+  /** Candidate media from a dedicated results page. Never inline it before URL and image checks. */
+  previews?: string[]
   title: string
   url: string
   /** 搜索引擎给的摘要。不是正文 —— 要正文用 web_read */
@@ -188,12 +193,16 @@ async function searchViaJina(
 async function runBuiltinBrowser(
   query: string,
   limit: number,
-  preferEngine?: string
+  preferEngine?: string,
+  media?: 'image' | 'video'
 ): Promise<WebSearchResult> {
   // 懒加载：这条要 import electron，而单测跑在裸 Node 里 ——
   // 顶层静态引它，连不碰检索的测试都得先把 electron 装进 worker
   const { searchViaBrowser } = await import('./browserSearch')
-  const result = await searchViaBrowser(query, limit, preferEngine ? { preferEngine } : {})
+  const result = await searchViaBrowser(query, limit, {
+    ...(preferEngine ? { preferEngine } : {}),
+    ...(media ? { media } : {})
+  })
   if (result.success && result.items) {
     return { success: true, provider: `browser:${result.engine}`, items: result.items }
   }
@@ -208,13 +217,21 @@ async function runBuiltinBrowser(
  * 失败要**说清楚是哪条路、为什么**：「Jina 的 Key 过期了」和「两个搜索站都被
  * 人机验证挡住」需要用户做的事完全不同，糊成一句「搜索失败」等于什么都没说。
  */
-async function runProviders(query: string, limit: number): Promise<WebSearchResult> {
+async function runProviders(
+  query: string,
+  limit: number,
+  media?: 'image' | 'video'
+): Promise<WebSearchResult> {
   const bound = await resolveSearchProvider()
 
   // 没绑定：默认那条
   if (!bound || bound.providerId === BUILTIN_BROWSER_PROVIDER_ID) {
-    return await runBuiltinBrowser(query, limit, bound?.modelId)
+    return await runBuiltinBrowser(query, limit, bound?.modelId, media)
   }
+
+  if (media === 'video' && !/site:/i.test(query)) query += ' video 视频'
+  // 下面这几家没有图片结果页，给再多也只是网页链接
+  limit = Math.min(limit, MAX_SEARCH_RESULTS)
 
   if (bound.providerId === SEARXNG_PROVIDER_ID) {
     const { searchViaSearxng } = await import('./searxngSearch')
@@ -338,14 +355,15 @@ async function runProviders(query: string, limit: number): Promise<WebSearchResu
  */
 export async function searchWeb(
   query: string,
-  options: { limit?: number } = {}
+  options: { limit?: number; media?: 'image' | 'video' } = {}
 ): Promise<WebSearchResult> {
   const trimmed = query.trim()
   if (!trimmed) return { success: false, error: '搜索词是空的。' }
 
-  const limit = Math.min(Math.max(options.limit ?? 5, 1), MAX_SEARCH_RESULTS)
+  const max = options.media === 'image' ? MAX_IMAGE_RESULTS : MAX_SEARCH_RESULTS
+  const limit = Math.min(Math.max(options.limit ?? 5, 1), max)
 
-  const result = await runProviders(trimmed, limit)
+  const result = await runProviders(trimmed, limit, options.media)
   if (!result.success || !result.items) return result
 
   const report = judgeResults(trimmed, result.items)

@@ -2,6 +2,7 @@ import { effectScope, ref, watch, watchEffect, type EffectScope } from 'vue'
 import { desktopVoiceAPI, skyAPI } from '@renderer/api/desktopVoice'
 import type { ModelBinding } from '@core/shared/aiProvider'
 import type { SkyEvent } from '@core/shared/sky'
+import { HEARD_ID, type VoiceCaption } from '@core/shared/voiceOverlay'
 import { message } from '@renderer/utils/messageManager'
 import { isUntitledChatTitle } from '@renderer/utils/untitledChat'
 import i18n from '@renderer/i18n'
@@ -622,6 +623,10 @@ export function useVoiceAssistant(): RealtimeVoiceState {
   return voiceScope.run(createVoiceAssistant) as RealtimeVoiceState
 }
 
+/** 倒数和报错各占一处，不和说的话抢编号 */
+const COUNTDOWN_ID = -1
+const ERROR_ID = -2
+
 let desktopCaption: ((text: string) => void) | undefined
 /** 设置里给「交出去的活」指定的模型。没指定就跟着对话 */
 let skyWorkModel: ModelBinding | undefined
@@ -663,7 +668,18 @@ export function mountDesktopVoice(sessionId?: string, project?: ChatSessionProje
   let disposed = false
   skyOpen.value = true
   const readAloud = ref(true)
-  const caption = ref('')
+  /** 屏幕上还留着的几段话。后一段另起一处，不顶掉前一段 */
+  const captions = ref<VoiceCaption[]>([])
+  const captionTimers = new Map<number, ReturnType<typeof setTimeout>>()
+  let captionCount = HEARD_ID
+  const dropCaption = (text?: string): void => {
+    captions.value = captions.value.filter((item) => {
+      if (text !== undefined && item.text !== text) return true
+      clearTimeout(captionTimers.get(item.id))
+      captionTimers.delete(item.id)
+      return false
+    })
+  }
   const heard = ref('')
   let heardTimer: ReturnType<typeof setTimeout> | undefined
   const stopHearing = watch(voice.userText, (value) => {
@@ -673,21 +689,24 @@ export function mountDesktopVoice(sessionId?: string, project?: ChatSessionProje
       heard.value = ''
     }, 5000)
   })
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let saidAt = 0
   const say = (text: string): void => {
-    clearTimeout(timer)
-    // 不念出声时几句话会挨着到，前一句还没看完就接在下面，不顶掉
-    const joined =
-      Date.now() - saidAt < 2500 && caption.value ? caption.value.split('\n').at(-1) : ''
-    saidAt = Date.now()
+    if (!text.trim()) return
     // 同一句边出边长时原地变长
-    caption.value = joined && !text.startsWith(joined) ? `${joined}\n${text}` : text
-    timer = setTimeout(
-      () => {
-        caption.value = ''
-      },
-      Math.max(5000, text.length * 260)
+    const growing = captions.value.findLast((item) => text.startsWith(item.text))
+    const id = growing?.id ?? ++captionCount
+    captions.value = growing
+      ? captions.value.map((item) => (item.id === id ? { id, text } : item))
+      : [...captions.value, { id, text }]
+    clearTimeout(captionTimers.get(id))
+    captionTimers.set(
+      id,
+      setTimeout(
+        () => {
+          captionTimers.delete(id)
+          captions.value = captions.value.filter((item) => item.id !== id)
+        },
+        Math.max(5000, text.length * 260)
+      )
     )
   }
   desktopCaption = say
@@ -726,12 +745,12 @@ export function mountDesktopVoice(sessionId?: string, project?: ChatSessionProje
     ([listening, level, text], [wasListening]) => {
       if (!listening || level > 0.002 || text) {
         clearTimeout(signalTimer)
-        if (caption.value === t('desktopVoice.noSignal')) caption.value = ''
+        if (captions.value.length) dropCaption(t('desktopVoice.noSignal'))
         return
       }
       if (wasListening) return
       signalTimer = setTimeout(() => {
-        if (!caption.value && !voice.error.value) say(t('desktopVoice.noSignal'))
+        if (!captions.value.length && !voice.error.value) say(t('desktopVoice.noSignal'))
       }, 6500)
     }
   )
@@ -761,20 +780,24 @@ export function mountDesktopVoice(sessionId?: string, project?: ChatSessionProje
       close: t('desktopVoice.close'),
       listening,
       speakingEnabled: readAloud.value,
-      caption: countdown.value || caption.value || voice.error.value || '',
-      heard: listening ? heard.value : ''
+      captions: [
+        ...(listening && heard.value ? [{ id: HEARD_ID, text: heard.value }] : []),
+        ...captions.value.map((item) => ({ ...item })),
+        ...(countdown.value ? [{ id: COUNTDOWN_ID, text: countdown.value }] : []),
+        ...(voice.error.value ? [{ id: ERROR_ID, text: voice.error.value }] : [])
+      ]
     })
   })
   let holding = false
   const listen = async (): Promise<void> => {
     if (voice.active.value || voice.connecting.value) return
-    caption.value = ''
+    dropCaption()
     await startVoiceIn(sid, { project })
     if (
       !disposed &&
       voice.active.value &&
       !voice.muted.value &&
-      !caption.value &&
+      !captions.value.length &&
       !voice.userText.value
     ) {
       say(t('desktopVoice.ready'))
@@ -821,7 +844,7 @@ export function mountDesktopVoice(sessionId?: string, project?: ChatSessionProje
     stopSignal()
     clearTimeout(signalTimer)
     clearTimeout(heardTimer)
-    clearTimeout(timer)
+    dropCaption()
     desktopCaption = undefined
     skyOpen.value = false
     unsubscribe()

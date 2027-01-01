@@ -1,5 +1,11 @@
 <template>
+  <ReferenceBoardLink
+    v-if="questions[0]?.referenceBoard"
+    :key="question.toolCallId"
+    :question="question"
+  />
   <div
+    v-else
     class="ask-user-card"
     :class="{ answered: !pending }"
     @pointerdown="holdCountdown"
@@ -127,6 +133,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { DELEGATED_ANSWER, type AgentQuestionItem } from '@core/shared/agentQuestion'
+import ReferenceBoardLink from './ReferenceBoardLink.vue'
 
 const props = defineProps<{ question: AgentQuestionItem }>()
 

@@ -25,6 +25,7 @@ import {
   hashMessages,
   loadCheckpoint,
   promptCacheKey,
+  withSharedPromptCacheKey,
   saveCheckpoint,
   type CompactionCheckpoint
 } from './compactionCheckpoint'
@@ -136,6 +137,30 @@ describe('hashMessages', () => {
 
   it('空历史也算得出一个稳定的指纹', () => {
     expect(hashMessages([])).toBe(hashMessages([]))
+  })
+})
+
+describe('withSharedPromptCacheKey', () => {
+  const body = { model: 'm', prompt_cache_key: 'own', tools: [{ name: 'a' }] }
+  const keyOf = (payload: unknown, group: string): unknown =>
+    (withSharedPromptCacheKey(payload, group) as typeof body).prompt_cache_key
+
+  it('同组同工具得同一把键，换组或换工具就分开', () => {
+    expect(keyOf(body, 's1')).toBe(keyOf({ ...body, prompt_cache_key: 'other' }, 's1'))
+    expect(keyOf(body, 's1')).not.toBe(keyOf(body, 's2'))
+    expect(keyOf(body, 's1')).not.toBe(keyOf({ ...body, tools: [{ name: 'b' }] }, 's1'))
+  })
+
+  it('只换这一个字段，不超过 OpenAI 的 64 字符', () => {
+    const next = withSharedPromptCacheKey(body, 's'.repeat(200)) as typeof body
+    expect(next).toEqual({ ...body, prompt_cache_key: next.prompt_cache_key })
+    expect(next.prompt_cache_key.length).toBeLessThanOrEqual(64)
+    expect(body.prompt_cache_key).toBe('own')
+  })
+
+  it('请求体没带这个字段就不加：有的端点不认', () => {
+    expect(withSharedPromptCacheKey({ model: 'm' }, 's1')).toBeUndefined()
+    expect(withSharedPromptCacheKey({ prompt_cache_key: undefined }, 's1')).toBeUndefined()
   })
 })
 

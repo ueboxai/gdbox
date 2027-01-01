@@ -1,6 +1,6 @@
 /** @vitest-environment node */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SkyFrame, SkyTarget } from '../../shared/sky'
+import type { SkyFrame, SkyInk, SkyTarget } from '../../shared/sky'
 import { SkyBrain, type BrainDeps, type BrainMessage } from './brain'
 
 const target = (name: string, extra: Partial<SkyTarget> = {}): SkyTarget => ({
@@ -271,6 +271,23 @@ describe('边想边动手', () => {
     expect(t.log).toEqual(['draw pen', 'draw pen', 'draw pen'])
     expect(t.seen[1].at(-1)!.text).toContain('后面的都没有执行')
     expect(t.seen[1].at(-2)!.text).toContain('id="猪脸" keep')
+  })
+
+  it('两个点画的箭头从起点到终点，圆正好占满两个角', async () => {
+    const t = setup(['arrow @100,500 @900,500 "过去"\ncircle @200,200 @400,400 id=脸\ndone'])
+    await t.brain.hear('画个箭头和圆')
+    const [[line], [ring]] = t.deps.pen.draw.mock.calls as unknown as [SkyInk][]
+    const at = (x: number, y: number): { x: number; y: number } => ({
+      x: frame.bounds.x + (x / 1000) * frame.bounds.width,
+      y: frame.bounds.y + (y / 1000) * frame.bounds.height
+    })
+    expect(line).toMatchObject({ kind: 'pen', text: '过去' })
+    expect(line.points!.slice(0, 2)).toEqual([at(100, 500), at(900, 500)])
+    const [from, to] = [at(200, 200), at(400, 400)]
+    expect(ring).toMatchObject({
+      id: '脸',
+      rect: { ...from, width: to.x - from.x, height: to.y - from.y }
+    })
   })
 
   it('写错的行告诉模型哪里错，不猜着执行', async () => {

@@ -207,6 +207,36 @@ describe('真实子任务运行边界', () => {
     expect(total).toEqual(mergeTurnUsage(results[0].usage!, results[1].usage!))
   })
 
+  it('同一对话的子任务共用 prompt_cache_key，会话 id 仍各用各的；主对话不改', async () => {
+    const sent: Array<{ sessionId?: string; key: unknown }> = []
+    const streamFn: typeof runtime.streamFn = (model, context, options) => {
+      const body = { prompt_cache_key: options?.sessionId, tools: [] }
+      const record = async (): Promise<void> => {
+        const next = (await options?.onPayload?.(body, model)) ?? body
+        sent.push({
+          sessionId: options?.sessionId,
+          key: (next as typeof body).prompt_cache_key
+        })
+      }
+      void record()
+      return models.streamSimple(model, context, options)
+    }
+    resolveModel.mockResolvedValue({ ...runtime, streamFn })
+    faux.setResponses(['a', 'b', 'c', 'd'].map((text) => fauxAssistantMessage(text)))
+
+    await runSubAgent(parent, { prompt: 'one', seedMessages: [] })
+    await runSubAgent(parent, { prompt: 'two', seedMessages: [] })
+    await runSubAgent({ ...parent, sessionId: 'other' }, { prompt: 'three', seedMessages: [] })
+    const { agent } = await createUnrealAgent(parent)
+    await agent.prompt('main')
+
+    const [one, two, other, main] = sent
+    expect(two.key).toBe(one.key)
+    expect(two.sessionId).not.toBe(one.sessionId)
+    expect(other.key).not.toBe(one.key)
+    expect(main.key).toBe(main.sessionId)
+  })
+
   it('子任务中途报错，之前工具调用的消耗已上报给父对话', async () => {
     const onSubAgentUsage = vi.fn()
     faux.setResponses([

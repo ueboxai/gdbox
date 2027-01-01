@@ -22,6 +22,7 @@ import { createStatusTool } from '../core/team/teamStatus'
 import type { TeamSnapshots } from '../core/team/snapshots'
 import type { TeamStore } from '../core/team/teamStore'
 import { createAskUserTool } from './builtin/askUser'
+import { ReferenceRun } from './builtin/referenceBoard'
 import { createBrowserTools } from './builtin/browser'
 import { createSetSessionProjectTool } from './builtin/setSessionProject'
 import { createTaskTool } from './builtin/task'
@@ -94,6 +95,11 @@ function outOfRegistryTools(): UnrealAgentTool<never>[] {
     }),
     createToolSearch([], () => []).tool,
     ...createBrowserTools(),
+    ...new ReferenceRun().tools({
+      sessionId: 's',
+      project: () => undefined,
+      request: async () => ({ action: 'cancel' as const })
+    }),
     createAskUserTool({
       sessionId: 's',
       request: async () => ({ action: 'cancel' as const })

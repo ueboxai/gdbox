@@ -25,6 +25,7 @@ import {
   PLAN_KEY_ID,
   applyPlan,
   managedRoles,
+  offeredRoles,
   planDeprecationHits,
   planPricingNeedsAcceptance,
   planRoleChanges,
@@ -169,6 +170,9 @@ export async function applyPlanRoles(
   const written = await updateSettings((latest) =>
     applyPlan(latest, manifest, { kind: 'literal', id: PLAN_KEY_ID }, selected, originals)
   )
+  // 预览里列过的都算用户看过了：没勾的就是不要，以后刷新不自动接
+  const offered = new Set([...(planState.offeredRoles ?? []), ...offeredRoles(manifest)])
+  await updatePlanState({ offeredRoles: [...offered] })
   await applyPlanStorage(manifest, options?.storage)
   pendingManifest = null
   notifyPlanConnectionChanged()

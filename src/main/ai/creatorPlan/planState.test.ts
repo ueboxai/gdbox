@@ -54,6 +54,13 @@ describe('normalizePlanState', () => {
     expect(fold({ chat: a, agent: { providerId: 'p' } })).toEqual({ chat: a })
   })
 
+  it('提供过的角色只收认识的；没有这一项时不补（按老用户推）', () => {
+    expect(normalizePlanState({ offeredRoles: ['judge', 'nope', 1] }).offeredRoles).toEqual([
+      'judge'
+    ])
+    expect(normalizePlanState({})).not.toHaveProperty('offeredRoles')
+  })
+
   it('对象存储的原配置原样留着（断开时要照着还原）；不是对象的丢掉', () => {
     const original = { enabled: true, preset: 'r2', bucket: 'b' }
     expect(normalizePlanState({ storageOriginal: original }).storageOriginal).toEqual(original)

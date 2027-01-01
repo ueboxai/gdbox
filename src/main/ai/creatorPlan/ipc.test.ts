@@ -232,6 +232,14 @@ describe('导入与断开：原绑定', () => {
     expect(settings.roles.chat).toMatchObject({ providerId: PLAN_PROVIDER_ID, source: 'plan' })
   })
 
+  it('预览里没勾的角色：之后刷新清单不自动接上', async () => {
+    await importRoles([])
+    expect(planState.offeredRoles).toEqual(['chat'])
+    settings = { ...settings, roles: {} }
+    await invoke('creator-plan:state')
+    expect(settings.roles.chat).toBeUndefined()
+  })
+
   it('重新导入不覆盖最初记下的原绑定', async () => {
     await importRoles(['chat'])
     await importRoles(['chat', 'agent'])

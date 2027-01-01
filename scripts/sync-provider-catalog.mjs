@@ -1760,6 +1760,8 @@ const MANUAL_ENTRIES = {
       'jev-latest': { id: 'jev-latest', name: 'Jev（最新）' },
       // 2026-10-14 发布：https://typesafe.ai/blog/jev-1-14
       'jev-preview': { id: 'jev-preview', name: 'Jev Preview' },
+      // 2026-12-16 发布，厂商承诺至少维护到 2028-12-16
+      'jev-1.16.0': { id: 'jev-1.16.0', name: 'Jev 1.16.0' },
       'jev-1.14.0': { id: 'jev-1.14.0', name: 'Jev 1.14.0' },
       // 要可复现的判定时绑这个：同一份 state 同一组问题，换了版本答案会变
       'jev-1.13.0': { id: 'jev-1.13.0', name: 'Jev 1.13（锁定版本）' }

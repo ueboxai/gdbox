@@ -23,7 +23,7 @@ overrides:
   body-parser@2: 2.4.0
   cross-spawn@7: 7.1.2
   simple-mind-map>minimatch: 3.1.4
-  simple-mind-map>ws: 7.5.14
+  simple-mind-map>ws: 7.5.16
   glob@7>minimatch: 3.1.4
   tern>minimatch: 3.1.4
   router>path-to-regexp: 8.4.2
@@ -285,7 +285,7 @@ importers:
         specifier: 7.0.0
         version: 7.0.0
       ws:
-        specifier: ^8.23.2
+        specifier: ^8.23.4
         version: 8.23.4
       xlsx:
         specifier: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
@@ -6744,8 +6744,8 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
-  ws@7.5.14:
-    resolution: {integrity: sha512-u9Oi2nQ8SZnTUAf6spLLKF5TyqoG3Nbbrd4ai6Sjo4P24bycDewhQqtNMIg4bFpnpH/TD4qk4IuAVhT0HIIqug==}
+  ws@7.5.16:
+    resolution: {integrity: sha512-8CbXTtQSYrAg8TnuSFQ6ZDRN/hNd5hgzFIaB5M+qintUkMQdDJZ0tfKFUP7J4ZMpv4QKhSohzr+DJvxOJx75PQ==}
     engines: {node: '>=8.3.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -13094,7 +13094,7 @@ snapshots:
       quill: 2.0.3
       tern: 0.24.3
       uuid: 9.0.1
-      ws: 7.5.14
+      ws: 7.5.16
       xml-js: 1.6.11
       y-webrtc: 10.3.0(yjs@13.6.33)
       yjs: 13.6.33
@@ -13918,7 +13918,7 @@ snapshots:
 
   wrappy@1.0.2: {}
 
-  ws@7.5.14: {}
+  ws@7.5.16: {}
 
   ws@8.23.4: {}
 

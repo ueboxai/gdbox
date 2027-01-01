@@ -651,6 +651,25 @@ export class SkyBrain {
         deps.say(line.text)
         return ok('说了')
       case 'draw': {
+        if (line.to && line.target.by === 'point') {
+          const from = onScreen(line.target, need(frame))
+          const to = onScreen(line.to, need(frame))
+          const points =
+            line.kind === 'arrow'
+              ? arrow(from, to)
+              : line.kind === 'circle'
+                ? ellipse(around([from, to]))
+                : undefined
+          await deps.pen.draw({
+            id: line.id ?? `ink-${++this.refCount}`,
+            kind: points ? 'pen' : line.kind,
+            rect: around(points ?? [from, to]),
+            keep: line.keep,
+            ...(points ? { points } : {}),
+            ...(line.text ? { text: line.text } : {})
+          })
+          return ok('画好了')
+        }
         const target = await find(line.target)
         // 找的工夫里喊了停，标记已经清掉，不能再画上去
         signal.throwIfAborted()
@@ -957,6 +976,28 @@ function around(points: { x: number; y: number }[]): SkyRect {
   return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y }
 }
 
+/** 正好贴着四边的圆。标记用的圈会往外扩一圈去包住目标，自己画图时不要那样 */
+function ellipse({ x, y, width, height }: SkyRect): Point[] {
+  return Array.from({ length: 33 }, (_, index) => {
+    const turn = (index / 32) * Math.PI * 2
+    return {
+      x: Math.round(x + (width / 2) * (1 + Math.cos(turn))),
+      y: Math.round(y + (height / 2) * (1 + Math.sin(turn)))
+    }
+  })
+}
+
+/** 从起点到终点的直箭头。手绘线会把拐角磨圆，拐弯的点写两遍才是尖的 */
+function arrow(from: Point, to: Point): Point[] {
+  const back = Math.atan2(from.y - to.y, from.x - to.x)
+  const size = Math.min(24, Math.hypot(from.x - to.x, from.y - to.y) / 2)
+  const [left, right] = [0.5, -0.5].map((turn) => ({
+    x: Math.round(to.x + Math.cos(back + turn) * size),
+    y: Math.round(to.y + Math.sin(back + turn) * size)
+  }))
+  return [from, to, to, left, left, to, to, right]
+}
+
 function contains(rect: SkyRect, point: { x: number; y: number } | undefined): boolean {
   return (
     !!point &&
@@ -1042,6 +1083,7 @@ function render(line: SkyLine): string {
         line.kind,
         line.step,
         name(line.target),
+        line.to && `@${line.to.x},${line.to.y}`,
         line.text && JSON.stringify(line.text),
         line.id && `id=${JSON.stringify(line.id)}`,
         line.keep && 'keep'

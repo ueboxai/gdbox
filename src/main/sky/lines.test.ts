@@ -42,6 +42,33 @@ describe('快脑指令', () => {
     expect(() => parseLine('pen @1,2 @3,4 id=')).toThrow('id=')
   })
 
+  it('名字写在坐标前面、点画出屏幕边、用两个点画箭头和框都认', () => {
+    const points = [
+      { x: 1, y: 2 },
+      { x: 1080, y: -4 }
+    ]
+    const drawn = { do: 'pen', points, id: 'a', keep: true }
+    expect(parseLine('pen id="a" keep @1,2 @1080,-4')).toEqual(drawn)
+    expect(parseLine('pen id=a @1,2 @1080,-4 keep')).toEqual(drawn)
+    expect(parseLine('arrow @250,580 @900,580 "从左到右"')).toEqual({
+      do: 'draw',
+      kind: 'arrow',
+      target: { by: 'point', x: 250, y: 580 },
+      to: { x: 900, y: 580 },
+      text: '从左到右',
+      keep: false
+    })
+    expect(parseLine('circle id=脸 "保存" "在这里"')).toMatchObject({
+      target: { by: 'name', name: '保存' },
+      text: '在这里',
+      id: '脸'
+    })
+    // 指着界面的和要动手的，点必须在画面里
+    expect(() => parseLine('circle @1080,20')).toThrow('0 到 1000')
+    expect(() => parseLine('click @1080,20')).toThrow('0 到 1000')
+    expect(() => parseLine('pen @1,2 "字"')).toThrow('两个点')
+  })
+
   it('文字里的引号、换行和像指令的内容都留在文字里', () => {
     expect(parseLine('type "他说\\"好\\"\\nclick #1" into "搜索"')).toEqual({
       do: 'type',

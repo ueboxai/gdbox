@@ -5,7 +5,8 @@
  * 不管 200 还是 304，都拿这份清单和配置对一遍账：更新套餐来源里各模型的能力
  * （`refreshPlanModels`），停用的对话模型换成接替者（`migrateRetiredModels`），模型列表跟清单
  * `models` 对齐（`syncPlanModels`：新加的可选模型出现、下线的拿掉），把套餐不再给的
- * 角色还给用户（`releaseDroppedRoles`：还原成导入前的绑定），不再带的存储也还原
+ * 角色还给用户（`releaseDroppedRoles`：还原成导入前的绑定），套餐新增的角色在用户那一项
+ * 空着时接上（`bindNewRoles`），不再带的存储也还原
  * （`releaseDroppedStorage`）。配置已经一致时一次盘都不写。
  * 401 记成「授权失效」，卡片据此让用户重新连接。
  *
@@ -17,7 +18,10 @@ import type { CreatorPlanErrorCode, CreatorPlanManifest } from '../../../shared/
 import { resolveApiKey } from '../credentials'
 import { readSettings, updateSettings } from '../store'
 import {
+  bindNewRoles,
   isPlanProvider,
+  nextOfferedRoles,
+  offeredRolesOf,
   planApiBaseUrl,
   migrateRetiredModels,
   refreshPlanModels,
@@ -80,21 +84,30 @@ export async function refreshPlan(fetchImpl: typeof fetch = fetch): Promise<Refr
     }
     if (!manifest) return { manifest: null, error: null }
     // 原绑定也按联网之后的来：这期间重新导入可能刚记下新的
-    const { originals } = await readPlanState()
+    const { originals, offeredRoles } = await readPlanState()
+    // 没有记录时从联网前缓存的那份清单推：现在缓存里已经是新的了
+    const offered = offeredRolesOf({ offeredRoles, originals, manifest: state.manifest }, manifest)
 
     // 304 也要对一遍账：清单可能是连接 / 重新导入预览时缓存的（没落到配置上），
-    // 或者上次写配置失败了，或者是老版本缓存的、它还不会迁移。没变化时三个函数原样返回，不写盘。
+    // 或者上次写配置失败了，或者是老版本缓存的、它还不会迁移。没变化时这几个函数原样返回，不写盘。
     // 和用户改角色排在同一队里读改写（updateSettings），不拿旧快照盖掉用户刚改的。
     // 写失败不影响这次的结论：清单照样回给卡片，下一轮（304 也算）再对
     try {
       const cached = manifest
-      await updateSettings((settings) =>
-        releaseDroppedRoles(
+      let nextOffered = offered
+      const written = await updateSettings((settings) => {
+        nextOffered = nextOfferedRoles(offered, settings, cached)
+        const released = releaseDroppedRoles(
           syncPlanModels(migrateRetiredModels(refreshPlanModels(settings, cached), cached), cached),
           cached,
           originals
         )
-      )
+        return bindNewRoles(released, cached, offered)
+      })
+      // 配置写成了才记：写失败的下一轮还要接。这期间断开了就不记，状态文件已经清了
+      const connected = written.providers.some((p) => isPlanProvider(p.id))
+      if (connected && nextOffered.join() !== offeredRoles?.join())
+        await updatePlanState({ offeredRoles: nextOffered })
       await releaseDroppedStorage(manifest)
     } catch (error) {
       console.warn('[Box Plan] 清单对账没写成，下一轮再试:', error)

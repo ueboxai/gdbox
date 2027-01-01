@@ -15,7 +15,12 @@ const SIDEBAR_TOOLS_PREFS_STORAGE_KEY = 'sidebar-tools-prefs'
  * key 是路由 name —— generateMenuFromRoutes 拿它当 MenuItem.key，
  * 不用路径，路径改了不影响用户已存的偏好。
  */
-export const DEFAULT_PINNED_TOOLS: readonly string[] = ['Home', 'AssetManagement', 'AIGCStudio']
+export const DEFAULT_PINNED_TOOLS: readonly string[] = [
+  'Home',
+  'AssetManagement',
+  'ReferenceBoard',
+  'AIGCStudio'
+]
 
 export interface SidebarToolsPrefs {
   /** 侧边栏工具的自定义顺序（路由 name）；缺失的按默认顺序补到末尾 */
@@ -102,10 +107,19 @@ export function loadSidebarToolsPrefs(): SidebarToolsPrefs {
     const raw = localStorage.getItem(SIDEBAR_TOOLS_PREFS_STORAGE_KEY)
     if (!raw) return { order: [], pinned: [...DEFAULT_PINNED_TOOLS] }
     const parsed = JSON.parse(raw) as Partial<SidebarToolsPrefs> | null
-    return {
+    const prefs = {
       order: Array.isArray(parsed?.order) ? [...parsed.order] : [],
       pinned: Array.isArray(parsed?.pinned) ? [...parsed.pinned] : [...DEFAULT_PINNED_TOOLS]
     }
+    // Customization saves the full order, including hidden tools. Only migrate old orders.
+    const asset = prefs.order.indexOf('AssetManagement')
+    if (asset >= 0 && !prefs.order.includes('ReferenceBoard')) {
+      prefs.order.splice(asset + 1, 0, 'ReferenceBoard')
+      if (prefs.pinned.includes('AssetManagement') && !prefs.pinned.includes('ReferenceBoard')) {
+        prefs.pinned.splice(prefs.pinned.indexOf('AssetManagement') + 1, 0, 'ReferenceBoard')
+      }
+    }
+    return prefs
   } catch {
     return { order: [], pinned: [...DEFAULT_PINNED_TOOLS] }
   }

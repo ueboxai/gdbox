@@ -85,7 +85,7 @@ vi.mock('./appSettingsManager', () => ({
 
 it('打字和停止直接到 Sky；状态画在浮条上；别的窗口冒充不了', async () => {
   vi.stubEnv('GDBOX_VOICE_DESKTOP', '')
-  vi.stubEnv('UEBOX_VOICE_SCREEN', '')
+  vi.stubEnv('GDBOX_VOICE_SCREEN', '')
   const { installVoiceOverlay, skyShortcut } = await import('./voiceOverlay')
   const owner = new TestWindow(area)
   installVoiceOverlay(owner as unknown as BrowserWindow)
@@ -102,12 +102,12 @@ it('打字和停止直接到 Sky；状态画在浮条上；别的窗口冒充不
     expect(sky.hear.mock.calls).toEqual([['圈出碰撞']])
     ipc.emit('desktop-voice:click', sender, 'stop')
     expect(sky.stop).toHaveBeenCalledOnce()
-    ipc.emit('desktop-voice:view', { sender: owner.webContents }, { listening: true })
+    ipc.emit('desktop-voice:view', { sender: owner.webContents }, { listening: true, captions: [] })
     const send = openSky.mock.calls.at(-1)![0]
     send({ type: 'phase', phase: 'acting' })
     expect(bar.webContents.send).toHaveBeenLastCalledWith(
       'desktop-voice:draw',
-      { listening: true },
+      { listening: true, captions: [] },
       { compact: false, looking: true, phase: 'acting' }
     )
     send({ type: 'say', text: '好了' })
@@ -128,7 +128,7 @@ it('打字和停止直接到 Sky；状态画在浮条上；别的窗口冒充不
   }
 })
 
-it('字幕放到画面空的地方；同一句变长时不挪，没字就收起', async () => {
+it('每段字各占一块空地方：后一段不挪前一段，变长不挪，没字就收起', async () => {
   vi.stubEnv('GDBOX_VOICE_DESKTOP', '')
   const { installVoiceOverlay } = await import('./voiceOverlay')
   const owner = new TestWindow(area)
@@ -136,21 +136,37 @@ it('字幕放到画面空的地方；同一句变长时不挪，没字就收起'
   try {
     await ipc.handle.mock.calls.at(-1)?.[1]({ sender: owner.webContents })
     const text = windows.at(-1)!
-    const caption = (value: string): void => {
-      ipc.emit('desktop-voice:view', { sender: owner.webContents }, { caption: value, heard: '' })
-      ipc.emit('desktop-voice:caption', { sender: text.webContents }, 300, 60)
+    const show = (
+      ...sizes: { id: number; width: number; height: number }[]
+    ): { id: number; x: number; y: number }[] => {
+      const captions = sizes.map(({ id }) => ({ id, text: '字' }))
+      ipc.emit('desktop-voice:view', { sender: owner.webContents }, { captions })
+      ipc.emit('desktop-voice:caption', { sender: text.webContents }, sizes)
+      return text.webContents.send.mock.calls.findLast(
+        ([channel]) => channel === 'desktop-voice:place'
+      )![1]
     }
-    caption('圈出来了')
+    const one = { id: 1, width: 300, height: 60 }
+    const [first] = show(one)
     expect(text.showInactive).toHaveBeenCalledOnce()
-    const { x, y } = text.getBounds()
-    expect(x + 300).toBeLessThanOrEqual(970)
+    expect(first.x + 300).toBeLessThanOrEqual(970)
     // 不压着鼠标
+    const { x, y } = first
     expect(x > 700 || x + 300 < 700 || y > 450 || y + 60 < 450).toBe(true)
-    caption('圈出来了，在右边')
-    expect(text.setPosition).toHaveBeenCalledOnce()
-    caption('下一句')
-    expect(text.setPosition).toHaveBeenCalledTimes(2)
-    caption('')
+    expect(show({ ...one, width: 310 })).toEqual([first])
+    const [still, second] = show(one, { ...one, id: 2 })
+    expect(still).toEqual(first)
+    expect(Math.abs(second.x - x) >= 300 || Math.abs(second.y - y) >= 60).toBe(true)
+    // 前一段到时间消失，后一段留在原处
+    expect(show({ ...one, id: 2 })).toEqual([second])
+    // 整屏放不下了，才收掉最早的一段，而且不再放回来
+    const huge = { id: 3, width: 1800, height: 900 }
+    ipc.emit('desktop-voice:click', { sender: windows.at(-2)!.webContents }, 'fold')
+    sky.view.frame.bounds = area
+    const left = show({ ...one, id: 2 }, huge)
+    expect(left.map((item) => item.id)).toEqual([3])
+    expect(show({ ...one, id: 2 }, huge)).toEqual(left)
+    show()
     expect(text.hide).toHaveBeenCalled()
   } finally {
     owner.emit('closed')
@@ -160,7 +176,7 @@ it('字幕放到画面空的地方；同一句变长时不挪，没字就收起'
 
 it('只允许控制条拖动，收起再展开保留位置，退出不唤起聊天窗口', async () => {
   vi.stubEnv('GDBOX_VOICE_DESKTOP', '1')
-  vi.stubEnv('UEBOX_VOICE_SCREEN', '')
+  vi.stubEnv('GDBOX_VOICE_SCREEN', '')
   const { installVoiceOverlay } = await import('./voiceOverlay')
   const owner = new TestWindow(area)
   try {
@@ -197,7 +213,7 @@ it('只允许控制条拖动，收起再展开保留位置，退出不唤起聊�
 
 it('盒子内启动只隐藏主窗口，退出后能从彩球再次打开', async () => {
   vi.stubEnv('GDBOX_VOICE_DESKTOP', '')
-  vi.stubEnv('UEBOX_VOICE_SCREEN', '')
+  vi.stubEnv('GDBOX_VOICE_SCREEN', '')
   quit.mockClear()
   const { installVoiceOverlay, desktopVoiceActive, desktopVoiceMuted } = await import(
     './voiceOverlay'
@@ -213,7 +229,7 @@ it('盒子内启动只隐藏主窗口，退出后能从彩球再次打开', asyn
       expect((await open(sender)).success).toBe(false)
       const bar = windows.at(-2)!
       expect(owner.hide).toHaveBeenCalledTimes(i * 2)
-      ipc.emit('desktop-voice:view', sender, { speakingEnabled: false })
+      ipc.emit('desktop-voice:view', sender, { speakingEnabled: false, captions: [] })
       expect(owner.hide).toHaveBeenCalledTimes(i * 2 + 1)
       expect(bar.showInactive).toHaveBeenCalledOnce()
       expect(desktopVoiceActive()).toBe(true)
@@ -266,7 +282,7 @@ it('还在打开时主窗口就重新加载，打开完的 Sky 也要关掉', as
 
 it('主窗口先被销毁时，浮窗和监听照样清干净', async () => {
   vi.stubEnv('GDBOX_VOICE_DESKTOP', '')
-  vi.stubEnv('UEBOX_VOICE_SCREEN', '')
+  vi.stubEnv('GDBOX_VOICE_SCREEN', '')
   const { installVoiceOverlay, desktopVoiceActive } = await import('./voiceOverlay')
   const owner = new TestWindow(area)
   const sender = owner.webContents
@@ -289,7 +305,7 @@ it('主窗口先被销毁时，浮窗和监听照样清干净', async () => {
 
 it('等审批时把藏起来的主窗口叫回来，Sky 没开就不动', async () => {
   vi.stubEnv('GDBOX_VOICE_DESKTOP', '')
-  vi.stubEnv('UEBOX_VOICE_SCREEN', '')
+  vi.stubEnv('GDBOX_VOICE_SCREEN', '')
   const { installVoiceOverlay, showSkyOwner } = await import('./voiceOverlay')
   const owner = new TestWindow(area)
   installVoiceOverlay(owner as unknown as BrowserWindow)

@@ -394,6 +394,7 @@ defineExpose({
 
 /* ... rest of script ... */
 import { useRoute, useRouter } from 'vue-router'
+import { takeReferenceDraft } from '@renderer/utils/referenceDraft'
 import { useI18n } from 'vue-i18n'
 import TopNav from './components/TopNav.vue'
 import SessionProjectChip from './components/SessionProjectChip.vue'
@@ -1306,6 +1307,8 @@ const handleSourceClick = (source: unknown): void => {
 onMounted(() => {
   // 优先使用 props.chatSid (如果存在)，否则从 URL query 读取
   sid.value = normalizeSid(props.chatSid || String(route.query.sid || ''))
+  const referenceDraft = takeReferenceDraft(sid.value)
+  if (referenceDraft) nextTick(() => composerRef.value?.restoreText(referenceDraft))
 
   // 助手永远是 Agent。
   //

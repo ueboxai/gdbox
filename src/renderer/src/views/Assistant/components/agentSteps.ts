@@ -109,7 +109,13 @@ export interface StepGroupView {
  * 再各占一行就是同一件事说两遍。失败的 `done` 例外，见 `buildStepGroup`。
  * `update_plan` / `wrap_up` 同理：清单和收尾提问各有自己的位置（`agentTurnReport.ts`）。
  */
-const HIDDEN_TOOLS = new Set(['done', 'ask_user', 'update_plan', 'wrap_up'])
+const HIDDEN_TOOLS = new Set([
+  'done',
+  'ask_user',
+  'present_reference_board',
+  'update_plan',
+  'wrap_up'
+])
 
 const ERROR_MAX_LENGTH = 80
 const ARGS_MAX_LENGTH = 4000
@@ -300,7 +306,11 @@ function collectProcessRows(
         const structured = parseStructuredValue(data.result)
         const failed = data.isError === true || structured?.success === false
         // 收尾成功、反问卡片：本来就不上行。收尾失败要让人看见
-        if (HIDDEN_TOOLS.has(toolName) && !(toolName === 'done' && failed)) return
+        if (
+          HIDDEN_TOOLS.has(toolName) &&
+          !(['done', 'present_reference_board'].includes(toolName) && failed)
+        )
+          return
         row = newToolRow(`${part.key}:tool:${index}`, toolName, undefined, item.timestamp)
         rows.push(row)
       }

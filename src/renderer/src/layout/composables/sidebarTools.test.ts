@@ -25,9 +25,9 @@ function makeItem(key: string): MenuItem {
   return { key, icon: null, label: key, path: `/${key.toLowerCase()}` }
 }
 
-// 侧边栏工具的全集：路由 isShowInMenu = true 的那四个，
+// 侧边栏工具的全集：路由 isShowInMenu = true 的那几个，
 // 顺序模拟 generateMenuFromRoutes 按 meta.sort 排出的样子
-const KNOWN_KEYS = ['Home', 'AssetManagement', 'Notebooks', 'AIGCStudio']
+const KNOWN_KEYS = ['Home', 'AssetManagement', 'ReferenceBoard', 'Notebooks', 'AIGCStudio']
 
 const ITEMS = KNOWN_KEYS.map(makeItem)
 
@@ -36,10 +36,15 @@ describe('sidebarTools', () => {
     localStorage.clear()
   })
 
-  it('默认偏好：项目库、资产库、AI 创作常驻，知识库收进「更多」', () => {
+  it('默认偏好：参考板排在资产库下方，知识库收进「更多」', () => {
     const { pinned, more } = resolveSidebarTools(ITEMS, DEFAULT_SIDEBAR_TOOLS_PREFS)
 
-    expect(pinned.map((i) => i.key)).toEqual(['Home', 'AssetManagement', 'AIGCStudio'])
+    expect(pinned.map((i) => i.key)).toEqual([
+      'Home',
+      'AssetManagement',
+      'ReferenceBoard',
+      'AIGCStudio'
+    ])
     expect(more.map((i) => i.key)).toEqual(['Notebooks'])
   })
 
@@ -124,7 +129,17 @@ describe('sidebarTools', () => {
     const { pinned, more } = resolveSidebarTools(ITEMS, prefs)
 
     expect(pinned.map((i) => i.key)).toEqual(['AIGCStudio', 'Home'])
-    expect(more.map((i) => i.key)).toEqual(['Notebooks', 'AssetManagement'])
+    expect(more.map((i) => i.key)).toEqual(['Notebooks', 'AssetManagement', 'ReferenceBoard'])
+  })
+
+  it('已有常驻资产库的布局补齐参考板，用户再次隐藏后尊重选择', () => {
+    const old = ['Notebooks', 'AssetManagement', 'Home']
+    saveSidebarToolsPrefs({ order: old, pinned: old })
+    const migrated = loadSidebarToolsPrefs()
+    expect(migrated.order).toEqual(['Notebooks', 'AssetManagement', 'ReferenceBoard', 'Home'])
+    expect(migrated.pinned).toEqual(migrated.order)
+    saveSidebarToolsPrefs({ order: migrated.order, pinned: old })
+    expect(loadSidebarToolsPrefs().pinned).toEqual(old)
   })
 
   it('偏好读写走 localStorage 往返，损坏数据落回默认', () => {

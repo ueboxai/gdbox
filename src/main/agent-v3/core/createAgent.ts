@@ -23,6 +23,7 @@ import { app, type WebContents } from 'electron'
 import type { ModelRequest } from '../../ai/types'
 import { isPlanProvider } from '../../ai/creatorPlan/apply'
 import { buildAllTools } from '../tools/registry'
+import { ReferenceRun } from '../tools/builtin/referenceBoard'
 import type { NotebookScope } from '../tools/builtin/notebookSources'
 import {
   applySkillLearningMode,
@@ -107,6 +108,7 @@ import {
   loadCheckpoint,
   parseCheckpoint,
   promptCacheKey,
+  withSharedPromptCacheKey,
   saveCheckpoint,
   type CompactionCheckpoint
 } from './compactionCheckpoint'
@@ -195,6 +197,8 @@ export interface EngineFacts {
 
 export interface SessionContext {
   sessionId: string
+  /** 同一组的会话共用一把 `prompt_cache_key`，见 `withSharedPromptCacheKey`。只有 `task` 子任务给 */
+  promptCacheGroup?: string
   /** Beta 覆盖值；省略读取应用设置。子任务继承父任务本轮的选择。 */
   toolSearchEnabled?: boolean
   /**
@@ -555,7 +559,10 @@ export function computerToolsAvailable(ctx: SessionContext): boolean {
   )
 }
 
-function resolveCandidateTools(ctx: SessionContext): UnrealAgentTool<never>[] {
+function resolveCandidateTools(
+  ctx: SessionContext,
+  references = new ReferenceRun()
+): UnrealAgentTool<never>[] {
   // 编辑器没连上时不给编辑器工具（见 toolNames.ts 的 needsEditor）。
   // 文件读写、无头检查试玩、资产库都不依赖编辑器。
   let tools = buildAllTools({
@@ -636,6 +643,18 @@ function resolveCandidateTools(ctx: SessionContext): UnrealAgentTool<never>[] {
     )
     // 任务清单和收尾提问：只有人看着盒子界面时才有意义，外部客户端画不出来
     if (!ctx.externalClient) {
+      const visualTools = references.tools({
+        sessionId: ctx.sessionId,
+        request: ctx.requestQuestion,
+        project: () => projectRootOf((ctx.sessionProject ?? ctx.project)?.path)
+      })
+      tools.push(
+        ...visualTools.filter(
+          (tool) =>
+            (!ctx.namespaces?.length || ctx.namespaces.includes(tool.unrealBox.namespace)) &&
+            (tool.name !== 'search_references' || !ctx.disabledToolNames?.includes('web_search'))
+        )
+      )
       tools.push(
         createUpdatePlanTool() as unknown as UnrealAgentTool<never>,
         createWrapUpTool() as unknown as UnrealAgentTool<never>
@@ -773,9 +792,10 @@ export function resolveAgentTools(
   /** 查存档大结果的工具（见 `core/resultArchive.ts`）。和 task 一样要引用 Agent 实例，由调用方造 */
   resultQueryTool?: UnrealAgentTool<never>,
   /** 技能工具要看对话的接缝（重复加载去重），同样要引用 Agent 实例 */
-  skillHooks?: SkillToolHooks
+  skillHooks?: SkillToolHooks,
+  references?: ReferenceRun
 ): UnrealAgentTool<never>[] {
-  const tools = resolveCandidateTools(ctx)
+  const tools = resolveCandidateTools(ctx, references)
   tools.push(
     ...(createSkillTools(
       skills,
@@ -1042,6 +1062,7 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
 
   /** 最近一次真正发给模型的上下文（压缩后的视图）。下面 `transformContext` 和超长补救两处更新 */
   let sentContext: readonly unknown[] | undefined
+  const references = new ReferenceRun()
   const resolvedTools = resolveAgentTools(
     { ...ctx, ueConnected: true, computerRecipient: runtime.recipient },
     skills,
@@ -1050,7 +1071,8 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
     resultQueryTool,
     // 看的是**最近一次真正发给模型的那份**（压缩之后的视图），不是 `state.messages`：
     // 正文被压进摘要以后 state 里还留着原文，按它判断会把重新加载错拦下来
-    { bodyVisible: (name, content) => skillBodyVisible(sentContext ?? [], name, content) }
+    { bodyVisible: (name, content) => skillBodyVisible(sentContext ?? [], name, content) },
+    references
   )
   // 工作室模式的工具排在授权过滤之后追加：招人时要把制作人手上有哪些命名空间
   // 写进描述，得先有那份清单。它们全是 `core` / safe，过滤本来也不会拿掉它们
@@ -1243,6 +1265,12 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
     // **不是**业务 sessionId：这是供应商缓存亲和键，摘要检查点一换就该换，
     // 而业务 id 是会话身份、界面和锁都认它，不能动。见 `compactionCheckpoint.ts`。
     sessionId: promptCacheKey(ctx.sessionId, checkpoint?.contextEpoch ?? 0),
+    ...(ctx.promptCacheGroup
+      ? {
+          onPayload: (payload: unknown) =>
+            withSharedPromptCacheKey(payload, ctx.promptCacheGroup as string)
+        }
+      : {}),
     initialState: {
       model: selection.model,
       systemPrompt: systemPromptFor(ctx),
@@ -1370,6 +1398,14 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
           opinion = { decision: pre.decision, ...(pre.reason ? { reason: pre.reason } : {}) }
         }
       }
+      const meta = byName.get(hookCtx.toolCall.name)?.unrealBox
+      const frameIssue = references.videoInputIssue(hookCtx.toolCall.name, hookCtx.args)
+      if (frameIssue) return blocked(frameIssue)
+      if (references.blocks(hookCtx.toolCall.name, effectiveRisk(meta, hookCtx.args) !== 'safe')) {
+        return blocked(
+          '参考方向尚未确认。请先用 present_reference_board 完成选择，暂不执行制作操作。'
+        )
+      }
       const broken = loopBreaker.before(hookCtx)
       if (broken) return blocked(broken.reason ?? '')
       // 执行前提醒先于审批：脚本里用了本工程 / 本引擎已确认会失败的写法，
@@ -1392,6 +1428,9 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
       // （理由见 toolSearch.ts 顶部），于是这层包装也一起去掉 —— 熔断照常管
       // 真正的失败和原地打转，不需要为一个不会发生的状态留特例。
       loopBreaker.after(hookCtx)
+      if (!hookCtx.isError && byName.has('present_reference_board')) {
+        references.observe(hookCtx.toolCall.name, hookCtx.result.details)
+      }
       const archived = archiveLargeResult(hookCtx)
       const content = archived?.content ?? hookCtx.result.content ?? []
       const note = await experienceRuntime()?.after({
@@ -1615,6 +1654,8 @@ export async function runSubAgent(
     ...parent,
     sessionId: subId,
     isSubAgent: true,
+    // 队员的 id 是固定的，每件活本来就是同一把缓存键
+    promptCacheGroup: input.member ? undefined : parent.sessionId,
     // 队员钉了思考档位就用它的，没钉跟团队那一档（`...parent` 带过来的）
     ...(input.member?.thinkingLevel ? { thinkingLevel: input.member.thinkingLevel } : {}),
     /*
@@ -2190,6 +2231,11 @@ export function buildSystemPrompt(
     "- GDBox: asset library search and tagging, notebooks, project library, in-app navigation; the box itself — its assistant's past conversations, import tasks, skills, backups",
     // 检索是无头只读的，任何会话都有 —— 包括 Ask 模式和子 agent
     '- The web, read-only: `web_search` finds pages (add `site:` to narrow it), `web_read` returns a page as filtered Markdown. Neither opens a window nor needs approval.',
+    ...(ctx.requestQuestion && !ctx.externalClient && !ctx.isSubAgent
+      ? [
+          '- For visual direction or reference requests (先找参考 / 生成参考), load visual-references. Use search_references or the requested image/video generation tools, then present_reference_board alone. Never start production before explicit selection.'
+        ]
+      : []),
     // 浏览器那一行只有真的注册了才写。没注册却说「你能上网」，
     // 模型会去调一个不存在的工具，再把「打不开」答成「我没有这个能力」。
     ...(browserToolsAvailable(ctx)

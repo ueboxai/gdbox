@@ -10,6 +10,12 @@ import { config } from '../config'
 import { projectManager } from '../project'
 import { MessageEnvelope, MessageType } from '../types'
 import {
+  announceBridge,
+  anotherBoxIsServing,
+  bridgeAnnouncementPath,
+  withdrawBridge
+} from './bridgeAnnouncement'
+import {
   type BridgeStartErrorCode,
   ServerState,
   IWebSocketService,
@@ -66,8 +72,14 @@ export class WebSocketService implements IWebSocketService {
    */
   private startError?: string
   private startErrorCode?: BridgeStartErrorCode
+  /** 已经把端口写给插件的那个文件；没写过就是 undefined */
+  private announcedIn?: string
 
-  constructor(onInbound: InboundHandler) {
+  constructor(
+    onInbound: InboundHandler,
+    /** 插件默认会找的端口，以及端口变了时通知它的文件。测试里换成临时的 */
+    private readonly discovery = { port: DEFAULT_CONFIG.port, file: bridgeAnnouncementPath() }
+  ) {
     this.connectionManager = new ConnectionManager()
     this.requestStateManager = new RequestStateManager()
     this.onInbound = onInbound
@@ -96,7 +108,7 @@ export class WebSocketService implements IWebSocketService {
     this.currentPort = targetPort
 
     try {
-      await this.createServer(targetPort)
+      await this.listen(targetPort)
       this.connectionManager.start()
       this.serverState = ServerState.Listening
       this.startedAt = Date.now()
@@ -104,7 +116,7 @@ export class WebSocketService implements IWebSocketService {
       // 用户关掉占用端口的程序、重启桥接之后，界面上的横幅仍然说连不上
       this.startError = undefined
       this.startErrorCode = undefined
-      logger.info(`[WebSocketService] 服务器已启动，监听端口: ${targetPort}`)
+      logger.info(`[WebSocketService] 服务器已启动，监听端口: ${this.currentPort}`)
       this.broadcastStatus()
     } catch (error: unknown) {
       this.serverState = ServerState.Error
@@ -116,6 +128,49 @@ export class WebSocketService implements IWebSocketService {
         throw new WebSocketServiceError(WebSocketErrorCode.E_ADDRINUSE, this.startError)
       }
       throw error
+    }
+  }
+
+  /**
+   * 监听端口。默认端口用不了时换一个空闲的，并写文件告诉插件。
+   *
+   * 只有默认端口才这么做：用 `WS_PORT` 指定了别的端口的是测试或独立环境，
+   * 写了文件反而会把用户正常开着的编辑器引过来。
+   *
+   * 同一账号已有另一个盒子在接编辑器时也不换、不写：编辑器只能归一个盒子，先来的算数，
+   * 后来的照旧报端口被占用。
+   */
+  private async listen(port: number): Promise<void> {
+    const file = port === this.discovery.port ? this.discovery.file : null
+    if (!file) return this.createServer(port)
+
+    const occupied = await anotherBoxIsServing(file)
+    let listenError: unknown
+    try {
+      await this.createServer(port)
+    } catch (error) {
+      if (occupied || classifyListenError(error as NodeJS.ErrnoException) === 'UNKNOWN') throw error
+      listenError = error
+      try {
+        await this.createServer(0)
+      } catch {
+        throw error
+      }
+      logger.warn(`[WebSocketService] 端口 ${port} 不可用，改用 ${this.currentPort}`)
+    }
+    if (occupied) return
+
+    try {
+      await announceBridge(file, this.currentPort)
+      this.announcedIn = file
+    } catch (error) {
+      logger.warn('[WebSocketService] 写入桥接端口文件失败:', error)
+      // 默认端口不靠文件也找得到；换过的端口没人知道，等于没起来，照实报端口被占用
+      if (listenError) {
+        this.server?.close()
+        this.currentPort = port
+        throw listenError
+      }
     }
   }
 
@@ -193,6 +248,13 @@ export class WebSocketService implements IWebSocketService {
     }
 
     try {
+      if (this.announcedIn) {
+        await withdrawBridge(this.announcedIn).catch((error) =>
+          logger.warn('[WebSocketService] 删除桥接端口文件失败:', error)
+        )
+        this.announcedIn = undefined
+      }
+
       // 停服也要走**正常那条断线流程**，一个连接一个连接地走。
       //
       // 以前是直接 `connectionManager.stop()`，那条路只摘连接、不碰
@@ -870,8 +932,8 @@ export class WebSocketService implements IWebSocketService {
  * 那句话没告诉用户**为什么**会被占用、以及**该怎么办**，而这两件事恰恰是他
  * 唯一需要知道的。
  *
- * 端口固定（17860）意味着 EADDRINUSE 不是罕见事故：开了两个盒子、
- * 或者别的程序先占了这个号，都会走到这里。
+ * 默认端口被别的程序占了会自动换一个（见 `listen`），所以走到这里的多半是
+ * 同一账号开了两个盒子，或者指定的端口被占。
  */
 export function classifyListenError(error: NodeJS.ErrnoException): BridgeStartErrorCode {
   if (error.code === 'EADDRINUSE' || error.code === 'EACCES') return error.code

@@ -1,5 +1,11 @@
 import { ipcRenderer } from 'electron'
-import { typedAlready, type VoiceOverlayState, type VoiceOverlayView } from '../shared/voiceOverlay'
+import {
+  HEARD_ID,
+  typedAlready,
+  type CaptionSpot,
+  type VoiceOverlayState,
+  type VoiceOverlayView
+} from '../shared/voiceOverlay'
 
 const TYPE_MS = 30
 /** 再长的一段也在这么多步里打完，不让人等字 */
@@ -29,9 +35,7 @@ function typewriter(box: HTMLElement): (text: string) => void {
       ? next.length
       : typedAlready(text.slice(0, count), next)
     text = next
-    // 空的时候里面什么都不留，样式靠 :empty 把框藏起来
-    if (text) box.replaceChildren(typed, rest)
-    else box.replaceChildren()
+    box.replaceChildren(typed, rest)
     const step = Math.max(1, Math.ceil((text.length - count) / TYPE_STEPS))
     clearInterval(timer)
     timer = setInterval(() => {
@@ -46,7 +50,7 @@ function typewriter(box: HTMLElement): (text: string) => void {
 window.addEventListener('DOMContentLoaded', () => {
   const bar = window.location.hash === '#bar'
   const node = (id: string): HTMLElement => document.getElementById(id)!
-  const type = typewriter(node('caption'))
+  const boxes = new Map<number, { box: HTMLElement; type: (text: string) => void }>()
   document.querySelector<HTMLElement>(bar ? 'nav' : 'main')!.hidden = false
   const buttons = ['mic', 'look', 'audio', 'stop', 'fold', 'close'] as const
   if (bar) {
@@ -76,22 +80,41 @@ window.addEventListener('DOMContentLoaded', () => {
       node(id).addEventListener('click', () => ipcRenderer.send('desktop-voice:click', id))
     }
   }
+  // 量好大小、主进程找好位置之前先不露出来
+  ipcRenderer.on('desktop-voice:place', (_event, spots: CaptionSpot[]) => {
+    for (const [id, { box }] of boxes) {
+      const spot = spots.find((item) => item.id === id)
+      box.classList.toggle('placed', !!spot)
+      if (!spot) continue
+      box.style.left = `${spot.x}px`
+      box.style.top = `${spot.y}px`
+    }
+  })
   ipcRenderer.on(
     'desktop-voice:draw',
     (_event, view: VoiceOverlayView, state?: VoiceOverlayState) => {
       if (!bar) {
-        node('heard').textContent = view.heard
-        type(view.caption)
-        const shown = [node('heard'), node('caption')]
-          .map((item) => item.getBoundingClientRect())
-          .filter((rect) => rect.width)
-        if (shown.length) {
-          ipcRenderer.send(
-            'desktop-voice:caption',
-            Math.ceil(Math.max(...shown.map((rect) => rect.right))),
-            Math.ceil(Math.max(...shown.map((rect) => rect.bottom)))
-          )
+        for (const [id, { box }] of boxes) {
+          if (view.captions.some((item) => item.id === id)) continue
+          box.remove()
+          boxes.delete(id)
         }
+        const sizes = view.captions.map(({ id, text }) => {
+          let shown = boxes.get(id)
+          if (!shown) {
+            const box = document.createElement('p')
+            box.classList.toggle('heard', id === HEARD_ID)
+            node('captions').append(box)
+            shown = {
+              box,
+              type: id === HEARD_ID ? (next) => void (box.textContent = next) : typewriter(box)
+            }
+            boxes.set(id, shown)
+          }
+          shown.type(text)
+          return { id, width: shown.box.offsetWidth + 1, height: shown.box.offsetHeight + 1 }
+        })
+        ipcRenderer.send('desktop-voice:caption', sizes)
         return
       }
       if (!state) return

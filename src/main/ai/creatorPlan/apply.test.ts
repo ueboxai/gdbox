@@ -242,6 +242,12 @@ describe('planProviders 非对话角色', () => {
     expect(byKind.tts.models[0].ttsVoice).toBe('uebox-voice-f2')
     expect(byKind.tts.models[0].ttsMaxInputChars).toBe(2000)
     expect(byKind.judge.models).toEqual([{ id: 'uebox-judge', displayName: 'uebox-judge' }])
+    // 清单说能看图才记上；搜参考图靠它决定要不要核对
+    const judge = { model: 'uebox-judge', supports_images: true }
+    const seeing = { ...fullManifest, roles: { ...fullManifest.roles, judge } }
+    expect(planProviders(seeing, keyRef).find((p) => p.kind === 'judge')?.models[0]).toMatchObject({
+      supportsVision: true
+    })
   })
 
   it('来源 id 不许改：嵌入的向量标识和任务令牌都靠它', () => {

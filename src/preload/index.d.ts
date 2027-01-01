@@ -3175,6 +3175,21 @@ declare global {
       }) => void
       /** 用户开始答提问卡片了：撤掉自动作答倒计时 */
       holdQuestion: (args: { toolCallId: string }) => void
+      referencePlayer: (
+        command: import('../shared/referencePlayback').FrameCommand
+      ) => Promise<
+        | { success: true; data: import('../shared/referencePlayback').FrameState | null }
+        | { success: false; error: string }
+      >
+      onReferenceProgress: (
+        listener: (progress: import('../shared/referenceGeneration').GenerationProgress) => void
+      ) => () => void
+      referenceWorkspace: (
+        request: import('../shared/referenceBoard').WorkspaceRequest
+      ) => Promise<
+        | { success: true; data: import('../shared/referenceBoard').WorkspaceResult }
+        | { success: false; error: string }
+      >
       /**
        * 刷新页面后重新接回还在跑的内核 session。
        *
