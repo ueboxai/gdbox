@@ -1426,6 +1426,35 @@ describe('useRealtimeVoice', () => {
     })
   })
 
+  it('带 append 的接在后面一句句念完；speak-stop 连排着的一起停', async () => {
+    const harness = await connect()
+    const spoken = (): string[] => localUtterances.map((item) => item.text)
+    for (const text of ['碰撞打开了。', '要不要再检查触发器？', '还有一处。']) {
+      await harness.emit({ type: 'speak', text, append: true })
+    }
+    expect(spoken()).toEqual(['碰撞打开了。'])
+    expect(window.speechSynthesis.cancel).not.toHaveBeenCalled()
+
+    localUtterances[0].onend?.()
+    expect(spoken()).toEqual(['碰撞打开了。', '要不要再检查触发器？'])
+    expect(harness.api.reportFloor).toHaveBeenLastCalledWith({
+      userSpeaking: false,
+      assistantSpeaking: true
+    })
+
+    await harness.emit({ type: 'speak-stop' })
+    expect(window.speechSynthesis.cancel).toHaveBeenCalledTimes(1)
+    localUtterances[1].onend?.()
+    expect(spoken()).toHaveLength(2)
+    expect(harness.api.reportFloor).toHaveBeenLastCalledWith({
+      userSpeaking: false,
+      assistantSpeaking: false
+    })
+
+    await harness.emit({ type: 'speak', text: '好的。', append: true })
+    expect(spoken().at(-1)).toBe('好的。')
+  })
+
   /*
    * Box Plan 的实时语音主线路只插文字不开口（协议 07「兼容性说明」），
    * 主进程把播报交过来，由「语音合成」角色念。

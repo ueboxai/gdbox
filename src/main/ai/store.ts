@@ -355,6 +355,11 @@ function migrateProtocol(protocol: ProviderProtocol, baseUrl: string): ProviderP
   return protocol
 }
 
+/** 「本机语音识别」和「内置语音识别」分不清，改了名。显示名是添加时从目录复制的，用户自己起的名字不动 */
+function migrateDisplayName(displayName: string, id: string): string {
+  return id.startsWith('local-stt') && displayName === '本机语音识别' ? '自建语音识别' : displayName
+}
+
 const VIDEO_APIS: readonly VideoApi[] = [
   'ark-video',
   'minimax-video',
@@ -499,7 +504,7 @@ function normalizeProvider(raw: unknown, legacy: boolean): ProviderConfig | null
 
   return {
     id,
-    displayName: str(source.displayName) || id,
+    displayName: migrateDisplayName(str(source.displayName), id) || id,
     catalogId: origin?.id,
     kind: providerKind,
     // 形状那两位提到了 Provider 上。v2 的配置把它们写在模型里，所以先从

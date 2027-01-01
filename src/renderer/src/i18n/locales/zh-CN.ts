@@ -1,4 +1,30 @@
 export default {
+  desktopVoice: {
+    launch: '打开 Sky',
+    recall: '显示 Sky 浮条',
+    launchFailed: 'Sky 启动失败，请重试。',
+    start: '开麦说话',
+    active: '收音中',
+    micOff: '麦克风已关闭。',
+    holdToTalk: '按住快捷键说话。',
+    look: '停止看屏幕',
+    lookOff: '开始看屏幕',
+    typing: '输入要做的事',
+    countdown: '{left} 秒后{text}，说「停」取消',
+    micStop: '点击关闭麦克风',
+    noSignal: '没有检测到麦克风声音。请检查静音开关和盒子选择的输入设备。',
+    ready: '正在收音，请直接说话。',
+    connecting: '连接中',
+    audio: '语音回复',
+    silent: '仅字幕',
+    stop: '停止',
+    close: '退出 Sky',
+    stopped: '已停止。',
+    drag: '拖动浮条',
+    collapse: '收起浮条',
+    expand: '展开浮条',
+    failed: '操作失败，请重试。'
+  },
   mediaPermissions: {
     macScreenDenied:
       '屏幕录制权限被拒绝。请在「系统设置 → 隐私与安全性 → 屏幕录制（或屏幕与系统音频录制）」中允许 GODOT BOX，然后重启应用。',
@@ -137,6 +163,10 @@ export default {
     archivedAt: '归档于 {date}'
   },
   ai: {
+    followUpSystemPrompt:
+      '预测用户此刻最可能发出的下一句话。结合用户的实际目标和助手刚给出的结果，优先推进尚未完成的具体步骤。沿用用户的语气和原文中的名称，用{lang}写一句可以直接发送的简短指令或问题。不要重复已完成的事、引入无关领域、编造用户的选择或代替用户授权。只输出 JSON，followUps 数组仅放这一句，没有明确的下一步就返回空数组。',
+    followUpUserPrompt:
+      '根据上面的进展，用户接下来最可能说什么？只选最合适的一句{lang}，尽量在 30 字内，不要解释。',
     sessionTitleSystemPrompt:
       '你是对话标题生成器。根据用户发来的第一条消息，用{lang}起一个概括这段对话主题的标题，不超过15个字。只写主题本身，不要引号、不要句末标点、不要“关于”“如何”这类前缀，也不要复述整句话。仅输出JSON且必须符合schema，字段为title（字符串），不要输出其它内容或解释。',
     sessionRenameSystemPrompt:
@@ -605,8 +635,6 @@ export default {
       },
       musicApi: '音乐接口',
       videoApi: '视频接口',
-      relayVideoHint:
-        '可用型号取决于中转站返回的模型列表。时长、分辨率和参考素材会影响费用，样片和转正片分别计费。可使用公网链接，本地素材会上传到你配置的对象存储。',
       videoApis: {
         'ark-video': '火山方舟 Seedance（即梦）',
         'minimax-video': 'MiniMax 海螺',
@@ -727,6 +755,7 @@ export default {
         'ChatGPT 订阅接口不提供模型列表。可用型号见内置清单，或按官方公告手动填写。',
       listHttpError: '获取模型列表失败。',
       listEmpty: '服务商返回的模型列表为空。',
+      listNoneForKind: '模型列表中没有适合此用途的模型，请手动添加模型 ID。',
       // 渲染层自己产生的：界面上压根没有草稿可测（正常操作路径走不到）
       noDraft: '暂无可测试的配置。',
       // 翻译过去仍然说不清的那几种，把厂商原话截一段附在后面
@@ -906,6 +935,7 @@ export default {
       },
       used: '本月已用 {percent}%',
       resetsOn: '{date} 重置',
+      expiresOn: '{date} 到期',
       usageLabel: '本月额度已用',
       dailyDone: '今日额度已用完，{time} 恢复',
       time: {
@@ -3091,10 +3121,12 @@ export default {
         success: '已完成',
         failed: '失败',
         steps: '{count} 步',
-        parallelRunning: '{count} 路子任务并行中',
+        parallelRunning: '{count} 路子任务进行中',
         untitled: '未写任务描述',
         brief: '任务书',
-        noSteps: '尚未开始'
+        noSteps: '尚未开始',
+        tokens: '{count} Token',
+        close: '关闭子任务'
       },
       tools: {
         team_board: '更新任务板',
@@ -3176,7 +3208,8 @@ export default {
         minutes: '{m} 分 {s} 秒',
         hours: '{h} 小时 {m} 分',
         runTook: '用时 {duration}',
-        runSteps: '{count} 步'
+        runSteps: '{count} 步',
+        runSubtasks: '{count} 路子任务'
       }
     },
     userBubble: {
@@ -3541,6 +3574,7 @@ export default {
         '使用 /goal 时，复核未通过则继续修改，达到此轮数仍未完成则停止并交由用户处理。每轮额外进行一次复核，可能运行场景。下一条消息起生效，范围 1–50。',
       openArchivedChats: '打开归档对话',
       // 智能追加提问设置
+      followUpSuggestions: '追问建议',
       // 哪个键算发送（两档）
       sendShortcut: '发送快捷键',
 
@@ -4077,6 +4111,31 @@ export default {
         remove: '删除',
         removeLabel: '删除「{term}」',
         saveFailed: '纠错词表保存失败'
+      },
+      sky: {
+        lookModel: '看屏幕模型',
+        workModel: '执行模型',
+        modelAuto: '自动',
+        modelFollow: '与对话相同',
+        mic: '麦克风',
+        micOpen: '一直开着',
+        micHold: '按住快捷键',
+        speed: '动作速度',
+        speedNormal: '正常',
+        speedFast: '快',
+        scope: '查看范围',
+        scopeScreen: '整个屏幕',
+        scopeEditor: 'Godot 编辑器',
+        recording: '录屏时显示标记',
+        memory: '记忆',
+        memoryEmpty: '没有记忆',
+        clear: '清空',
+        clearTitle: '清空全部记忆？',
+        clearContent: '清空后无法恢复。',
+        routines: '学会的做法',
+        remove: '删除「{name}」',
+        saveFailed: 'Sky 设置保存失败',
+        loadFailed: 'Sky 记忆读取失败'
       }
     },
     miniWindow: {
@@ -4171,6 +4230,8 @@ export default {
       copyright: '© GODOT BOX. All rights reserved.',
       checkUpdate: '检查更新',
       termsOfService: '服务条款',
+      contact: '联系我们',
+      reportIssue: '反馈问题',
       // 更新相关
       checking: '正在检查更新...',
       upToDate: '当前已是最新版本',
@@ -4213,7 +4274,8 @@ export default {
         },
         voice: {
           interrupt: '打断语音助手',
-          spotlight_dictate: '语音输入'
+          spotlight_dictate: '语音输入',
+          sky: 'Sky'
         }
       }
     }
@@ -5133,7 +5195,8 @@ export default {
       taskBatchSubmitted: '已提交 {count} 个任务，间隔 1.7 秒',
       taskBatchPartial: '已提交 {success} 个，{failed} 个失败',
       promptOptimizedWithReferences: '已根据参考图优化提示词',
-      promptOptimized: '提示词已优化'
+      promptOptimized: '提示词已优化',
+      promptRefused: '模型拒绝了这次请求，请在「偏好设置 → 模型」中更换模型'
     }
   },
   assetDetailsPanel: {
@@ -5687,6 +5750,7 @@ export default {
     }
   },
   assistantInputComposer: {
+    followUpKey: 'Tab',
     dictation: {
       start: '语音输入',
       starting: '正在打开麦克风…',
@@ -6301,6 +6365,15 @@ export default {
       remaining: '距自动压缩',
       nearLimit: '距自动压缩仅剩',
       atLimit: '已达自动压缩阈值',
+      threshold: '自动压缩阈值',
+      thresholdOption: {
+        0: '自动',
+        300000: '30万',
+        400000: '40万',
+        500000: '50万',
+        1000000: '100万'
+      },
+      thresholdFailed: '自动压缩阈值保存失败',
       showDetails: '查看详细构成',
       hideDetails: '收起详细构成',
       deferredTitle: '按需加载，未计入当前用量',

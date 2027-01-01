@@ -6,7 +6,12 @@ import { prepareReferenceUpload } from './referenceImageUpload'
 import { isKnownMediaRelay, type ImageApi } from '../../shared/aiProvider'
 import { relayImageSpec } from '../../shared/relayImageModels'
 import { isPublicMediaUrl } from './relayMediaUrl'
-import { relayImageRequest, validateRelayImage, type RelayImageOptions } from './relayImageRequest'
+import {
+  adaptRelayImage,
+  relayImageRequest,
+  validateRelayImage,
+  type RelayImageOptions
+} from './relayImageRequest'
 import { isPlanProvider } from '../../shared/creatorPlan'
 import { cachedPlanModelSpec, cachedPlanSpec, specLimit } from './creatorPlan/cachedSpec'
 import { CreatorPlanCallError, isDailyLimitResponse, planCallError } from './creatorPlan/callError'
@@ -326,6 +331,13 @@ export interface GenerateImagesRequest extends RelayImageOptions {
    * （额度已经花了），但调用方得如实说「几张成功、几张失败、为什么」，不能当全成了
    */
   onPartialFailure?: (failures: unknown[]) => void
+  /** 异步任务式的接口收下任务后报一次任务号（要几张就可能报几次），给「停止之后去哪儿取图」用 */
+  onSubmitted?: (taskId: string) => void
+  /**
+   * 调用方不知道会用哪个模型（Unreal Canvas 的面板是固定的几项）。
+   * 所选中转型号没有这个大小档位就换最近的，不收种子就不带，而不是报错
+   */
+  adaptOptions?: boolean
   /** 可选的已配置 Provider；与 modelId 同时传入时覆盖全局「生图」角色绑定 */
   providerId?: string
   /** 可选的已配置生图模型；与 providerId 同时传入时覆盖全局「生图」角色绑定 */
@@ -784,6 +796,7 @@ export class MiniMaxImageError extends Error {
 /** 已经归一化过的一次请求。适配器只管把它翻成自家文档里的那个形状 */
 interface AdapterInput extends RelayImageOptions {
   onPartialFailure?: (failures: unknown[]) => void
+  onSubmitted?: (taskId: string) => void
   modelId: string
   prompt: string
   /** 已经卡在 1..MAX_IMAGES_PER_CALL */
@@ -2069,7 +2082,10 @@ async function send(
   // 一张图都没有，但响应里有任务号：这是异步任务式的网关，图还在画
   if (images.length === 0) {
     const task = (adapter.task?.parse ?? asImageTask)(payload)
-    if (task) images = await awaitImageTask(provider, adapter, task, apiKey, signal, deadline)
+    if (task) {
+      input.onSubmitted?.(task.id)
+      images = await awaitImageTask(provider, adapter, task, apiKey, signal, deadline)
+    }
   }
   if (images.length === 0) throw new ImageGenerationEmptyError()
 
@@ -2186,6 +2202,7 @@ export async function generateImages(
     longImage: request.longImage,
     midjourneyAction: request.midjourneyAction,
     onPartialFailure: request.onPartialFailure,
+    onSubmitted: request.onSubmitted,
     references,
     useResolutionTiers: provider.imageResolutionTiers === true,
     sizeTiers: normalizeImageSizeTiers(
@@ -2202,6 +2219,7 @@ export async function generateImages(
     adapter.taskTimeoutMs ? adapter.taskTimeoutMs + 60_000 : REQUEST_TIMEOUT_MS
   )
   if (relay) {
+    if (request.adaptOptions && spec) adaptRelayImage(input, spec)
     validateRelayImage(input)
     input.references = await relayReferenceUrls(provider, input, signal)
     input.useReferenceUrls = true
@@ -2242,7 +2260,13 @@ export async function generateImages(
   const failures = results.flatMap((result) =>
     result.status === 'rejected' ? [result.reason] : []
   )
-  if (images.length === 0) throw failures[0]
+  if (images.length === 0) {
+    // 取不到密钥的那张没有提交；别的可能已经提交并扣费，优先报它们的原因
+    throw (
+      failures.find((error) => (error as Error | undefined)?.name !== 'MissingApiKeyError') ??
+      failures[0]
+    )
+  }
   if (failures.length > 0) request.onPartialFailure?.(failures)
   return images
 }

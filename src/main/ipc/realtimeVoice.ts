@@ -1,3 +1,4 @@
+import { connect } from 'node:net'
 import { ipcMain, type WebContents } from 'electron'
 import { observeAgentRuns } from '../agent-v3/host/runObserver'
 import { getPublicDatabase } from '../sqliteDataBase'
@@ -7,6 +8,13 @@ import { resolveApiKey } from '../ai/credentials'
 import { selectConversationHistory } from '../ai/realtime/conversationHistory'
 import type { VoiceFloor } from '../ai/realtime/narrator'
 import { createVoiceTaskBus, describeTask, estimateSpeechMs } from '../ai/realtime/taskBus'
+import {
+  desktopVoiceActive,
+  desktopVoiceMuted,
+  desktopVoiceOwner,
+  showSkyOwner
+} from '../voiceOverlay'
+import { bindSkyVoice, currentSky } from '../sky/current'
 import {
   FAREWELL,
   PROGRESS_SYSTEM_PROMPT,
@@ -30,9 +38,11 @@ import {
 } from '../ai/realtime/frontDesk'
 import { OPENAI_AUDIO, openOpenAiRealtimeSession } from '../ai/realtime/openaiRealtime'
 import { CASCADE_AUDIO, openCascadeSession, type CascadeDeps } from '../ai/realtime/cascadeRealtime'
+import { mt } from '../i18n'
 import { correctSpeech } from '../ai/stt/speechCorrection'
 import { createCascadeDeps, missingForCascade } from '../ai/realtime/cascadeDeps'
-import type { ModelBinding } from '../ai/types'
+import type { AiProviderSettings, ModelBinding } from '../ai/types'
+import { BUILTIN_STT_MODEL_ID, BUILTIN_STT_PROVIDER_ID } from '../../shared/builtinStt'
 import { normalizeRealtimeEchoGuard, type RealtimeEchoGuard } from '../../shared/realtimeEchoGuard'
 import type {
   AudioSpec,
@@ -210,6 +220,8 @@ async function condenseForSpeech(
 let antiSilenceEnabled = true
 let autoHangupEnabled = true
 let lastTalkAt = 0
+/** 本机服务没开时会立刻被拒绝，等这么久还没连上就当没开 */
+const LOCAL_SERVICE_MS = 800
 let chatterDone = 0
 
 /** 有人出声了（用户、模型、或者我们自己的播报）。冷场计时重来 */
@@ -222,6 +234,7 @@ function markTalked(): void {
  * `check_task` 得答得出来。所以它是模块级的，不随 session 重建。
  */
 const taskBus = createVoiceTaskBus({
+  captionsOnly: desktopVoiceMuted,
   summarize: condenseForSpeech,
   /**
    * 走 `announce`，**不是** `sendText`。
@@ -235,12 +248,16 @@ const taskBus = createVoiceTaskBus({
    * `[系统通知]` 前缀加提示词纪律让模型分清「这不是用户说的话」。
    */
   announce: ({ speech, context, kind, taskId }) => {
-    active?.handle.announce({ speech, context: `[系统通知] ${context}` })
+    // Sky 开着时，后台的进展要让它知道，不然用户接着问它答不上来
+    const sky = currentSky()
+    if (sky) sky.report(speech, context)
+    else active?.handle.announce({ speech, context: `[系统通知] ${context}` })
     // 播报也算「有人出声」：刚念完一条结果紧接着又冷场追问，那是碎碎念
     markTalked()
     // 反问念出去了。渲染层据此把用户的下一句直接当答案交回去 ——
-    // 真机上模型嘴上说「记下了」却不调 answer_question，Agent 就一直卡着
-    if (kind === 'question' && active && !active.sender.isDestroyed()) {
+    // 真机上模型嘴上说「记下了」却不调 answer_question，Agent 就一直卡着。
+    // Sky 开着时下一句是说给 Sky 听的，不能拿去当答案
+    if (kind === 'question' && !sky && active && !active.sender.isDestroyed()) {
       active.sender.send('realtime-voice:event', { type: 'question-announced', taskId })
     }
   },
@@ -252,8 +269,9 @@ const taskBus = createVoiceTaskBus({
    * 下次开语音时 `resume` 再推。
    */
   startRun: (task) => {
-    if (!active || !floor.active || active.sender.isDestroyed()) return false
-    active.sender.send('realtime-voice:run-task', {
+    const sender = active ? floor.active && active.sender : desktopVoiceOwner()
+    if (!sender || sender.isDestroyed()) return false
+    sender.send('realtime-voice:run-task', {
       taskId: task.id,
       attempt: task.attempt,
       agentSessionId: task.agentSessionId,
@@ -262,7 +280,11 @@ const taskBus = createVoiceTaskBus({
     })
     return true
   },
-  floor: () => floor,
+  // Sky 不开麦也能用：打字交代的活一样要排队、要报结果
+  floor: () =>
+    !active && desktopVoiceOwner()
+      ? { active: true, userSpeaking: false, assistantSpeaking: false }
+      : floor,
   toolRisk: (toolName) => toolRisks?.[toolName]
 })
 
@@ -316,7 +338,8 @@ let flushTimer: NodeJS.Timeout | null = null
  * 就是照实说。原话也会写回对话（`announced` 事件），用户在屏幕上看得到。
  */
 function guardAgainstSilence(): void {
-  if (!active) return
+  // Sky 陪在旁边，不催人说话，也不因为安静就挂断
+  if (!active || desktopVoiceActive(active.sender)) return
   const action = decideSilenceAction({
     now: Date.now(),
     enabled: antiSilenceEnabled,
@@ -407,11 +430,12 @@ function speakProgress(
  * 所以听写照旧让路（回 `busy`，界面退回打字），和这一档出现之前一模一样。
  */
 export function isRealtimeVoiceBusy(): boolean {
-  return active !== null
+  return active !== null || startingSender !== null
 }
 
 function stop(): void {
   connectionGeneration += 1
+  startingSender = null
   const previous = active
   active = null
   previous?.handle.close()
@@ -488,7 +512,82 @@ export class RealtimeVoiceUnconfiguredError extends Error {
  * 普通对话模型也能通话，只是慢一点。**绑了实时语音就一定用它** —— 用户专门配的
  * 端到端模型比拼装的快，不该被另外三样顶替。
  */
-async function resolveRealtimeBinding(brain?: ModelBinding): Promise<{
+/**
+ * Sky 的耳朵和嘴。用户选了哪个就用哪个，没选就用已经配好密钥的豆包，再没有就用盒子自带的识别。
+ * 想和做归 Sky 的快脑，所以不需要实时语音模型。
+ */
+async function skyCascade(
+  settings: AiProviderSettings,
+  brain?: ModelBinding
+): Promise<CascadeDeps> {
+  const sky = currentSky()
+  const sender = desktopVoiceOwner()
+  if (!sky || !sender) throw new Error(mt('sky.notReady'))
+  const configured = (kind: 'stt' | 'tts'): ModelBinding | undefined => {
+    if (settings.roles[kind]) return settings.roles[kind]
+    const provider = settings.providers.find(
+      (item) => item.id === `doubao-${kind}` && item.kind === kind && item.apiKey.kind !== 'none'
+    )
+    const model = provider?.models[0]
+    return provider && model ? { providerId: provider.id, modelId: model.id } : undefined
+  }
+  const chosen = configured('stt')
+  const down = !!chosen && !(await localServiceUp(settings, chosen))
+  const stt = chosen && !down ? chosen : await builtinStt()
+  if (down && !stt) throw new RealtimeVoiceUnconfiguredError(mt('sky.sttDown'))
+  if (down) sender.send('sky:event', { type: 'say', text: mt('sky.sttFallback') })
+  if (!stt) {
+    throw new RealtimeVoiceUnconfiguredError(mt('sky.noStt'))
+  }
+  return createCascadeDeps(brain, {
+    listener: sky.listener,
+    stt,
+    tts: configured('tts'),
+    muted: desktopVoiceMuted,
+    speakLocally: (text) => {
+      // Sky 一句一句地说，后一句要接在前一句后面念，不能顶掉它
+      if (!sender.isDestroyed()) {
+        sender.send('realtime-voice:event', { type: 'speak', text, append: true })
+      }
+    }
+  })
+}
+
+/** 识别服务开在自己电脑上的，忘了启动是常事，先敲一下门。别处的服务不在这里查 */
+async function localServiceUp(
+  settings: AiProviderSettings,
+  binding: ModelBinding
+): Promise<boolean> {
+  const address = settings.providers.find((item) => item.id === binding.providerId)?.baseUrl
+  const url = address && URL.canParse(address) ? new URL(address) : undefined
+  if (!url || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return true
+  return new Promise((resolve) => {
+    const socket = connect({
+      host: url.hostname.replace(/[[\]]/g, ''),
+      port: Number(url.port) || (url.protocol === 'https:' ? 443 : 80)
+    })
+    const end = (up: boolean): void => {
+      socket.destroy()
+      resolve(up)
+    }
+    socket.setTimeout(LOCAL_SERVICE_MS, () => end(false))
+    socket.once('connect', () => end(true))
+    socket.once('error', () => end(false))
+  })
+}
+
+/** 自带的识别模型下载好了没有 */
+async function builtinStt(): Promise<ModelBinding | undefined> {
+  const { builtinSttModels } = await import('../ai/stt/builtin')
+  return (await builtinSttModels.store.models())
+    ? { providerId: BUILTIN_STT_PROVIDER_ID, modelId: BUILTIN_STT_MODEL_ID }
+    : undefined
+}
+
+async function resolveRealtimeBinding(
+  brain?: ModelBinding,
+  sky = false
+): Promise<{
   apiKey: string
   baseUrl: string
   model: string
@@ -499,6 +598,7 @@ async function resolveRealtimeBinding(brain?: ModelBinding): Promise<{
   cascade?: CascadeDeps
 }> {
   const settings = await readSettings()
+  if (sky) return { apiKey: '', baseUrl: '', model: '', cascade: await skyCascade(settings, brain) }
   const binding = settings.roles.realtime
   if (!binding) {
     if (missingForCascade(settings).length === 0) {
@@ -592,7 +692,21 @@ function activatePlayback(): void {
   taskBus.briefOnReconnect()
 }
 
-export function registerRealtimeVoiceIPC(): void {
+export function registerRealtimeVoiceIPC(yieldDictation?: () => void): void {
+  bindSkyVoice({
+    speak: (text) => {
+      if (!active || !floor.active || !desktopVoiceActive(active.sender)) return false
+      active.handle.announce({ speech: text, context: '' })
+      markTalked()
+      return true
+    },
+    hush: () => active?.handle.cancelResponse(),
+    running: () => taskBus.running().length
+  })
+  // 通话有自己的定时器；这一个管 Sky 没开麦的时候
+  setInterval(() => {
+    if (!active && desktopVoiceOwner()) taskBus.flush()
+  }, 1_000).unref()
   /*
    * 「正在通话」这一位只在主窗口的渲染进程里有，而小窗是另一个渲染进程：它照样会在
    * 通话期间把回复念出来，念进正开着的麦克风。主窗口报上来，这里转给每个窗口
@@ -634,6 +748,7 @@ export function registerRealtimeVoiceIPC(): void {
             )
         : undefined
     taskBus.onSignal(signal)
+    if (signal.type === 'approval' && taskBus.isVoiceTask(signal.sessionId)) showSkyOwner()
     if (answeredTask && active && !active.sender.isDestroyed()) {
       active.sender.send('realtime-voice:event', {
         type: 'question-settled',
@@ -649,9 +764,9 @@ export function registerRealtimeVoiceIPC(): void {
    * 回一个 `ok: false`，让渲染层跳过 preroll 照旧走 `start`，
    * 那条路上的报错信息更全（它会告诉用户去哪儿绑模型）。
    */
-  ipcMain.handle('realtime-voice:audio-spec', async () => {
+  ipcMain.handle('realtime-voice:audio-spec', async (event) => {
     try {
-      const binding = await resolveRealtimeBinding()
+      const binding = await resolveRealtimeBinding(undefined, desktopVoiceActive(event.sender))
       return { ok: true as const, ...realtimeAudioSpec(binding) }
     } catch {
       return { ok: false as const }
@@ -680,24 +795,18 @@ export function registerRealtimeVoiceIPC(): void {
       yieldSessionTo(event.sender.id)
       // 不 await：任务要等用户先开口交代，那是几秒之后的事，别拿它拖首字
       void primeToolRisks()
-      let generation = connectionGeneration
+      const generation = connectionGeneration
       startingSender = event.sender.id
       try {
+        yieldDictation?.()
         // 跨 IPC 的值过一遍：两个都是字符串才算数，不然按没给处理（用默认模型）
         const brain =
           typeof args?.brain?.providerId === 'string' && typeof args.brain.modelId === 'string'
             ? { providerId: args.brain.providerId, modelId: args.brain.modelId }
             : undefined
-        const binding = await resolveRealtimeBinding(brain).finally(() => {
-          if (startingSender === event.sender.id) startingSender = null
-        })
+        const sky = desktopVoiceActive(event.sender)
+        const binding = await resolveRealtimeBinding(brain, sky)
         if (generation !== connectionGeneration) return { ok: false, error: '语音连接已取消。' }
-        // 等密钥的这一下里 Spotlight 的听写可能已经开起来了（它不动代数）。通话优先：
-        // 把它让掉再接着开，不然两路同时挂在 `active` 上，先开的那路成了没人管的孤儿
-        if (active) {
-          yieldSessionTo(event.sender.id)
-          generation = connectionGeneration
-        }
         const sender = event.sender
         const history = selectConversationHistory(args?.history)
         const { handle, audio } = openSession(
@@ -773,6 +882,8 @@ export function registerRealtimeVoiceIPC(): void {
             ? { code: 'unconfigured' as const }
             : {})
         }
+      } finally {
+        if (generation === connectionGeneration) startingSender = null
       }
     }
   )
@@ -801,24 +912,24 @@ export function registerRealtimeVoiceIPC(): void {
      * 顺手的操作不该有这么重的副作用。Spotlight 收到 busy 会退回普通打字模式，
      * 连图标都退回放大镜，用户看得出来这会儿没在听。
      */
-    if (active) return { ok: false as const, reason: 'busy' as const }
+    // 正在接通也算占用，不能把通话的 startingSender 改成听写窗口。
+    if (isRealtimeVoiceBusy()) return { ok: false as const, reason: 'busy' as const }
 
     const generation = connectionGeneration
     let binding: Awaited<ReturnType<typeof resolveRealtimeBinding>>
     startingSender = event.sender.id
     try {
-      binding = await resolveRealtimeBinding().finally(() => {
-        if (startingSender === event.sender.id) startingSender = null
-      })
+      binding = await resolveRealtimeBinding()
     } catch (error) {
       return {
         ok: false as const,
         reason: 'unconfigured' as const,
         error: error instanceof Error ? error.message : String(error)
       }
+    } finally {
+      if (generation === connectionGeneration) startingSender = null
     }
-    // 等密钥的这一下里，助手页的通话可能已经接上了（它不动代数，只看 active）——
-    // 再接着开就会把它的 `active` 盖掉，那通电话变成没人管的孤儿、一直计费
+    // 等密钥时若已被通话接管，旧请求不再开麦。
     if (generation !== connectionGeneration || active) {
       return { ok: false as const, reason: 'busy' as const }
     }
@@ -910,13 +1021,14 @@ export function registerRealtimeVoiceIPC(): void {
    * 通话那一路靠服务端 VAD 分轮，手动截断会把一句还没说完的话切掉 ——
    * 所以那边没有对应的界面入口。
    */
-  ipcMain.handle('realtime-voice:commit-audio', (event) => {
-    if (!active || active.sender.id !== event.sender.id) return { ok: true }
+  ipcMain.handle('realtime-voice:commit-audio', (event, connectionId: number) => {
+    if (!active || active.sender.id !== event.sender.id || connectionId !== connectionGeneration)
+      return { ok: true }
     active.handle.commitAudio?.()
     return { ok: true }
   })
 
-  ipcMain.on('realtime-voice:audio', (event, base64: string) => {
+  ipcMain.on('realtime-voice:audio', (event, base64: string, connectionId?: number) => {
     /*
      * 查 sender，理由和 `:text` `:floor` 那几条一样，但这一条更要紧：被抢掉的
      * 那一头要过几十毫秒才停得下来（`stop()` 里还夹着一次 `AudioContext.close()`），
@@ -924,6 +1036,7 @@ export function registerRealtimeVoiceIPC(): void {
      * 那路会话里，跟新主人的第一句话混在一起 —— 转写出来是两个人在同时说话。
      */
     if (!active || active.sender.id !== event.sender.id) return
+    if (connectionId !== undefined && connectionId !== connectionGeneration) return
     active.handle.appendAudio(base64)
   })
 
@@ -1281,7 +1394,10 @@ export function registerRealtimeVoiceIPC(): void {
    * 不是自己的会话就什么都不做，但照样回 `ok` —— 对调用方来说「我这一路停了」
    * 是真的（它本来就没有一路），回错误只会让它去处置一件不存在的事。
    */
-  ipcMain.handle('realtime-voice:stop', (event) => {
+  ipcMain.handle('realtime-voice:stop', (event, connectionId?: number) => {
+    // 同一窗口从听写切到通话，旧听写松手或关闭麦克风的回调可能最后才到。
+    // 通话在连接中也允许用户挂断，那时还没拿到连接编号。
+    if (connectionId !== undefined && connectionId !== connectionGeneration) return { ok: true }
     if (active && active.sender.id !== event.sender.id) return { ok: true }
     // 还没开好、是别的窗口在开：不是你的，别取消（比如被让掉的 Spotlight 收尾时顺手来一句 stop）
     if (!active && startingSender !== null && startingSender !== event.sender.id) {

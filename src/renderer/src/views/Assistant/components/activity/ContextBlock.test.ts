@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
@@ -7,6 +7,16 @@ import ContextBlock from './ContextBlock.vue'
 
 const push = vi.fn()
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
+
+const settings = vi.hoisted(() => ({
+  getAutoCompactTokens: vi.fn(),
+  setAutoCompactTokens: vi.fn()
+}))
+vi.mock('@renderer/api/appSettings', () => ({ appSettingsAPI: settings }))
+const messageError = vi.hoisted(() => vi.fn())
+vi.mock('@renderer/utils/messageManager', () => ({
+  message: { error: messageError, warning: vi.fn(), success: vi.fn() }
+}))
 
 const composition: ContextComposition = {
   shares: { messages: 0.25, toolResults: 0.15, builtinTools: 0.5, system: 0.1 },
@@ -24,7 +34,7 @@ function seed(tokens = 200_000, withComposition = true): void {
   store.sessions = [
     { id: 'chat-1', title: '', createdAt: 0, updatedAt: 0 }
   ] as unknown as typeof store.sessions
-  store.setContextUsage('chat-1', { tokens, contextWindow: 1_000_000, compactAt: 850_000 })
+  store.setContextUsage('chat-1', { tokens, contextWindow: 1_000_000, compactAt: 400_000 })
   if (withComposition) store.setContextComposition('chat-1', composition)
 }
 
@@ -42,6 +52,9 @@ function button(
 beforeEach(() => {
   setActivePinia(createPinia())
   push.mockClear()
+  messageError.mockClear()
+  settings.getAutoCompactTokens.mockReset().mockResolvedValue(0)
+  settings.setAutoCompactTokens.mockReset().mockResolvedValue(undefined)
 })
 
 describe('ContextBlock', () => {
@@ -60,7 +73,7 @@ describe('ContextBlock', () => {
     expect(wrapper.get('.used-line').text()).toContain('200k / 1M')
     expect(wrapper.get('.summary').text()).toContain('对话内容80k')
     expect(wrapper.get('.summary').text()).toContain('固定内容120k')
-    expect(wrapper.get('.remaining').text()).toContain('距自动压缩650k')
+    expect(wrapper.get('.remaining').text()).toContain('距自动压缩200k')
     expect(wrapper.find('.breakdown').exists()).toBe(false)
     expect(wrapper.findAll('.bar .seg')).toHaveLength(4)
     const toggle = wrapper.get('.details-toggle')
@@ -87,23 +100,66 @@ describe('ContextBlock', () => {
     await wrapper.get('.details-toggle').trigger('click')
     const dims = wrapper.findAll('.row.dim').map((r) => r.text())
     expect(dims[0]).toContain('压缩缓冲区')
-    expect(dims[0]).toContain('150k')
+    expect(dims[0]).toContain('600k')
     expect(dims[1]).toContain('可用空间')
-    expect(dims[1]).toContain('650k')
+    expect(dims[1]).toContain('200k')
   })
 
   it('离自动压缩还剩窗口的 5% 时提醒，超过压缩线后不再显示负余量', async () => {
-    seed(799_999)
+    seed(349_999)
     const wrapper = mountBlock()
     const store = useChatSessionsStore()
     expect(wrapper.find('.high').exists()).toBe(false)
-    store.setContextUsage('chat-1', { tokens: 800_000, contextWindow: 1_000_000 })
+    store.setContextUsage('chat-1', {
+      tokens: 350_000,
+      contextWindow: 1_000_000,
+      compactAt: 400_000
+    })
     await wrapper.vm.$nextTick()
     expect(wrapper.get('.remaining').text()).toContain('距自动压缩仅剩50k')
     store.setContextUsage('chat-1', { tokens: 900_000, contextWindow: 1_000_000 })
     await wrapper.vm.$nextTick()
     expect(wrapper.get('.remaining').text()).toBe('已达自动压缩阈值')
     expect(wrapper.get('.bar .buffer').attributes('style')).toContain('10%')
+  })
+
+  async function pickThreshold(wrapper: ReturnType<typeof mount>, label: string): Promise<void> {
+    await wrapper.get('.threshold button').trigger('click')
+    await flushPromises()
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    expect(items.map((item) => item.textContent?.trim())).toEqual([
+      '自动',
+      '100万',
+      '50万',
+      '40万',
+      '30万'
+    ])
+    items.find((item) => item.textContent?.trim() === label)!.click()
+    await flushPromises()
+  }
+
+  it('改自动压缩阈值：保存后余量当场按新阈值算', async () => {
+    seed()
+    const wrapper = mountBlock()
+    await flushPromises()
+    expect(wrapper.get('.threshold button').text()).toBe('自动')
+    await pickThreshold(wrapper, '50万')
+    expect(settings.setAutoCompactTokens).toHaveBeenCalledWith(500_000)
+    expect(wrapper.get('.threshold button').text()).toBe('50万')
+    expect(wrapper.get('.remaining').text()).toContain('距自动压缩300k')
+    wrapper.unmount()
+  })
+
+  it('阈值没存上时提示，选项和余量不变', async () => {
+    settings.setAutoCompactTokens.mockRejectedValue(new Error('disk full'))
+    seed()
+    const wrapper = mountBlock()
+    await flushPromises()
+    await pickThreshold(wrapper, '30万')
+    expect(messageError).toHaveBeenCalledWith('自动压缩阈值保存失败')
+    expect(wrapper.get('.threshold button').text()).toBe('自动')
+    expect(wrapper.get('.remaining').text()).toContain('距自动压缩200k')
+    wrapper.unmount()
   })
 
   it('小窗口按主进程较早的压缩线提醒，不等到 80%', () => {
@@ -182,12 +238,13 @@ describe('ContextBlock', () => {
     expect(push).toHaveBeenCalledWith({ path: '/preferences', query: { tab: 'tools' } })
   })
 
-  it('Codex 的对话不给压缩、侧边提问和构成，也不说离自动压缩还有多远', () => {
+  it('Codex 的对话不给压缩、侧边提问和构成，也不说离自动压缩还有多远', async () => {
     seed(200_000, false)
     useChatSessionsStore().setModel('chat-1', { providerId: 'codex-cli', modelId: 'gpt-x' })
     const wrapper = mountBlock({ freshable: true })
     expect(wrapper.findAll('button').map((b) => b.text())).toEqual(['新开对话'])
     expect(wrapper.get('.remaining').text()).toContain('可用空间')
+    await flushPromises()
     expect(wrapper.text()).not.toContain('自动压缩')
   })
 })

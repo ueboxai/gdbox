@@ -310,17 +310,16 @@ describe('testProvider 的探测方式', () => {
       expect(await ids('rerank')).toEqual(['BAAI/bge-reranker-v2-m3'])
     })
 
-    it('生图来源一个都认不出时整张表照旧给出', async () => {
+    it('生图来源一个都对不上时不导入，提示手填', async () => {
       globalThis.fetch = (async () => ({
         ok: true,
         status: 200,
-        json: async () => ({ data: [{ id: 'house-model-b' }, { id: 'house-model-a' }] })
+        json: async () => ({ data: [{ id: 'claude-opus-5-6' }, { id: 'deepseek-v3.2' }] })
       })) as unknown as typeof fetch
-      const result = await listRemoteModels(providerWith([], 'image'))
-      expect(result.ok && result.models.map((model) => model.id)).toEqual([
-        'house-model-a',
-        'house-model-b'
-      ])
+      expect(await listRemoteModels(providerWith([], 'image'))).toEqual({
+        ok: false,
+        error: { code: 'listNoneForKind' }
+      })
     })
   })
 

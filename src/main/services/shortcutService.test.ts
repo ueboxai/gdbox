@@ -59,6 +59,10 @@ const dictateInComposer = vi.fn(() => false)
 
 vi.mock('../composerDictation', () => ({ dictateInComposer: () => dictateInComposer() }))
 
+const skyShortcut = vi.fn()
+
+vi.mock('../voiceOverlay', () => ({ skyShortcut: (...args: unknown[]) => skyShortcut(...args) }))
+
 const setMiniChatShortcutEnabled = vi.fn()
 
 vi.mock('../miniChatManager', () => ({

@@ -78,6 +78,7 @@ const { complete, completeText, resolveBinding, streamText, userMessage } = awai
   './piCompletion'
 )
 const { ModelNotConfiguredError } = await import('./resolveModel')
+const { ModelRefusedError } = await import('./refusalFallback')
 
 beforeEach(() => {
   settings.roles = { chat: { providerId: 'my-gateway', modelId: 'qwen-max' } }
@@ -135,6 +136,19 @@ describe('一问一答', () => {
     ).rejects.toThrow('密钥无效')
   })
 
+  it('拒答按内核给的停止原因抛成 ModelRefusedError', async () => {
+    reply = {
+      role: 'assistant',
+      content: [],
+      stopReason: 'error',
+      rawStopReason: 'refusal',
+      errorMessage: 'This request was blocked'
+    }
+    await expect(
+      complete(settings.providers[0], 'qwen-max', { messages: [userMessage('x')] })
+    ).rejects.toBeInstanceOf(ModelRefusedError)
+  })
+
   it('厂商没给原因时也有一句能看的话', async () => {
     reply = { role: 'assistant', content: [], stopReason: 'error' }
 
@@ -167,6 +181,14 @@ describe('一问一答', () => {
 
     await complete(mimo, 'qwen-max', { messages: [userMessage('x')] })
     expect(lastCall?.options).not.toHaveProperty('samplingParams')
+  })
+
+  it('reasoning=off 时 Claude 协议不传档位：传了反而会打开思考', async () => {
+    const claude = { ...settings.providers[0], protocol: 'anthropic-messages' as const }
+    await complete(claude, 'qwen-max', { messages: [userMessage('x')], reasoning: 'off' })
+    expect(lastCall?.options).not.toHaveProperty('reasoning')
+    await complete(claude, 'qwen-max', { messages: [userMessage('x')], reasoning: 'high' })
+    expect(lastCall?.options).toMatchObject({ reasoning: 'high' })
   })
 
   /** 火山方舟的豆包 Seed 同样默认就想；拼装通话、口播稿压缩都靠它不想 */

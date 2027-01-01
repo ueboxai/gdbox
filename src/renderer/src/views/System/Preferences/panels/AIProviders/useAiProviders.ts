@@ -385,11 +385,13 @@ export function useAiProviders(): AiProvidersState {
     const current = draft.value
     if (!current) return null
     const displayName = current.displayName.trim() || current.id.trim()
+    const id = (current.id.trim() || slugify(displayName)).toLowerCase()
     // plainCopy 不能省：草稿是响应式的，headers 这类子对象取出来是 Proxy，
     // 直接丢进 IPC 会在结构化克隆那一步 reject。
     return plainCopy({
       ...current,
-      id: (current.id.trim() || slugify(displayName)).toLowerCase(),
+      // 中文名推不出 id，一律是 provider；新建时让开已有的，不然第二个会连密钥一起顶掉第一个
+      id: isNew.value ? uniqueProviderId(id, managedProviders.value) : id,
       displayName,
       baseUrl: current.baseUrl.trim(),
       models: current.models

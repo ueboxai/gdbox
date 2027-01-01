@@ -52,6 +52,31 @@
         </span>
         <span v-if="!high || view.free">{{ formatTokenCount(view.free) }}</span>
       </div>
+      <div v-if="!onCodex && autoCompact !== undefined" class="summary-row threshold">
+        <span>{{ t('activityPanel.context.threshold') }}</span>
+        <AppDropdown placement="bottomRight">
+          <AppButton
+            variant="soft"
+            size="small"
+            :aria-label="`${t('activityPanel.context.threshold')} ${thresholdLabel(autoCompact)}`"
+          >
+            {{ thresholdLabel(autoCompact) }}
+            <PhCaretDown class="threshold-arrow" aria-hidden="true" />
+          </AppButton>
+          <template #overlay>
+            <AppMenu :selected-keys="[autoCompact]">
+              <AppMenuItem
+                v-for="option in AUTO_COMPACT_OPTIONS"
+                :key="option"
+                :item-key="option"
+                @click="changeAutoCompact(option)"
+              >
+                {{ thresholdLabel(option) }}
+              </AppMenuItem>
+            </AppMenu>
+          </template>
+        </AppDropdown>
+      </div>
     </div>
 
     <div class="actions">
@@ -266,14 +291,20 @@
 
 <script setup lang="ts">
 /** 上下文摘要和明细共用同一次用量上报。任务执行时仍可以侧边提问。 */
-import { computed, ref, toRef } from 'vue'
+import { computed, onMounted, ref, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { PhCaretRight, PhWarningCircle } from '@phosphor-icons/vue'
+import { PhCaretDown, PhCaretRight, PhWarningCircle } from '@phosphor-icons/vue'
 import AppButton from '@renderer/components/AppButton.vue'
+import AppDropdown from '@renderer/components/AppDropdown.vue'
+import AppMenu from '@renderer/components/AppMenu.vue'
+import AppMenuItem from '@renderer/components/AppMenuItem.vue'
+import { appSettingsAPI } from '@renderer/api/appSettings'
+import { message } from '@renderer/utils/messageManager'
 import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
 import { isCodexHarness } from '@core/shared/codexHarness'
 import type { ContextPartKey } from '@core/shared/contextComposition'
+import { AUTO_COMPACT_OPTIONS, type AutoCompactTokens } from '@core/shared/autoCompact'
 import { useContextUsage } from '../../composables/useContextUsage'
 import { formatTokenCount } from '../../composables/tokenUsageFormat'
 import { buildContextBreakdown, formatWindowPercent } from '../../composables/contextBreakdown'
@@ -314,6 +345,30 @@ const remainingLabel = computed(() => {
   if (!high.value) return t('activityPanel.context.remaining')
   return view.value.free ? t('activityPanel.context.nearLimit') : t('activityPanel.context.atLimit')
 })
+
+/** 设置读回来之前不显示这一行，免得先闪一下「自动」 */
+const autoCompact = ref<AutoCompactTokens>()
+onMounted(async () => {
+  try {
+    autoCompact.value = await appSettingsAPI.getAutoCompactTokens()
+  } catch (error) {
+    console.error('读取自动压缩阈值失败:', error)
+  }
+})
+
+function thresholdLabel(option: AutoCompactTokens): string {
+  return t(`activityPanel.context.thresholdOption.${option}`)
+}
+
+async function changeAutoCompact(option: AutoCompactTokens): Promise<void> {
+  try {
+    await appSettingsAPI.setAutoCompactTokens(option)
+    autoCompact.value = option
+    store.applyAutoCompactSetting(option)
+  } catch {
+    message.error(t('activityPanel.context.thresholdFailed'))
+  }
+}
 
 /** 进度条上的已用段：对话内容在前、固定内容在后，和表的顺序一致 */
 const segments = computed(() => view.value.groups.flatMap((group) => group.rows))
@@ -406,6 +461,10 @@ function openToolSettings(): void {
     gap: var(--space-2);
     color: var(--color-text-secondary);
   }
+}
+
+.threshold-arrow {
+  margin-left: var(--space-1);
 }
 
 .high {

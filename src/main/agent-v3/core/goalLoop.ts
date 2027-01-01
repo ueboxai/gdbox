@@ -728,7 +728,10 @@ export function createGoalLoop(
           how
         })),
         ...(signal ? { signal } : {}),
-        onProgress: (text) => deps.report(`复核：${text}`, 'info')
+        // 只带运行细节、没有文字的那几条是给子任务面板的
+        onProgress: (text) => {
+          if (text) deps.report(`复核：${text}`, 'info')
+        }
       })
 
       // 审计员跑的时候用户按了停止：零副作用退出，目标不判死

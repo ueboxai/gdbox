@@ -16,6 +16,7 @@ import {
   toTurnUsage,
   type AgentTurnUsage
 } from '../../../shared/agentUsage'
+import { readSubtaskEvent, type SubtaskEvent } from '../../../shared/agentProgress'
 import { createProjectionState, projectEvent } from '../host/eventBridge'
 
 const resolveModel = vi.hoisted(() => vi.fn())
@@ -139,6 +140,55 @@ describe('真实子任务运行边界', () => {
     expect(usage.reduce(mergeTurnUsage, EMPTY_TURN_USAGE)).toEqual(
       mergeTurnUsage(mergeTurnUsage(main[0], main[1]), child)
     )
+  })
+
+  it('子任务每一步的参数、返回和说的话都随进度送到界面', async () => {
+    const steps: SubtaskEvent[] = []
+    const texts: string[] = []
+    buildTools.mockReturnValue([
+      defineTool({
+        name: 'read_state',
+        namespace: 'asset',
+        description: 'read',
+        input: z.object({ path: z.string() }),
+        risk: 'safe',
+        execute: async () => ({ text: '半径 800' })
+      })
+    ])
+    const { agent } = await createUnrealAgent(parent)
+    const state = createProjectionState()
+    agent.subscribe((event) => {
+      for (const item of projectEvent(event, parent.sessionId, state)) {
+        if (item.channel !== 'agent-v3:tool-progress') continue
+        const partial = item.payload.partial as {
+          content: Array<{ text?: string }>
+          details?: unknown
+        }
+        const step = readSubtaskEvent(partial.details)
+        if (step) steps.push(step)
+        texts.push(partial.content.map((block) => block.text ?? '').join(''))
+      }
+    })
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('task', { prompt: 'check', context_mode: 'fresh' })]),
+      fauxAssistantMessage([
+        fauxText('先看灯光'),
+        fauxToolCall('read_state', { path: '/Game/Lamp' }, { id: 'r1' })
+      ]),
+      fauxAssistantMessage('都正常'),
+      fauxAssistantMessage('parent result')
+    ])
+    await agent.prompt('delegate')
+
+    expect(steps).toMatchObject([
+      { kind: 'say', text: '先看灯光' },
+      { kind: 'call', id: 'r1', toolName: 'read_state', args: { path: '/Game/Lamp' } },
+      { kind: 'result', id: 'r1', isError: false, text: '半径 800' },
+      { kind: 'say', text: '都正常' }
+    ])
+    expect(steps.at(-1)?.tokens).toBeGreaterThan(0)
+    // 只有细节的那一步不带文字，进度条和语音不会多念一句
+    expect(texts).toEqual(['先看灯光', '调用 read_state /Game/Lamp', '', '都正常'])
   })
 
   it('并行子任务只上报新回包，继承来的历史和结果汇总不重复计入', async () => {

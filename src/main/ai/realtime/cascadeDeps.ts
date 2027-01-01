@@ -9,7 +9,7 @@ import { hasSttAdapter, openSttSession, resolveSttBinding } from '../stt'
 import { isPlanProvider } from '../../../shared/creatorPlan'
 import { missingForVoicePipeline } from '../../../shared/aiProvider'
 import type { AiProviderSettings, ModelBinding } from '../types'
-import type { CascadeDeps, UtteranceVerdict } from './cascadeRealtime'
+import type { CascadeDeps, CascadeListener, UtteranceVerdict } from './cascadeRealtime'
 
 /**
  * 拼装通话的三样依赖：从「语音识别」「语音合成」和对话模型三个角色里接出来。
@@ -65,9 +65,23 @@ function noul(
   return answer?.type === 'noul' && typeof answer.noul === 'number' ? answer.noul : undefined
 }
 
+/** Sky 用这条线听和说，想和做归它的快脑 */
+export interface SkyCascade {
+  listener: CascadeListener
+  stt: ModelBinding
+  /** 没配语音合成时没有，改用系统自带的嗓音 */
+  tts?: ModelBinding
+  /** 「仅字幕」 */
+  muted: () => boolean
+  speakLocally: (text: string) => void
+}
+
 /** 接出三样依赖。密钥在这里解，坏了当场报，不等到用户开口才发现 */
-export async function createCascadeDeps(brain?: ModelBinding): Promise<CascadeDeps> {
-  const sttBinding = await resolveSttBinding()
+export async function createCascadeDeps(
+  brain?: ModelBinding,
+  sky?: SkyCascade
+): Promise<CascadeDeps> {
+  const sttBinding = await resolveSttBinding(sky?.stt)
   if (!sttBinding) throw new Error('还没有配置「语音识别」模型。')
   const { provider, modelId } = await resolveBrain(brain)
   const { models, model } = resolveModel(provider, modelId)
@@ -76,7 +90,7 @@ export async function createCascadeDeps(brain?: ModelBinding): Promise<CascadeDe
   const offFields = thinkingOffFields(provider.baseUrl)
 
   return {
-    directAgent: process.env.UEBOX_VOICE_DIRECT === '1',
+    ...(sky ? { listener: sky.listener } : { directAgent: process.env.UEBOX_VOICE_DIRECT === '1' }),
     openStt: (onEvent) => openSttSession(sttBinding, onEvent),
     reply: ({ system, messages, tools, signal }) =>
       models.streamSimple(
@@ -90,12 +104,19 @@ export async function createCascadeDeps(brain?: ModelBinding): Promise<CascadeDe
           ...(offFields ? { samplingParams: offFields } : {})
         }
       ),
-    speak: (text, signal, onAudio) =>
-      synthesizeSpeech(text, signal, onAudio).catch((error: unknown) => {
+    speak: async (text, signal, onAudio) => {
+      if (sky?.muted()) return undefined
+      if (sky && !sky.tts) {
+        sky.speakLocally(text)
+        return 'local'
+      }
+      await synthesizeSpeech(text, signal, onAudio, sky?.tts).catch((error: unknown) => {
         // 合成那边抛的是错误码（TTS_HTTP_401 …），原样说给用户听的话他看不懂是哪一环坏了
         const code = error instanceof Error ? error.message : String(error)
         throw new Error(`语音合成失败（${code}），请检查「语音合成」模型的配置。`)
-      }),
+      })
+      return undefined
+    },
     /*
      * 没绑判定模型时 `judge` 回 null（它的契约就是永不抛），编排那边按老规矩当真。
      * 两道题一次问完：「是不是在对它说话」「它忙着时是不是要打断它」。

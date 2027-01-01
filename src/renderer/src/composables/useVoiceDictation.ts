@@ -61,7 +61,7 @@ export type DictationFailure =
  */
 interface DictationChannel {
   start: () => Promise<
-    | { ok: true }
+    | { ok: true; connectionId?: number }
     | {
         ok: false
         reason: Exclude<DictationFailure, 'mic-denied'> | 'service-down'
@@ -291,12 +291,12 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
   async function releaseAudio(): Promise<void> {
     stream?.getTracks().forEach((track) => track.stop())
     stream = null
-    // close() 会拒绝一个已经关掉的 context。这里不关心，关上就行
-    await context?.close().catch(() => undefined)
+    const closing = context
     context = null
     level.value = 0
     levelPeak = 0
     levelPublishedAt = 0
+    await closing?.close().catch(() => undefined)
   }
 
   /**
@@ -332,9 +332,9 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
     }
     state.value = 'finishing'
     // 先断采集：收尾包之后再送音频是协议错误
-    await releaseAudio()
-
     const currentGeneration = generation
+    await releaseAudio()
+    if (generation !== currentGeneration) return
     if (!vendorReady) {
       // 见 `settleReady`：先等厂商就绪、把攒着的音频补发出去，再收尾
       await new Promise<void>((resolve) => {
@@ -386,14 +386,12 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
     // 还在等终稿 / 等就绪的那个 Promise 得放掉，否则它会一直挂到超时
     settleFinish?.()
     settleReady?.()
-    state.value = 'idle'
-    await releaseAudio()
-    // 没开过就不去关。理由见 `ownsSession`
-    if (!ownsSession) return
+    // 在第一次 await 前取走自己那条连接，不能在 close 完成后才去读下一轮的 channel。
+    const opened = ownsSession ? channel : null
     ownsSession = false
-    const opened = channel
     channel = null
-    await opened?.stop().catch(() => undefined)
+    state.value = 'idle'
+    await Promise.all([releaseAudio(), opened?.stop().catch(() => undefined)])
   }
 
   function handleEvent(payload: unknown, currentGeneration: number): void {
@@ -529,12 +527,21 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
   /** 实时语音那条。没绑识别角色时的回落，行为与这一档出现之前一致 */
   function realtimeChannel(): DictationChannel {
     const api = window.api.realtimeVoice
+    let connectionId: number | undefined
     return {
-      start: () => api.startDictation(),
+      start: async () => {
+        const result = await api.startDictation()
+        if (result.ok) connectionId = result.connectionId
+        return result
+      },
       // 别等那档 900ms 的静音判停，现在就转写
-      flush: () => api.commitAudio(),
-      stop: () => api.stop(),
-      sendAudio: api.sendAudio,
+      flush: async () => {
+        if (connectionId !== undefined) await api.commitAudio(connectionId)
+      },
+      stop: async () => {
+        if (connectionId !== undefined) await api.stop(connectionId)
+      },
+      sendAudio: (audio) => api.sendAudio(audio, connectionId),
       onEvent: api.onEvent,
       interimIsDelta: true
     }
@@ -569,7 +576,12 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
 
   async function runStart(): Promise<DictationFailure | null> {
     // 已经在听：先收掉上一轮。热键按第二次走的就是这条路
-    if (state.value !== 'idle') await stop()
+    if (state.value !== 'idle') {
+      const closing = stop()
+      const closingGeneration = generation
+      await closing
+      if (generation !== closingGeneration) return null
+    }
 
     generation += 1
     const currentGeneration = generation
@@ -588,6 +600,7 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
     try {
       await openMicrophone(picked.sampleRate, currentGeneration)
     } catch (error) {
+      if (generation !== currentGeneration) return null
       await stop()
       const key = mediaPermissionErrorKey(error, 'microphone', window.api.platform)
       options.onError?.(key ? i18n.global.t(key) : String(error))
@@ -626,6 +639,11 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
      * 真的开着的。不认领的话它永远留在 `active` 上，之后每一次听写都被自己上一轮
      * 挡成 `busy`，直到重启。认领了就总有人去关它 —— 顶掉它的那一轮收尾时会关。
      */
+    // 备用听写能按连接编号精确收尾。回执来迟时不能认领同窗口的新通话或新听写。
+    if (generation !== currentGeneration && opened.connectionId !== undefined) {
+      await picked.channel.stop().catch(() => undefined)
+      return null
+    }
     ownsSession = true
     if (generation !== currentGeneration) {
       // 被收掉而**没有**新一轮接手（按了 Esc、短按松手）：没人会再来关它，这里关。

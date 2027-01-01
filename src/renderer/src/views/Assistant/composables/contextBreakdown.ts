@@ -21,9 +21,7 @@ import {
   type ContextPartKey,
   type InjectedKey
 } from '@core/shared/contextComposition'
-
-/** 主进程没报压缩线时（老版本主进程、刚压完）的退路，和 `COMPACT_AT_RATIO` 同值 */
-export const FALLBACK_COMPACT_RATIO = 0.85
+import { AUTO_COMPACT_AUTO, autoCompactThreshold } from '@core/shared/autoCompact'
 
 export interface BreakdownRow {
   key: ContextPartKey
@@ -70,7 +68,10 @@ export function buildContextBreakdown(
   const used = Math.max(0, usage.tokens)
   const compactAt = Math.min(
     window,
-    usage.compactAt && usage.compactAt > 0 ? usage.compactAt : window * FALLBACK_COMPACT_RATIO
+    // 主进程没报压缩线时（老版本主进程、刚压完）按默认算
+    usage.compactAt && usage.compactAt > 0
+      ? usage.compactAt
+      : autoCompactThreshold(window, AUTO_COMPACT_AUTO)
   )
   const buffer = Math.max(0, Math.round(window - compactAt))
   const free = Math.max(0, Math.round(compactAt - used))

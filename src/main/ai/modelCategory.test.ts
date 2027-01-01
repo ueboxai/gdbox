@@ -10,8 +10,18 @@ describe('listedModelCategory', () => {
     expect(listedModelCategory('text-embedding-3-large', ['embeddings'])).toBe('embedding')
     expect(listedModelCategory('jina-reranker-v2', ['jina-rerank'])).toBe('rerank')
     expect(listedModelCategory('sora-2', ['openai-video'])).toBe('video')
-    // 端点类型说能对话，名字再像生图也算对话
-    expect(listedModelCategory('gemini-image-preview', ['openai', 'image-generation'])).toBe('chat')
+    expect(listedModelCategory('suno', ['music-generation'])).toBe('audio')
+    expect(listedModelCategory('doubao-seed-audio-1-5', ['audio-generation'])).toBe('audio')
+  })
+
+  it('openai 是通用标记，不能证明模型能对话', () => {
+    expect(listedModelCategory('gpt-image-1.5', ['image-generation', 'openai'])).toBe('image')
+    expect(listedModelCategory('house-draw', ['openai', 'image-generation'])).toBe('image')
+    for (const id of ['nano-banana-pro', 'qwen-image-2.1-pro', 'z-image-turbo', 'ideogram-4']) {
+      expect(listedModelCategory(id, ['openai']), id).toBe('image')
+    }
+    expect(listedModelCategory('text-embedding-3-small', ['openai'])).toBe('embedding')
+    expect(listedModelCategory('deepseek-v3.2', ['openai'])).toBe('chat')
   })
 
   it('没标端点类型时按名字认', () => {

@@ -1,5 +1,6 @@
 import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ContextMenu } from '@renderer/components/ContextMenu'
 import ProjectSection from './ProjectSection.vue'
 
 type ProjectsResult = Awaited<ReturnType<typeof window.api.database.project.getAll>>
@@ -41,7 +42,9 @@ afterEach(() => {
 function mount(): VueWrapper {
   // Keep the real card so assertions inspect the cover rendered by ProjectSection.
   wrapper = shallowMount(ProjectSection, {
-    global: { stubs: { AppCard: false, ASpace: true, ASelect: true, AInputSearch: true } }
+    global: {
+      stubs: { AppCard: false, ContextMenu: false, ASpace: true, ASelect: true, AInputSearch: true }
+    }
   })
   return wrapper
 }
@@ -137,24 +140,35 @@ it('replays updates received during a post-initialization refresh', async () => 
   expect(getCollections).toHaveBeenCalledTimes(3)
 })
 
-it('the hover open button opens the project with a single click', async () => {
-  getProjects.mockResolvedValue({
-    success: true,
-    data: [{ projectKey: 'one', projectName: 'Demo', originPath: 'D:/Demo/project.godot' }]
-  } as ProjectsResult)
-  const originalInvoke = window.api.invoke
-  const invoke = vi.fn().mockResolvedValue({ success: true })
-  window.api.invoke = invoke as typeof window.api.invoke
-  try {
-    mount()
-    await flushPromises()
-    await wrapper.get('.open-trigger').trigger('click')
-    await flushPromises()
-    expect(invoke).toHaveBeenCalledWith('shell:openProject', 'D:/Demo/project.godot')
-  } finally {
-    window.api.invoke = originalInvoke
+it.each(['button', 'contextmenu', 'dblclick', 'keydown.enter'])(
+  'opens the project via %s',
+  async (event) => {
+    getProjects.mockResolvedValue({
+      success: true,
+      data: [{ projectKey: 'one', projectName: 'Demo', originPath: 'D:/Demo/project.godot' }]
+    } as ProjectsResult)
+    const originalInvoke = window.api.invoke
+    const invoke = vi.fn().mockResolvedValue({ success: true })
+    window.api.invoke = invoke as typeof window.api.invoke
+    try {
+      mount()
+      await flushPromises()
+      const card = wrapper.get('.project-card')
+      if (event === 'button') await wrapper.get('.open-trigger').trigger('click')
+      else await card.trigger(event)
+      if (event === 'contextmenu') {
+        const menu = wrapper.findAllComponents(ContextMenu)[0]
+        const items = menu.props('menuItems')
+        expect(items[0].key).toBe('open-project')
+        menu.vm.$emit('click', 'open-project', items[0])
+      }
+      await flushPromises()
+      expect(invoke).toHaveBeenCalledWith('shell:openProject', 'D:/Demo/project.godot')
+    } finally {
+      window.api.invoke = originalInvoke
+    }
   }
-})
+)
 
 it('offers an import button when the library is empty', async () => {
   getProjects.mockResolvedValue({ success: true, data: [] })

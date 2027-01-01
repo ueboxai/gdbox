@@ -90,7 +90,7 @@ export interface ChatMediaFile {
 }
 
 /** 和主进程 `parseGoalCommand` / `parseTeamCommand` / `parsePmCommand` 同一个认法 */
-const MODE_COMMAND = /^\s*\/(goal|team|pm)\b/
+export const MODE_COMMAND = /^\s*\/(goal|team|pm)\b/
 
 /**
  * 把附件上下文并进用户这条消息。

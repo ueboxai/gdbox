@@ -25,7 +25,8 @@ interface Engine {
 }
 
 let engine: Engine | null = null
-let current: { id: number; transcriber: Transcriber<OnlineStream> } | null = null
+// 听写收尾与下一路实时语音可能短暂重叠，每路有自己的流和待定稿音频。
+const sessions = new Map<number, Transcriber<OnlineStream>>()
 
 const send = (message: EngineResponse): void => process.parentPort.postMessage(message)
 const describe = (error: unknown): string =>
@@ -109,23 +110,24 @@ async function handle(message: EngineRequest): Promise<void> {
   try {
     if (message.type === 'start') {
       if (!engine) throw new Error('引擎还没有加载')
-      current = {
+      sessions.set(
         id,
-        transcriber: new Transcriber(engine.streaming, engine.transcribe, (event) =>
+        new Transcriber(engine.streaming, engine.transcribe, (event) =>
           send({ type: 'event', id, event })
         )
-      }
+      )
       return
     }
-    if (current?.id !== id) return
-    if (message.type === 'audio') current.transcriber.accept(pcm16ToFloat(message.pcm))
+    const transcriber = sessions.get(id)
+    if (!transcriber) return
+    if (message.type === 'audio') transcriber.accept(pcm16ToFloat(message.pcm))
     if (message.type === 'finish') {
-      current.transcriber.finish()
+      transcriber.finish()
       send({ type: 'finished', id })
     }
-    if (message.type !== 'audio') current = null
+    if (message.type !== 'audio') sessions.delete(id)
   } catch (error) {
-    current = null
+    sessions.delete(id)
     send({ type: 'failed', id, message: describe(error) })
   }
 }

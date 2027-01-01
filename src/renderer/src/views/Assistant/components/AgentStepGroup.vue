@@ -6,6 +6,7 @@
       现在只剩一行灰字：做完了是摘要，正在做是它此刻在干什么。点开才看每一步。
     -->
     <button
+      v-if="!flat"
       type="button"
       class="step-summary"
       :aria-expanded="expanded"
@@ -20,14 +21,15 @@
     <!--
       整组只有推理时，点开就是推理正文：再套一行「思考过程」等于让人点两次看同一个东西
     -->
-    <div v-if="expanded && onlyThinking" class="step-rows">
+    <div v-if="showAll && onlyThinking" class="step-rows">
       <div v-for="row in view.rows" :key="row.key" class="step-thinking">
         <MarkdownRenderer v-if="row.kind === 'thinking'" :content="row.text" :streaming="live" />
       </div>
     </div>
 
-    <div v-else-if="expanded" class="step-rows">
-      <template v-for="row in view.rows" :key="row.key">
+    <!-- 收起时子任务照样列着：那是另外几个 agent 在干活，藏起来用户不知道它们存在 -->
+    <div v-else-if="shownRows.length > 0" class="step-rows">
+      <template v-for="row in shownRows" :key="row.key">
         <div v-if="row.kind === 'tool'" class="step-row" :class="`is-${row.status}`">
           <!-- 看图的那一步（截图、预览）不展开：图就是结果，直接挂在这一行下面 -->
           <div v-if="row.viewedImages.length > 0" class="step-row-head is-static">
@@ -86,8 +88,8 @@
           <button
             type="button"
             class="step-row-head"
-            :aria-expanded="openRows.has(row.key)"
-            @click="toggleRow(row.key)"
+            :aria-expanded="openSubtask ? undefined : openRows.has(row.key)"
+            @click="openSubtask ? openSubtask(row.lane) : toggleRow(row.key)"
           >
             <span class="step-lane" :class="`is-${row.lane.status}`" />
             <!-- 标题可以有九十个字，不让它缩的话后面的「进行中 · 12 步」整个被挤没 -->
@@ -97,7 +99,7 @@
             <span class="step-outcome">— {{ laneOutcome(row.lane) }}</span>
           </button>
           <!--
-            点开一路：它走过的每一步，和主 agent 的步骤行一个说法；跑完了再跟一句结论。
+            主对话页点一路是在右侧面板开一个标签页；没有面板的地方（小窗）就地展开：它走过的每一步，和主 agent 的步骤行一个说法；跑完了再跟一句结论。
             派出去的任务书是长段落，再收一层，要核对时才看。
           -->
           <div v-if="openRows.has(row.key)" class="step-detail">
@@ -154,8 +156,10 @@ import { PhCaretRight, PhCircleNotch } from '@phosphor-icons/vue'
 import FileChangeCard from './FileChangeCard.vue'
 import MarkdownRenderer from './MarkdownRenderer.vue'
 import StepMediaStrip from './StepMediaStrip.vue'
-import type { SubtaskLane, SubtaskStep } from './agentSubtasks'
+import { countRunningLanes, type SubtaskLane, type SubtaskStep } from './agentSubtasks'
 import { buildStepGroup, type StepPart, type ToolStepRow } from './agentSteps'
+import { formatTokenCount } from '../composables/tokenUsageFormat'
+import { useOpenSubtask } from '../composables/useSubtaskTabs'
 import { formatStepDuration, resolveToolLabel } from './agentStepLabels'
 
 const props = defineProps<{
@@ -164,6 +168,8 @@ const props = defineProps<{
   live?: boolean
   /** 计时起点。第一组从用户发消息算起，后面几组从各自第一条事件算起 */
   startTime?: number
+  /** 不要摘要行，每一步直接列出来 */
+  flat?: boolean
 }>()
 
 const { t, te } = useI18n()
@@ -172,6 +178,11 @@ const expanded = ref(false)
 const openRows = ref(new Set<string>())
 
 const view = computed(() => buildStepGroup(props.parts))
+const openSubtask = useOpenSubtask()
+const showAll = computed(() => props.flat || expanded.value)
+const shownRows = computed(() =>
+  showAll.value ? view.value.rows : view.value.rows.filter((row) => row.kind === 'subtask')
+)
 
 function toggleRow(key: string): void {
   const next = new Set(openRows.value)
@@ -257,7 +268,11 @@ function laneOutcome(lane: SubtaskLane): string {
     lane.steps > 0 ? t('assistant.agentProcess.subtask.steps', { count: lane.steps }) : ''
   const latest = lane.history[lane.history.length - 1]
   const detail = lane.status === 'running' && latest ? stepText(latest) : ''
-  return [status, steps, detail].filter(Boolean).join(' · ')
+  const tokens =
+    lane.tokens > 0
+      ? t('assistant.agentProcess.subtask.tokens', { count: formatTokenCount(lane.tokens) })
+      : ''
+  return [status, steps, tokens, detail].filter(Boolean).join(' · ')
 }
 
 function stepText(step: SubtaskStep): string {
@@ -269,8 +284,8 @@ function stepText(step: SubtaskStep): string {
 const MAX_SUMMARY_LABELS = 3
 
 const summaryText = computed(() => {
-  const { toolCounts, toolCount, rows } = view.value
-  if (toolCount === 0) {
+  const { toolCounts, toolCount, subtaskCount, rows } = view.value
+  if (toolCounts.length === 0) {
     if (rows.some((row) => row.kind === 'thinking')) {
       return t('assistant.agentProcess.steps.thinking')
     }
@@ -286,7 +301,7 @@ const summaryText = computed(() => {
     )
   const text = labels.join(t('assistant.agentProcess.steps.separator'))
   return toolCounts.length > MAX_SUMMARY_LABELS
-    ? t('assistant.agentProcess.steps.more', { text, count: toolCount })
+    ? t('assistant.agentProcess.steps.more', { text, count: toolCount + subtaskCount })
     : text
 })
 
@@ -308,14 +323,15 @@ const stats = computed(() => {
 
 /** 正在做的时候这一行说它此刻在干什么，而不是笼统的「处理中」 */
 const liveText = computed(() => {
+  const lanes = view.value.rows.flatMap((row) => (row.kind === 'subtask' ? [row.lane] : []))
+  const running = countRunningLanes(lanes)
+  if (running > 0) return t('assistant.agentProcess.subtask.parallelRunning', { count: running })
+
   const last = view.value.rows[view.value.rows.length - 1]
   const lastPart = props.parts[props.parts.length - 1]
   if (lastPart?.kind === 'thinking') return t('assistant.agentProcess.steps.thinkingNow')
   if (last?.kind === 'tool' && last.status === 'running') {
     return [toolLabel(last.toolName), last.target].filter(Boolean).join(' ')
-  }
-  if (last?.kind === 'subtask' && last.lane.status === 'running') {
-    return last.lane.title || t('assistant.agentProcess.steps.working')
   }
   // 网关重发、断线续跑、编辑器崩溃重开这些说明，是用户此刻唯一能看到的解释
   if (last?.kind === 'note') return last.text

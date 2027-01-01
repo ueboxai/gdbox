@@ -30,6 +30,10 @@ import {
   type ServerResponse
 } from 'http'
 import { randomBytes, randomUUID } from 'crypto'
+import {
+  EDITOR_SCREENSHOT_DEFAULT,
+  runWithEditorScreenshotScope
+} from '../../core/editorScreenshotScope'
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
@@ -54,6 +58,7 @@ import {
 import { readTeamSeat, runWithTeamSeat } from '../../core/team/teamSeatContext'
 import type { UnrealAgentTool } from '../../tools/defineTool'
 import { needsEditor } from '../../tools/toolNames'
+import { CLIENT_LINK_HEADER, clientLinkState } from './clientLinks'
 import {
   EngineNotFoundError,
   EngineTimeoutError,
@@ -118,6 +123,10 @@ interface Session {
    * 每次调用都跑在这同一个对象上，切目标当场对整条会话生效。`perCallTarget` 的会话没有它
    */
   target?: TargetStore
+  /** 盒子自己拉起的客户端才有：对应聊天窗口里哪条对话（见 `clientLinks.ts`） */
+  link?: string
+  /** 上一次从那条对话抄过来的工程。对话换了工程才改 `target`，不然会冲掉模型自己 `open_project` 的选择 */
+  linkedProject?: string
 }
 
 export interface McpServerHostOptions {
@@ -181,14 +190,6 @@ export interface McpSessionRequest {
 
 /** 选工具集的请求头。只在初始化请求上读：会话的工具清单握手时就定了 */
 export const PROFILE_HEADER = 'x-gdbox-profile'
-
-/**
- * 这条会话一开始就选定的工程（根目录，经 `encodeURIComponent`）。只在初始化请求上读。
- *
- * 盒子自己拉起的客户端用它：对话归属哪个工程盒子是知道的，不带的话两个编辑器同时在线时
- * 一条引擎命令都发不出去。会话里照样能用 `open_project` 换。
- */
-export const PROJECT_HEADER = 'x-unreal-box-project'
 
 /**
  * 工具从哪来。
@@ -375,7 +376,7 @@ export class McpServerHost {
       session = await this.createSession(
         body.params.capabilities,
         headerValue(req, PROFILE_HEADER),
-        headerValue(req, PROJECT_HEADER)
+        headerValue(req, CLIENT_LINK_HEADER)
       )
     } catch (error) {
       jsonRpcError(res, 500, -32603, `会话装配失败：${(error as Error).message}`)
@@ -390,7 +391,7 @@ export class McpServerHost {
   private async createSession(
     clientCapabilities: ClientCapabilities,
     profile?: string,
-    project?: string
+    link?: string
   ): Promise<Session> {
     // 先把壳造出来，再往里填 —— 下面几个回调都要引用这条会话本身，
     // 而它们最早也要等到 `handleRequest` 才会被调到（那时字段已经填完了）。
@@ -403,10 +404,9 @@ export class McpServerHost {
     session.tools = setup.tools
     if (setup.dispose) session.dispose = setup.dispose
     if (!setup.perCallTarget) {
-      session.target = createTargetStore(
-        project ? pinnedProjectTarget(decodeURIComponent(project)) : undefined
-      )
+      session.target = createTargetStore()
     }
+    if (link) session.link = link
 
     session.transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => sessionId,
@@ -553,7 +553,15 @@ export class McpServerHost {
                 })
                 .catch(() => undefined)
             }
-      return this.callTool(session, request, extra.signal, onProgress)
+      const run = (): Promise<CallToolOutcome> =>
+        this.callTool(session, request, extra.signal, onProgress)
+      const state = clientLinkState(session.link)
+      if (!state) return run()
+      followLinkedProject(session, state.projectPath)
+      return runWithEditorScreenshotScope(
+        state.editorScreenshotEnabled ?? EDITOR_SCREENSHOT_DEFAULT,
+        run
+      )
     })
     return mcp
   }
@@ -604,8 +612,13 @@ export class McpServerHost {
       // 外部团队的通行证：能发 `_meta` 的客户端（CLI）放在这里，模型填参数的放在 `team_seat`。
       // 见 core/team/externalTeamTools.ts
       const seat = readTeamSeat(request.params._meta?.unrealBox)
-      const execute = (): ReturnType<typeof tool.execute> =>
-        runWithTeamSeat(seat, () => tool.execute(callId, args, signal, onUpdate))
+      const execute = (): ReturnType<typeof tool.execute> => {
+        const run = (): ReturnType<typeof tool.execute> =>
+          runWithTeamSeat(seat, () => tool.execute(callId, args, signal, onUpdate))
+        // 只从盒子建立的链接取附件所属会话，不接受模型传入的会话号。
+        const sessionId = tool.name === 'generate_video' && clientLinkState(session.link)?.sessionId
+        return sessionId ? runWithTargetConnectionId({ sessionId }, run) : run()
+      }
       // `_meta` 点名了工程（CLI）就只管这一次。没点名的（Codex / Claude Code 这类第三方客户端）
       // 跑在这条会话自己的目标上：一开始是空的，和没有上下文一样落到「恰好一个连接才回退」；
       // `open_project` 切过去之后整条会话都发往它
@@ -712,6 +725,14 @@ export class McpServerHost {
     if (timer) clearTimeout(timer)
   }
 
+  /** 审批按名字查工具，后开的会话优先（中途连上的第三方工具只在那里有） */
+  toolForApproval(name: string): UnrealAgentTool<never> | undefined {
+    const pools = [...this.sessions.values()].reverse().map((session) => session.tools)
+    const tool = [...pools, this.exposed].flat().find((candidate) => candidate.name === name)
+    if (!tool || !delegatesToSubAgent(tool)) return tool
+    return { ...tool, unrealBox: { ...tool.unrealBox, risk: 'destructive' } }
+  }
+
   status(): McpServerHostStatus {
     return {
       running: Boolean(this.http?.listening),
@@ -789,6 +810,16 @@ function describeToolMeta(tool: UnrealAgentTool<never>): Record<string, unknown>
  */
 function delegatesToSubAgent(tool: UnrealAgentTool<never>): boolean {
   return tool.name === 'task'
+}
+
+/** 聊天窗口里那条对话换了工程，这条会话跟着换 */
+function followLinkedProject(session: Session, projectPath: string | undefined): void {
+  if (!session.target || session.linkedProject === projectPath) return
+  session.linkedProject = projectPath
+  delete session.target.projectPath
+  delete session.target.pendingProjectPath
+  session.target.connectionId = undefined
+  if (projectPath) Object.assign(session.target, pinnedProjectTarget(projectPath))
 }
 
 /**

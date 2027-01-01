@@ -17,14 +17,17 @@ function setup(
     mode?: CodexPermissionMode
     item?: CodexItem
     outcome?: QuestionOutcome
+    boxTool?: boolean
   } = {}
 ): {
   asked: ApprovalRequest[]
   requestQuestion: ReturnType<typeof vi.fn>
+  approveBoxTool: ReturnType<typeof vi.fn>
   answer: (method: string, params: Record<string, unknown>) => Promise<unknown>
 } {
   const asked: ApprovalRequest[] = []
   const requestQuestion = vi.fn(async () => options.outcome ?? { action: 'cancel' })
+  const approveBoxTool = vi.fn(async () => options.boxTool ?? true)
   const deps = {
     sessionId: 'chat-1',
     mode: () => options.mode ?? 'ask',
@@ -34,11 +37,13 @@ function setup(
       return options.verdict ?? 'approve'
     },
     requestQuestion,
+    approveBoxTool,
     signal: new AbortController().signal
   } as unknown as CodexApprovalDeps
   return {
     asked,
     requestQuestion,
+    approveBoxTool,
     answer: (method, params) => answerCodexRequest({ id: 7, method, params }, deps)
   }
 }
@@ -152,22 +157,40 @@ describe('MCP 服务的询问', () => {
     _meta: { tool_name: 'editor_save_all', tool_params: { all: true }, persist: ['session'] }
   }
 
-  it('空表单是工具审批，盒子的工具用原名', async () => {
+  it('空表单是工具审批', async () => {
     const { asked, answer } = setup({ verdict: 'always' as ApprovalVerdict })
-    expect(await answer(METHOD, approval)).toEqual({
+    expect(await answer(METHOD, { ...approval, serverName: 'other' })).toEqual({
       action: 'accept',
       content: {},
       _meta: { persist: 'session' }
     })
     expect(asked[0]).toMatchObject({
-      toolName: 'editor_save_all',
+      toolName: 'mcp_other_editor_save_all',
       args: { all: true },
       allowAlways: true
     })
   })
 
   it('拒绝回 decline', async () => {
-    expect(await setup({ verdict: 'reject' }).answer(METHOD, approval)).toMatchObject({
+    const { answer } = setup({ verdict: 'reject' })
+    expect(await answer(METHOD, { ...approval, serverName: 'other' })).toMatchObject({
+      action: 'decline'
+    })
+  })
+
+  it('盒子自己的工具听盒子审批门的', async () => {
+    const allowed = setup({ boxTool: true })
+    expect(await allowed.answer(METHOD, approval)).toEqual({
+      action: 'accept',
+      content: {},
+      _meta: null
+    })
+    expect(allowed.approveBoxTool).toHaveBeenCalledWith(
+      { id: 'codex-elicitation-7', name: 'editor_save_all', args: { all: true } },
+      expect.any(AbortSignal)
+    )
+    expect(allowed.asked).toEqual([])
+    expect(await setup({ boxTool: false }).answer(METHOD, approval)).toMatchObject({
       action: 'decline'
     })
   })
@@ -183,6 +206,37 @@ describe('MCP 服务的询问', () => {
     expect(await answer(METHOD, { ...approval, requestedSchema })).toMatchObject({
       action: 'accept',
       content: { overwrite: true, count: 3 }
+    })
+  })
+
+  it('多选题把卡片拼起来的几项拆回去，选项名里带顿号、逗号也认得', async () => {
+    const { answer } = setup({
+      outcome: {
+        action: 'accept',
+        answers: ['石头、木头, 旧、铁', 'A, B', '草、自己写的、一句']
+      } as QuestionOutcome
+    })
+    const items = {
+      anyOf: [
+        { const: 'stone', title: '石头' },
+        { const: 'wood', title: '木头, 旧' },
+        { const: 'iron', title: '铁' }
+      ]
+    }
+    const requestedSchema = {
+      type: 'object',
+      properties: {
+        materials: { type: 'array', items },
+        letters: { type: 'array', items: { enum: ['A', 'B'] } },
+        plants: { type: 'array', items: { enum: ['草', '花'] } }
+      }
+    }
+    expect(await answer(METHOD, { ...approval, requestedSchema })).toMatchObject({
+      content: {
+        materials: ['stone', 'wood', 'iron'],
+        letters: ['A', 'B'],
+        plants: ['草', '自己写的、一句']
+      }
     })
   })
 

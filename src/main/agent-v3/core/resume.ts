@@ -29,6 +29,7 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 
 import { ASK_USER_TOOL_NAME } from '../tools/toolNames'
+import { toolBatch } from './toolCallIds'
 
 /**
  * 这次停下来是不是用户自己要的。
@@ -86,7 +87,7 @@ export function trimForResume(messages: AgentMessage[]): AgentMessage[] {
  * 侧边问一句是只读的旁支，少看见半步工具调用没有任何损失。
  */
 export function trimDanglingToolCalls(messages: AgentMessage[]): AgentMessage[] {
-  const pending = new Set<string>()
+  const pending = new Map<string, number>()
   // 空数组天然自洽
   let lastComplete = 0
 
@@ -99,10 +100,14 @@ export function trimDanglingToolCalls(messages: AgentMessage[]): AgentMessage[] 
 
     if (message?.role === 'assistant' && Array.isArray(message.content)) {
       for (const part of message.content as Array<{ type?: string; id?: string }>) {
-        if (part?.type === 'toolCall' && typeof part.id === 'string') pending.add(part.id)
+        if (part?.type === 'toolCall' && typeof part.id === 'string') {
+          pending.set(part.id, (pending.get(part.id) ?? 0) + 1)
+        }
       }
     } else if (message?.role === 'toolResult' && typeof message.toolCallId === 'string') {
-      pending.delete(message.toolCallId)
+      const count = pending.get(message.toolCallId) ?? 0
+      if (count > 1) pending.set(message.toolCallId, count - 1)
+      else pending.delete(message.toolCallId)
     }
 
     if (pending.size === 0) lastComplete = i + 1
@@ -143,42 +148,24 @@ export const UNANSWERED_ON_RESTART =
  * 给一个真跑了一半的写操作补假结果，模型会以为那一步做完了。
  */
 export function repairPendingQuestions(messages: AgentMessage[]): AgentMessage[] {
-  const answered = new Set<string>()
-  for (const message of messages) {
-    const m = message as { role?: string; toolCallId?: unknown }
-    if (m?.role === 'toolResult' && typeof m.toolCallId === 'string') answered.add(m.toolCallId)
-  }
-
   const repaired: AgentMessage[] = []
-  let added = 0
-
-  for (const message of messages) {
-    repaired.push(message)
-
-    const m = message as { role?: string; content?: unknown }
-    if (m?.role !== 'assistant' || !Array.isArray(m.content)) continue
-
-    for (const part of m.content as Array<{ type?: string; id?: string; name?: string }>) {
-      if (part?.type !== 'toolCall') continue
-      if (part.name !== ASK_USER_TOOL_NAME) continue
-      if (typeof part.id !== 'string' || answered.has(part.id)) continue
-
-      // 紧跟在发起调用的那条 assistant 后面，而不是一律追加到末尾 ——
-      // 厂商要求 toolResult 挨着它的 toolCall，追到末尾在多轮场景下会错位。
+  for (let index = 0; index < messages.length; ) {
+    const { calls, end } = toolBatch(messages, index)
+    // 接在本批已有的回答之后。插在前面会把真实回答挤到下一个同名、同 ID 的问题上。
+    while (index < end) repaired.push(messages[index++])
+    for (const call of calls) {
+      if (call.name !== ASK_USER_TOOL_NAME || call.resultIndex !== undefined) continue
       repaired.push({
         role: 'toolResult',
-        toolCallId: part.id,
+        toolCallId: call.id,
         toolName: ASK_USER_TOOL_NAME,
         content: [{ type: 'text', text: UNANSWERED_ON_RESTART }],
         isError: false,
         timestamp: Date.now()
       } as unknown as AgentMessage)
-      answered.add(part.id)
-      added += 1
     }
   }
-
-  return added === 0 ? messages : repaired
+  return repaired.length === messages.length ? messages : repaired
 }
 
 export type ResumePlan =

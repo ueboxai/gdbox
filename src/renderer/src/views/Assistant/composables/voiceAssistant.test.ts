@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
+import { voiceOverlayBounds } from '@core/shared/voiceOverlay'
+import type { SkyEvent } from '@core/shared/sky'
 
 vi.mock('@renderer/utils/messageManager', () => ({ message: { error: vi.fn() } }))
 vi.mock('@renderer/i18n', () => ({ default: { global: { t: (key: string) => key } } }))
@@ -27,8 +29,13 @@ let captured: Parameters<typeof import('./useRealtimeVoice').useRealtimeVoice>[0
 vi.mock('./useRealtimeVoice', () => ({
   useRealtimeVoice: vi.fn((options) => {
     captured = options
+    const muted = ref(false)
     return {
       active: ref(false),
+      muted,
+      setMuted: vi.fn((value: boolean) => {
+        muted.value = value
+      }),
       connecting: ref(false),
       phase: ref('idle'),
       userText: ref(''),
@@ -51,6 +58,9 @@ import { useAIConfigStore } from '@renderer/store/modules/aiConfig'
 import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
 import {
   attachVoiceHost,
+  launchSky,
+  mountDesktopVoice,
+  skyOpen,
   resetVoiceAssistantForTests,
   startVoiceIn,
   useVoiceAssistant,
@@ -81,6 +91,13 @@ function host(sid: string): VoiceHost {
  */
 const appRunner = vi.fn().mockResolvedValue(undefined)
 
+/** Sky 那几条线：主进程推来的事件由用例自己发 */
+let sendSky: (event: SkyEvent) => void
+let runTask: (task: Record<string, unknown>) => void
+let micMode: 'open' | 'hold'
+let workModel: { providerId: string; modelId: string } | null
+const skyDispatched = vi.fn()
+
 function options(): NonNullable<typeof captured> {
   useVoiceAssistant()
   if (!captured) throw new Error('useRealtimeVoice 没被调到')
@@ -88,6 +105,342 @@ function options(): NonNullable<typeof captured> {
 }
 
 describe('voiceAssistant', () => {
+  it('欢迎球体防连点，带入待建工程和当前模型，任务对话不审批，退出恢复普通通话', async () => {
+    const openDesktop = vi.fn().mockResolvedValue({ success: true, data: null })
+    const unsubscribe = vi.fn()
+    const onDesktopAction = vi.fn().mockReturnValue(unsubscribe)
+    Object.assign(window.api.realtimeVoice, { openDesktop, desktopView: vi.fn(), onDesktopAction })
+    const store = useChatSessionsStore()
+    const project = { projectName: 'SkyTest', projectPath: 'H:/SkyTest/SkyTest.uproject' }
+    const model = { providerId: 'test', modelId: 'flash' }
+    store.ensureSession('origin')
+    store.setModel('origin', model)
+    store.setPermissionMode('origin', 'read-only')
+    await Promise.all([launchSky('origin', project), launchSky('other')])
+    expect(openDesktop).toHaveBeenCalledOnce()
+    expect(openDesktop).toHaveBeenCalledWith(model, project.projectPath)
+    expect(useVoiceAssistant().start).not.toHaveBeenCalled()
+    const act = onDesktopAction.mock.calls[0][0]
+    await act('mic')
+    expect(voiceChatSid()).toBe('origin')
+    await launchSky('other')
+    expect(openDesktop).toHaveBeenCalledTimes(2)
+    expect(onDesktopAction).toHaveBeenCalledOnce()
+    expect(useVoiceAssistant().start).toHaveBeenCalledOnce()
+    expect(voiceChatSid()).toBe('origin')
+    // 主窗口的麦克风：唤回浮条，不改绑对话也不另开一路
+    await startVoiceIn('other')
+    expect(openDesktop).toHaveBeenCalledTimes(3)
+    expect(useVoiceAssistant().start).toHaveBeenCalledOnce()
+    expect(voiceChatSid()).toBe('origin')
+    const session = options().resolveSession('Agent')
+    const worker = voiceTaskSid(session.key ?? '')
+    expect(store.getProject(worker)).toEqual(project)
+    expect(store.getModel(worker)).toEqual(model)
+    expect(store.getPermissionMode(worker)).not.toBe('yolo')
+    // 只动任务对话，用户自己那条的档位不变
+    expect(store.getPermissionMode('origin')).toBe('read-only')
+    await act('close')
+    expect(skyOpen.value).toBe(false)
+    expect(unsubscribe).toHaveBeenCalledOnce()
+    await startVoiceIn('normal')
+    expect(voiceChatSid()).toBe('normal')
+  })
+
+  it('浮条加载失败不占用通话也不采集声音', async () => {
+    window.api.realtimeVoice.openDesktop = vi
+      .fn()
+      .mockResolvedValue({ success: false, error: '浮条没打开' })
+    await launchSky('origin')
+    expect(skyOpen.value).toBe(false)
+    expect(useVoiceAssistant().start).not.toHaveBeenCalled()
+    expect(message.error).toHaveBeenCalledWith('浮条没打开')
+  })
+
+  it('欢迎页直接打开再关闭 Sky，保留已有对话的草稿、图片和只读档位', async () => {
+    const onDesktopAction = vi.fn().mockReturnValue(vi.fn())
+    Object.assign(window.api.realtimeVoice, {
+      openDesktop: vi.fn().mockResolvedValue({ success: true, data: null }),
+      onDesktopAction
+    })
+    const store = useChatSessionsStore()
+    store.ensureSession('origin', '我的对话')
+    store.setDraft('origin', '还没发出去')
+    store.trySetImageDraft('origin', [
+      { id: 'img', file: new File(['a'], 'a.png'), preview: 'a', uploading: false }
+    ])
+    store.setPermissionMode('origin', 'read-only')
+    await launchSky('origin')
+    await onDesktopAction.mock.calls[0][0]('close')
+    expect(store.sessionById('origin')?.title).toBe('我的对话')
+    expect(store.getDraft('origin')).toBe('还没发出去')
+    expect(store.getImageDraft('origin')).toHaveLength(1)
+    expect(store.getPermissionMode('origin')).toBe('read-only')
+  })
+
+  it('浮条折叠后释放桌面空间，在副屏边缘展开时所有按钮仍在工作区', () => {
+    const area = { x: -1920, y: 80, width: 1920, height: 1040 }
+    const dragged = { x: -730, y: 300 }
+    const expanded = voiceOverlayBounds(area, false, dragged)
+    const folded = voiceOverlayBounds(area, true, dragged)
+    expect(folded.bar).toMatchObject(dragged)
+    expect(folded.bar.width).toBeLessThan(expanded.bar.width)
+    expect(folded.captions).toEqual(expanded.captions)
+    const right = voiceOverlayBounds(area, false, { x: -folded.bar.width, y: 1100 })
+    expect(right.bar.x + right.bar.width).toBe(0)
+    expect(right.bar.y + right.bar.height).toBe(1120)
+  })
+
+  it('已开麦但始终没有输入信号时提示检查设备，收到音量后消除提示', async () => {
+    vi.useFakeTimers()
+    const desktopView = vi.fn()
+    const onDesktopAction = vi.fn().mockReturnValue(vi.fn())
+    Object.assign(window.api.realtimeVoice, { desktopView, onDesktopAction })
+    const dispose = mountDesktopVoice()
+    try {
+      const voice = useVoiceAssistant()
+      vi.mocked(voice.start).mockImplementationOnce(async () => {
+        voice.active.value = true
+      })
+      await onDesktopAction.mock.calls[0][0]('mic')
+      await nextTick()
+      expect(desktopView).toHaveBeenLastCalledWith(
+        expect.objectContaining({ listening: true, caption: 'desktopVoice.ready' })
+      )
+      await vi.advanceTimersByTimeAsync(6600)
+      expect(desktopView).toHaveBeenLastCalledWith(
+        expect.objectContaining({ caption: 'desktopVoice.noSignal' })
+      )
+      voice.inputLevel.value = 0.5
+      await nextTick()
+      expect(desktopView).toHaveBeenLastCalledWith(
+        expect.objectContaining({ caption: '', inputLevel: 1 })
+      )
+    } finally {
+      dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('按住说话时提示怎么开口，默认念出来，可切换仅字幕，不生成聊天气泡', async () => {
+    const desktopView = vi.fn()
+    const unsubscribe = vi.fn()
+    const onDesktopAction = vi.fn().mockReturnValue(unsubscribe)
+    Object.assign(window.api.realtimeVoice, { desktopView, onDesktopAction })
+    const dispose = mountDesktopVoice()
+    try {
+      const voice = useVoiceAssistant()
+      await vi.waitFor(() =>
+        expect(desktopView).toHaveBeenLastCalledWith(
+          expect.objectContaining({ caption: 'desktopVoice.holdToTalk' })
+        )
+      )
+      expect(voice.start).not.toHaveBeenCalled()
+      expect(desktopView).toHaveBeenCalledWith(
+        expect.objectContaining({
+          listening: false,
+          speakingEnabled: true,
+          inputLevel: 0
+        })
+      )
+      const action = onDesktopAction.mock.calls[0][0]
+      await action('mic')
+      expect(voice.start).toHaveBeenCalledOnce()
+      options().onAnnouncement?.('大纲共有 17 个 Actor')
+      await nextTick()
+      expect(desktopView).toHaveBeenLastCalledWith(
+        expect.objectContaining({ caption: '大纲共有 17 个 Actor' })
+      )
+      // 实时语音模型自己说的话也只上字幕
+      options().onAssistantText?.('我去看')
+      void options().onAssistantDone?.('我去看一下屏幕')
+      await nextTick()
+      expect(desktopView).toHaveBeenLastCalledWith(
+        expect.objectContaining({ caption: '我去看一下屏幕' })
+      )
+      expect(useChatMessagesStore().getMessages(voiceChatSid())).toHaveLength(0)
+      await action('audio')
+      expect(desktopView).toHaveBeenLastCalledWith(
+        expect.objectContaining({ speakingEnabled: false })
+      )
+    } finally {
+      dispose()
+    }
+    expect(unsubscribe).toHaveBeenCalledOnce()
+  })
+
+  describe('Sky', () => {
+    const dispatchTask = vi.fn()
+    let dispose: () => void
+    beforeEach(() => {
+      dispatchTask.mockReset()
+      dispatchTask.mockResolvedValue({
+        ok: true,
+        action: 'dispatch',
+        taskId: 't1',
+        attempt: 1,
+        agentSessionId: 'a1'
+      })
+      Object.assign(window.api.realtimeVoice, {
+        dispatchTask,
+        onDesktopAction: vi.fn().mockReturnValue(vi.fn())
+      })
+    })
+    const mounted = async (): Promise<void> => {
+      dispose = mountDesktopVoice('sky')
+      await nextTick()
+    }
+    const action = (name: string): Promise<void> =>
+      vi
+        .mocked(window.api.realtimeVoice.onDesktopAction)
+        .mock.calls[0][0](name as never) as unknown as Promise<void>
+
+    it.each(['已有空会话', '草稿', '图片', '权限', '更换模型'])(
+      '无消息但有%s 时保留对话',
+      async (kind) => {
+        const store = useChatSessionsStore()
+        if (kind === '已有空会话') store.ensureSession('sky')
+        if (kind === '权限') store.setPermissionMode('sky', 'read-only')
+        if (kind === '图片') {
+          store.trySetImageDraft('sky', [
+            { id: 'photo', file: new File(['x'], 'x.png'), preview: 'x', uploading: false }
+          ])
+        }
+        await mounted()
+        if (kind === '草稿') store.setDraft('sky', '打开期间写下的文字')
+        if (kind === '更换模型') store.setModel('sky', { providerId: 'local', modelId: 'test' })
+        dispose()
+        expect(store.sessionById('sky')).toBeTruthy()
+      }
+    )
+
+    it('一直开麦：打开就能说；按住说话：松手静音，不挂断', async () => {
+      micMode = 'open'
+      await mounted()
+      const voice = useVoiceAssistant()
+      await vi.waitFor(() => expect(voice.start).toHaveBeenCalledOnce())
+      dispose()
+      resetVoiceAssistantForTests()
+      vi.mocked(window.api.realtimeVoice.onDesktopAction).mockClear()
+      micMode = 'hold'
+      await mounted()
+      const held = useVoiceAssistant()
+      await action('hold-start')
+      expect(held.setMuted).toHaveBeenLastCalledWith(false)
+      await action('hold-end')
+      expect(held.setMuted).toHaveBeenLastCalledWith(true)
+      held.active.value = true
+      await nextTick()
+      expect(window.api.realtimeVoice.desktopView).toHaveBeenLastCalledWith(
+        expect.objectContaining({ listening: false, inputLevel: 0 })
+      )
+      expect(held.stop).not.toHaveBeenCalled()
+      dispose()
+      expect(held.setMuted).toHaveBeenLastCalledWith(false)
+    })
+
+    it('字幕、倒数、停止都画在浮条上；停止会停掉在跑的任务', async () => {
+      await mounted()
+      const last = (): unknown =>
+        vi.mocked(window.api.realtimeVoice.desktopView).mock.calls.at(-1)?.[0].caption
+      sendSky({ type: 'countdown', text: '删除材质', left: 3 } as SkyEvent)
+      await nextTick()
+      expect(last()).toBe('desktopVoice.countdown')
+      sendSky({ type: 'countdown', text: '删除材质', left: 0 } as SkyEvent)
+      sendSky({ type: 'say', text: '好了' })
+      await nextTick()
+      expect(last()).toContain('好了')
+      sendSky({ type: 'dispatch', id: 1, name: '灯光', text: '调暗' })
+      await vi.waitFor(() => expect(dispatchTask).toHaveBeenCalled())
+      sendSky({ type: 'stop-tasks' })
+      await vi.waitFor(() => expect(agentV3API.stop).toHaveBeenCalled())
+      dispose()
+    })
+
+    it('交过来的活不开麦也起跑；起不来如实回给快脑，并从任务表里标掉', async () => {
+      await mounted()
+      useAIConfigStore().setAgentPermissionMode('read-only')
+      sendSky({ type: 'dispatch', id: 1, name: '灯光', text: '把主灯调暗' })
+      await vi.waitFor(() => expect(skyDispatched).toHaveBeenCalled(), 2_000)
+      expect(skyDispatched).toHaveBeenLastCalledWith(1, true, expect.any(String))
+      expect(appRunner).toHaveBeenCalledOnce()
+      // 按用户的档位跑，不放宽
+      const options = appRunner.mock.calls[0][2] as { chatSid: string }
+      expect(options).not.toHaveProperty('askMode')
+      expect(useChatSessionsStore().getPermissionMode(options.chatSid)).toBe('read-only')
+      appRunner.mockRejectedValueOnce(new Error('没有配置模型'))
+      sendSky({ type: 'dispatch', id: 2, name: '楼梯', text: '搭楼梯' })
+      await vi.waitFor(() =>
+        expect(skyDispatched).toHaveBeenLastCalledWith(2, false, '没有配置模型')
+      )
+      expect(window.api.realtimeVoice.taskFailed).toHaveBeenCalledWith(
+        expect.objectContaining({ taskId: 't1', reason: '没有配置模型' })
+      )
+      dispose()
+    })
+
+    it('设置里指定了执行模型：交出去的活用它，对话自己的模型不变', async () => {
+      workModel = { providerId: 'plan', modelId: 'big' }
+      const store = useChatSessionsStore()
+      store.ensureSession('sky')
+      store.setModel('sky', { providerId: 'plan', modelId: 'chat' })
+      await mounted()
+      sendSky({ type: 'dispatch', id: 1, name: '灯光', text: '调暗' })
+      await vi.waitFor(() => expect(skyDispatched).toHaveBeenCalled(), 2_000)
+      const worker = voiceTaskSid(options().resolveSession('灯光').key ?? '')
+      expect(store.getModel(worker)).toEqual(workModel)
+      expect(store.getModel('sky')?.modelId).toBe('chat')
+      dispose()
+    })
+
+    it('复用已有任务聊天不覆盖原权限，退出恢复原先的静音状态', async () => {
+      const voice = useVoiceAssistant()
+      voice.setMuted(true)
+      await mounted()
+      const worker = voiceTaskSid(options().resolveSession('灯光').key ?? '')
+      const store = useChatSessionsStore()
+      store.setPermissionMode(worker, 'read-only')
+      await action('hold-start')
+      sendSky({ type: 'dispatch', id: 11, name: '灯光', text: '调暗' })
+      await vi.waitFor(() => expect(skyDispatched).toHaveBeenCalled())
+      expect(store.getPermissionMode(worker)).toBe('read-only')
+      await action('close')
+      expect(voice.muted.value).toBe(true)
+      expect(store.getPermissionMode(worker)).toBe('read-only')
+    })
+
+    it('盒子助手正等着回答时，这句话就是答案', async () => {
+      await mounted()
+      const key = options().resolveSession('灯光')
+      vi.mocked(window.api.realtimeVoice.answerQuestion).mockResolvedValue({
+        found: true,
+        agentSessionId: key.agentSessionId,
+        toolCallId: 'q1'
+      } as never)
+      sendSky({ type: 'dispatch', id: 3, name: '灯光', text: '用暖色' })
+      await vi.waitFor(() =>
+        expect(skyDispatched).toHaveBeenCalledWith(3, true, expect.any(String))
+      )
+      expect(answerAgentQuestion).toHaveBeenLastCalledWith(key.agentSessionId, 'q1', 'accept', [
+        '用暖色'
+      ])
+      expect(dispatchTask).not.toHaveBeenCalled()
+      dispose()
+    })
+
+    it('没开麦时排队的活轮到了照样起跑；没交过活的空对话退出就收掉', async () => {
+      await mounted()
+      runTask({ taskId: 't9', instruction: '接着做', agentSessionId: 'a9' })
+      await vi.waitFor(() =>
+        expect(window.api.realtimeVoice.taskFailed).toHaveBeenCalledWith(
+          expect.objectContaining({ taskId: 't9' })
+        )
+      )
+      dispose()
+      expect(useChatSessionsStore().sessionById('sky')).toBeFalsy()
+    })
+  })
+
   it('创建通话助手时同步两个独立偏好，修改开关即时同步', async () => {
     const feedback = vi.fn()
     const autoHangup = vi.fn()
@@ -108,8 +461,28 @@ describe('voiceAssistant', () => {
     setActivePinia(createPinia())
     localStorage.clear()
     // 这一路会订阅「打断」全局快捷键；没有它整个单例建不起来
+    micMode = 'hold'
+    workModel = null
+    skyDispatched.mockReset()
     window.api = {
-      realtimeVoice: { onInterruptShortcut: vi.fn(() => vi.fn()) }
+      realtimeVoice: {
+        onInterruptShortcut: vi.fn(() => vi.fn()),
+        desktopView: vi.fn(),
+        onRunTask: vi.fn((handler) => {
+          runTask = handler
+          return vi.fn()
+        }),
+        answerQuestion: vi.fn().mockResolvedValue({ found: false }),
+        taskFailed: vi.fn()
+      },
+      sky: {
+        onEvent: vi.fn((handler) => {
+          sendSky = handler
+          return vi.fn()
+        }),
+        dispatched: skyDispatched
+      },
+      appSettings: { get: vi.fn(async () => ({ sky: { micMode, workModel } })) }
     } as unknown as typeof window.api
     captured = null
     appRunner.mockReset()

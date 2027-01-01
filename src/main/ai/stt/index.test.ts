@@ -196,7 +196,7 @@ describe('probeStt：整段转写', () => {
       probeStt(
         {
           id: 'local-stt',
-          displayName: '本机语音识别',
+          displayName: '自建语音识别',
           kind: 'stt',
           protocol: 'openai-completions',
           baseUrl: 'http://127.0.0.1:8000',

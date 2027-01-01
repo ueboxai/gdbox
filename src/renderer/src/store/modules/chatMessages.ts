@@ -132,6 +132,7 @@ export interface ChatMessage {
   status?: 'typing' | 'done'
   /** Terminal runtime outcome, separate from the assistant's answer. */
   outcome?: 'error' | 'stopped'
+  suggestions?: string[]
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   toolResults?: Array<{ toolName: string; result: any }>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -986,7 +987,14 @@ export const useChatMessagesStore = defineStore(
       }
     }
 
+    function setSuggestions(sid: string, messageId: string, suggestions: string[]): void {
+      const arr = messagesBySid.value[sid] ?? []
+      const idx = arr.findIndex((m) => m.id === messageId)
+      if (idx >= 0) arr[idx] = { ...arr[idx], suggestions }
+    }
+
     return {
+      setSuggestions,
       messagesBySid,
       stoppedBySid,
       getMessages,

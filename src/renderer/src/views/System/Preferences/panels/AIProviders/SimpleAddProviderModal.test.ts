@@ -98,7 +98,7 @@ describe('SimpleAddProviderModal', () => {
     expect(ids.slice(0, 2)).toEqual(['chatgpt', 'kimi-code'])
   })
 
-  it('本机语音识别：地址能改，测通后存下并设为语音识别', async () => {
+  it('自建语音识别：地址能改，测通后存下并设为语音识别', async () => {
     const local = {
       ...entry('local-stt', 'local'),
       kind: 'stt',

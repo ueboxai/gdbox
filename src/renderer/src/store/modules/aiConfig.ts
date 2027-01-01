@@ -193,6 +193,9 @@ export interface AIConfigState {
    */
   followUpBehavior?: AgentFollowUpBehavior
 
+  /** 回复结束后在空输入框里预览一条建议（默认开启） */
+  followUpSuggestionsEnabled?: boolean
+
   /**
    * 哪个键算「发出去」。缺省 `enter`（回车发送，Shift+回车换行）。
    *
@@ -493,6 +496,14 @@ export const useAIConfigStore = defineStore(
       config.value.followUpBehavior = behavior
     }
 
+    const followUpSuggestionsEnabled = computed(
+      () => config.value.followUpSuggestionsEnabled ?? true
+    )
+
+    function setFollowUpSuggestionsEnabled(enabled: boolean): void {
+      config.value.followUpSuggestionsEnabled = enabled
+    }
+
     /**
      * 哪个键算发送（默认回车）。
      *
@@ -680,6 +691,7 @@ export const useAIConfigStore = defineStore(
         agentPermissionMode: 'auto-edit',
         skillLearningMode: 'ask',
         followUpBehavior: 'steer',
+        followUpSuggestionsEnabled: true,
         sendShortcut: 'enter',
         editorScreenshotEnabled: true,
         autoRetitleEnabled: false,
@@ -805,6 +817,8 @@ export const useAIConfigStore = defineStore(
       setSkillLearningMode,
       followUpBehavior,
       setFollowUpBehavior,
+      followUpSuggestionsEnabled,
+      setFollowUpSuggestionsEnabled,
       sendShortcut,
       setSendShortcut,
       setEditorScreenshotEnabled,

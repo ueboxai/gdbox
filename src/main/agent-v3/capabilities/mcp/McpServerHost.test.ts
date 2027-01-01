@@ -23,9 +23,11 @@ vi.mock('../../../services/project/projectManager', () => ({
   }
 }))
 
+import { editorScreenshotAllowed } from '../../core/editorScreenshotScope'
 import { getTargetConnectionId, retargetToProject } from '../../core/projectTargetContext'
 import { getMetaTeamSeat } from '../../core/team/teamSeatContext'
 import { defineTool, type ToolRisk, type UnrealAgentTool } from '../../tools/defineTool'
+import { CLIENT_LINK_HEADER, openClientLink, updateClientLink } from './clientLinks'
 import { CLI_CONTRACT_VERSION } from './externalTarget'
 import {
   McpServerHost,
@@ -782,23 +784,44 @@ describe('McpServerHost 目标工程', () => {
     )
   }, 30_000)
 
-  it('请求头指定了工程：不用先 open_project，路径里的中文也认得', async () => {
+  it('盒子拉起的客户端跟着那条对话的工程走，中途换工程不用重连', async () => {
     projects.push({ connectionId: 'conn-a', projectPath: 'D:/Games/Demo', isConnected: true })
     projects.push({ connectionId: 'conn-b', projectPath: 'D:/游戏/塔防', isConnected: true })
-    const pinned = await connected(TOOLS, {
-      'x-unreal-box-project': encodeURIComponent('D:/游戏/塔防')
-    })
-    expect(JSON.stringify((await callWithTarget(pinned, undefined)).content)).toContain(
-      '目标=conn-b'
-    )
+    const link = openClientLink()
+    const client = await connected(TOOLS, { [CLIENT_LINK_HEADER]: link })
+    const target = async (): Promise<string> =>
+      JSON.stringify((await callWithTarget(client, undefined)).content)
+
+    updateClientLink(link, { projectPath: 'D:/游戏/塔防' })
+    expect(await target()).toContain('目标=conn-b')
+    updateClientLink(link, { projectPath: 'D:/Games/Demo' })
+    expect(await target()).toContain('目标=conn-a')
 
     // 指定的工程没开着：不能改发给旁边开着的那个
-    const offline = await connected(TOOLS, {
-      'x-unreal-box-project': encodeURIComponent('D:/Games/Closed')
-    })
-    expect(JSON.stringify((await callWithTarget(offline, undefined)).content)).toContain(
-      '目标=offline:D:/Games/Closed'
-    )
+    updateClientLink(link, { projectPath: 'D:/Games/Closed' })
+    expect(await target()).toContain('目标=offline:D:/Games/Closed')
+    updateClientLink(link, {})
+    expect(await target()).toContain('目标=undefined')
+  }, 30_000)
+
+  it('那条对话关了编辑器截图，客户端的调用也不准截', async () => {
+    const probe = defineTool({
+      name: 'ue_screenshot_probe',
+      namespace: 'ue.system',
+      risk: 'safe',
+      description: '测试工具',
+      input: z.object({}),
+      execute: async () => ({ text: `准截=${editorScreenshotAllowed()}` })
+    }) as unknown as UnrealAgentTool<never>
+    const link = openClientLink()
+    const client = await connected([probe], { [CLIENT_LINK_HEADER]: link })
+    const allowed = async (): Promise<string> =>
+      JSON.stringify(await client.callTool({ name: 'ue_screenshot_probe', arguments: {} }))
+
+    updateClientLink(link, { editorScreenshotEnabled: false })
+    expect(await allowed()).toContain('准截=false')
+    updateClientLink(link, { editorScreenshotEnabled: true })
+    expect(await allowed()).toContain('准截=true')
   }, 30_000)
 
   it('会话钉着的工程断了：不改发给别的工程，报错说清楚是哪个', async () => {

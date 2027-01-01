@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import i18n from '@renderer/i18n'
-import type { DiscoveryStatus } from '@core/shared/assetDiscovery'
+import { parseAssetQuery, type DiscoveryStatus } from '@core/shared/assetDiscovery'
 import type { VisualPackStatus } from '@core/shared/visualPack'
 
 const mocks = vi.hoisted(() => ({
@@ -61,6 +61,31 @@ beforeEach(() => {
     push = handler
     return () => undefined
   })
+})
+
+it('点第二个同名的上限只删长度，之后再删宽度下限仍按宽度搜索', async () => {
+  const wrapper = await open(index(), pack())
+  await wrapper.setProps({ keyword: '宽度大于1米，小于2米，长度大于1米，小于2米的门' })
+  const limits = wrapper.findAll('button').filter((button) => button.text() === '小于2米')
+  expect(limits).toHaveLength(2)
+  await limits[1].trigger('click')
+  const [first] = wrapper.emitted('remove')![0] as [string]
+  expect(parseAssetQuery(first).constraints).toMatchObject([
+    { field: 'xCm', op: '>' },
+    { field: 'xCm', op: '<' },
+    { field: 'yCm', op: '>' }
+  ])
+  await wrapper.setProps({ keyword: first })
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === '宽度大于1米')!
+    .trigger('click')
+  const [second] = wrapper.emitted('remove')![1] as [string]
+  expect(parseAssetQuery(second).constraints).toMatchObject([
+    { field: 'xCm', op: '<' },
+    { field: 'yCm', op: '>' }
+  ])
+  wrapper.unmount()
 })
 
 describe('图文搜索一键安装', () => {

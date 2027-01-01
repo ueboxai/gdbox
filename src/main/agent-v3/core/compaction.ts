@@ -5,10 +5,10 @@
  * V2 的 `ContextManager` / `MessageCompression` 为了省 token 一上来就裁剪历史，
  * 代价是模型丢失早期结论、反复重做已经做过的探测。
  *
- * 触发点见 `compactionThreshold`：窗口用满 85% 就压，小窗口下退回 pi 原来那条
+ * 触发点见 `compactionThreshold`：窗口用满 85% 或到用户设的阈值就压，小窗口下退回 pi 原来那条
  * 「窗口 - reserveTokens」。保留额度（reserveTokens）只负责摘要 prompt 和输出本身。
  *
- * 摘要**提前在后台写**：用到 60%（`PRECOMPACT_AT_RATIO`）就开始，到 85% 直接换上。
+ * 摘要**提前在后台写**：用到 60%（`PRECOMPACT_AT_RATIO`）就开始，撞线直接换上。
  * 原来是撞线那一刻当场写，把十几万 token 摘要一遍要好一阵，界面就停在那儿 ——
  * 真机上用户在做视频时插一句话，正好撞上，以为卡死了。
  */
@@ -33,6 +33,13 @@ import {
   COMPACTION_SUMMARY_FOOTER,
   COMPACTION_SUMMARY_HEADER
 } from '../../../shared/contextMarkers'
+import {
+  COMPACT_AT_RATIO,
+  COMPACT_RESERVE_TOKENS,
+  autoCompactLimit,
+  autoCompactThreshold
+} from '../../../shared/autoCompact'
+import { getAutoCompactSetting } from './autoCompactSetting'
 
 /**
  * 压缩设置。
@@ -44,6 +51,7 @@ import {
 export const UNREAL_BOX_COMPACTION: CompactionSettings = Object.freeze({
   ...DEFAULT_COMPACTION_SETTINGS,
   enabled: true,
+  reserveTokens: COMPACT_RESERVE_TOKENS,
   keepRecentTokens: Math.max(DEFAULT_COMPACTION_SETTINGS.keepRecentTokens, 24_000)
 })
 
@@ -58,7 +66,7 @@ export const UNREAL_BOX_COMPACTION: CompactionSettings = Object.freeze({
  * 也**不能**靠把 `reserveTokens` 调大来提前触发：那个值同时决定摘要的
  * maxTokens（pi 取 0.8×），1M 窗口会算出 24 万的摘要上限。两个用途得分开。
  */
-export const COMPACT_AT_RATIO = 0.85
+export { COMPACT_AT_RATIO }
 
 /**
  * 用到多少开始在后台写摘要。
@@ -84,22 +92,24 @@ export function precompactionStep(contextWindow: number): number {
   return Math.max(UNREAL_BOX_COMPACTION.keepRecentTokens * 2, contextWindow * 0.05)
 }
 
-/**
- * 这个窗口下超过多少 token 就压。
- *
- * 取比例线和 pi 原来那条固定余量线里**更早的那个**：小窗口（8K、32K）下
- * 85% 反而比「窗口 - 16K」更晚，那时仍该按余量走，否则摘要 prompt 自己就放不下。
- */
+/** 这个窗口下超过多少 token 就压，按用户当前的设置算。规则见 `shared/autoCompact.ts` */
 export function compactionThreshold(contextWindow: number): number {
-  return Math.min(
-    contextWindow * COMPACT_AT_RATIO,
-    Math.max(contextWindow / 3, contextWindow - UNREAL_BOX_COMPACTION.reserveTokens)
-  )
+  return autoCompactThreshold(contextWindow, getAutoCompactSetting())
 }
 
-/** 超过多少 token 就在后台开始写摘要。永远不晚于压缩线 */
+/**
+ * 超过多少 token 就在后台开始写摘要。永远不晚于压缩线。
+ *
+ * 压缩线被用户设的阈值封顶时，这条线按同样的比例提前（40 万对应约 28 万）。
+ * 照窗口的 60% 算，1M 窗口是 60 万，比压缩线还晚，后台摘要就没机会写，
+ * 又退回撞线当场等。
+ */
 export function precompactionThreshold(contextWindow: number): number {
-  return Math.min(contextWindow * PRECOMPACT_AT_RATIO, compactionThreshold(contextWindow))
+  const effectiveWindow = Math.min(
+    contextWindow,
+    autoCompactLimit(getAutoCompactSetting()) / COMPACT_AT_RATIO
+  )
+  return Math.min(effectiveWindow * PRECOMPACT_AT_RATIO, compactionThreshold(contextWindow))
 }
 
 /**

@@ -12,7 +12,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppTooltip from '@renderer/components/AppTooltip.vue'
 import { creatorPlanAPI } from '@renderer/api/creatorPlan'
-import { formatPlanResetTime, planUsage, type CreatorPlanSummary } from '@core/shared/creatorPlan'
+import {
+  formatPlanResetTime,
+  planQuotaEnd,
+  planUsage,
+  type CreatorPlanSummary
+} from '@core/shared/creatorPlan'
 
 /** 用到这个比例换提醒色 */
 const WARN_PERCENT = 80
@@ -68,11 +73,14 @@ const warn = computed(
 const showBar = computed(() => !!usage.value && !pastDue.value && !dailyUntil.value)
 
 const resetTip = computed(() => {
-  const at = summary.value?.quotaResetsAt
-  // 服务端没滚到下一期时会给一个已经过去的日期，写出来只会让人困惑
-  if (!at || new Date(at).getTime() <= Date.now()) return ''
-  const date = new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium' }).format(new Date(at))
-  return t('aiProvider.creatorPlan.resetsOn', { date })
+  const end = summary.value && planQuotaEnd(summary.value)
+  if (!end) return ''
+  const date = new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium' }).format(
+    new Date(end.at)
+  )
+  return end.kind === 'expires'
+    ? t('aiProvider.creatorPlan.expiresOn', { date })
+    : t('aiProvider.creatorPlan.resetsOn', { date })
 })
 
 const visible = computed(() => !!text.value)

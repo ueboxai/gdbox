@@ -25,7 +25,7 @@
 
 import { z } from 'zod'
 
-import { defineTool, type UnrealAgentTool } from '../defineTool'
+import { defineTool, failedBeforeSubmit, type UnrealAgentTool } from '../defineTool'
 import {
   encodeModel3dJob,
   generateModel3d,
@@ -452,6 +452,7 @@ Tripo、Meshy 三家，各家支持的参数不同，选了对方没有的会明
 ${tripo ? TRIPO_DESCRIPTION_NOTE : ''}${planOptions ? planDescriptionNote(planOptions) : ''}
 `,
     input,
+    tracksSubmission: true,
     execute: async (args, ctx) => {
       // 续跑：跳过提交，直接去取那个已经付过钱的任务
       const resumeToken = String(args.resume_job_id ?? '').trim()
@@ -498,6 +499,8 @@ ${tripo ? TRIPO_DESCRIPTION_NOTE : ''}${planOptions ? planDescriptionNote(planOp
       const modelLabel = describeBoundModel3d(settings, chosen)
       ctx.report({ text: `正在用 ${modelLabel} 生成 3D 模型，通常要一到几分钟…` })
 
+      let accepted = false
+      ctx.markSubmission?.(true)
       const generated = await generateModel3d({
         ...(prompt ? { prompt } : {}),
         ...(references.length > 0 ? { images: references } : {}),
@@ -515,17 +518,20 @@ ${tripo ? TRIPO_DESCRIPTION_NOTE : ''}${planOptions ? planDescriptionNote(planOp
         ...(ctx.signal ? { signal: ctx.signal } : {}),
         onProgress: (note) => ctx.report({ text: `3D 生成中：${note}` }),
         // 用户按停止时，外层的中止处理比这里的错误先返回：任务号只能靠中止说明带出去
-        onSubmitted: (token, api) =>
+        onSubmitted: (token, api) => {
+          accepted = true
           ctx.setAbortNote?.(() => {
-            if (api === 'meshy') {
-              return `Meshy 任务已提交，停止等待不会取消生成。用 resume_job_id=${token} 取回结果，不要重新提交。`
+            if (api) {
+              return `3D 任务已提交，停止等待不会取消生成。用 resume_job_id=${token} 取回结果，不要重新提交。`
             }
             return (
               `套餐任务 ${token} 已经提交：停止时会请服务端取消（退不退额度以服务端为准）；` +
               `同样的请求别处还在等的话它会继续跑 —— 要结果用 resume_job_id=${token} 接着取，不要重新提交。`
             )
           })
+        }
       }).catch((error: unknown) => {
+        if (!accepted && failedBeforeSubmit(error)) ctx.markSubmission?.(false)
         throw new Error(describeModel3dFailure(error, modelLabel))
       })
 

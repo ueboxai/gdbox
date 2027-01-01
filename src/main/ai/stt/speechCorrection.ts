@@ -11,9 +11,13 @@ import { GODOT_TERMS } from './godotTerms'
  * - 大小写和空格：`gamemode`、`game mode` 都是 `GameMode`
  * - 重复的词尾：SenseVoice 会把英文念重（`begingin play`、`sequencecer`），去掉重复的那截
  *   正好是词表里的词才换，所以 `singing` 这种本来就重复的词不受影响
+ *
+ * 全小写的词条是普通单词，不把隔开的两个词并成它：`act or wait` 不是 `actor wait`。
  */
 
 const WORD = /[A-Za-z0-9+#]+/y
+/** 整个跳过时连撇号后面那截一起跳：`we're tracing` 里的 `re` 不是单独的词 */
+const WHOLE_WORD = /[A-Za-z0-9+#]+(?:['’][A-Za-z]+)*/y
 const isWordChar = (char: string | undefined): boolean => !!char && /[A-Za-z0-9+#]/.test(char)
 /** 只动 ASCII：`toLowerCase` 会让个别字符变长，位置就对不上了 */
 const lower = (text: string): string => text.replace(/[A-Z]/g, (char) => char.toLowerCase())
@@ -74,8 +78,11 @@ export function createSpeechCorrector(terms: readonly SpeechTerm[]): SpeechCorre
     for (const end of ends.reverse()) {
       const form = text.slice(start, end)
       const key = joined(form)
-      const term = misheard.get(spaced(form)) ?? latin.get(key) ?? deduped.get(withoutRepeats(key))
-      if (term) return { end, term }
+      const wrong = misheard.get(spaced(form))
+      if (wrong) return { end, term: wrong }
+      const term = latin.get(key) ?? deduped.get(withoutRepeats(key))
+      const merged = /[ -]/.test(form) && term === key
+      if (term && !merged) return { end, term }
     }
     return null
   }
@@ -107,8 +114,8 @@ export function createSpeechCorrector(terms: readonly SpeechTerm[]): SpeechCorre
         continue
       }
       // 没对上就整个词跳过去，不能从词中间开始比
-      WORD.lastIndex = at
-      const skipped = wordStart ? WORD.exec(text)![0] : text[at]
+      WHOLE_WORD.lastIndex = at
+      const skipped = wordStart ? WHOLE_WORD.exec(text)![0] : text[at]
       out += skipped
       at += skipped.length
     }

@@ -15,6 +15,7 @@ const root = mkdtempSync(join(tmpdir(), 'agent-v3-transcript-'))
 
 vi.mock('electron', () => ({ app: { getPath: (): string => root } }))
 
+import { midRunMessage } from './midRunMessage'
 import {
   TranscriptStore,
   deleteTranscript,
@@ -462,6 +463,23 @@ describe('sliceToUserTurns', () => {
     expect(sliceToUserTurns(messages, 1)).toEqual(messages.slice(0, 4))
   })
 
+  it('插话和目标循环的接着做不算一轮：界面上没有对应的用户气泡', () => {
+    const messages = [
+      msg('user', '问一'),
+      toolCall('t1'),
+      toolResult('t1'),
+      midRunMessage('改成蓝色'),
+      msg('assistant', '答一'),
+      midRunMessage('接着做'),
+      msg('assistant', '做完了'),
+      msg('user', '问二'),
+      msg('assistant', '答二')
+    ]
+
+    expect(sliceToUserTurns(messages, 1)).toEqual(messages.slice(0, 7))
+    expect(sliceToUserTurns(messages, 2)).toBe(messages)
+  })
+
   it('回合数够或超出时原样返回', () => {
     const messages = [msg('user', '问'), msg('assistant', '答')]
 
@@ -487,6 +505,18 @@ describe('sliceToUserTurns', () => {
  * 刚被丢掉的答案再答一遍同一个问题 —— 用户以为重来，对它而言是追问。
  */
 describe('truncateTranscript', () => {
+  it('插话的标记落盘后还在，重启后再截也不多截', async () => {
+    const store = new TranscriptStore('s1')
+    await store.append([
+      msg('user', '一'),
+      midRunMessage('插话'),
+      msg('assistant', '一答'),
+      msg('user', '二'),
+      msg('assistant', '二答')
+    ])
+    expect(await truncateTranscript('s1', 1)).toEqual({ ok: true, messageCount: 3, dropped: 2 })
+  })
+
   it('原地截回指定的用户回合数，后面的消息不再读得回来', async () => {
     await new TranscriptStore('s1').append([
       msg('user', '第一问'),

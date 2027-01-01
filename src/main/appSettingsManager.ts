@@ -6,7 +6,10 @@ import { START_HIDDEN_ARG } from './startupVisibility'
 import { projectComparisonKey } from './utils/projectPath'
 import { setMainLanguage } from './i18n'
 import { DEFAULT_GOAL_MAX_ROUNDS, normalizeGoalMaxRounds } from '../shared/goalRounds'
+import { normalizeAutoCompactTokens, type AutoCompactTokens } from '../shared/autoCompact'
+import { setAutoCompactSetting } from './agent-v3/core/autoCompactSetting'
 import { normalizeSpeechTerms, type SpeechTerm } from '../shared/speechTerms'
+import { DEFAULT_SKY_SETTINGS, normalizeSkySettings, type SkySettings } from '../shared/sky'
 import { setSpeechTerms } from './ai/stt/speechCorrection'
 
 /** 旧版开机自启的注册表值名，见 migrateLegacyLoginItem */
@@ -137,6 +140,8 @@ interface AppSettings {
    * 目标模式（`/goal`）最多迭代几轮。每次开跑时读取，范围见 `shared/goalRounds.ts`。
    */
   agentGoalMaxRounds: number
+  /** 上下文到多少 token 自动压缩，0 是「自动」。选项见 `shared/autoCompact.ts` */
+  agentAutoCompactTokens: AutoCompactTokens
   /**
    * 全量模式下用户关掉的工具名。默认一个都没关。
    *
@@ -204,8 +209,9 @@ interface AppSettings {
   modelConfigMode: 'simple' | 'advanced'
   /** 语音输入的纠错词表，用户自己加的那些 */
   speechTerms: SpeechTerm[]
-  /** 语音输入自动纠正Godot 术语（预置的那份，见 `ai/stt/godotTerms.ts`） */
+  /** 语音输入自动纠正 Godot 术语（预置的那份，见 `ai/stt/godotTerms.ts`） */
   speechGodotTerms: boolean
+  sky: SkySettings
 }
 
 /**
@@ -236,6 +242,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   // 默认开：它只在「这次失败重来可能就好」时才动手，关着的代价是任务半路停下等人点
   agentPersistentAutoResume: true,
   agentGoalMaxRounds: DEFAULT_GOAL_MAX_ROUNDS,
+  agentAutoCompactTokens: 0,
   // 默认全部打开。设置页里那一长串开关，起手状态就该等于「什么都没设置过」
   agentDisabledTools: [],
   agentAlwaysAllowedTools: [],
@@ -256,7 +263,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   agentComputerUseEnabled: true,
   modelConfigMode: 'simple',
   speechTerms: [],
-  speechGodotTerms: true
+  speechGodotTerms: true,
+  sky: DEFAULT_SKY_SETTINGS
 }
 
 /** 只保留字符串项；不是数组就当空名单 */
@@ -291,6 +299,7 @@ class AppSettingsManager {
     // 方向是这边推过去的：`i18n.ts` 一个 import 都不能有，理由见那个文件的头。
     setMainLanguage(this.settings.language)
     this.applySpeechTerms()
+    setAutoCompactSetting(this.settings.agentAutoCompactTokens)
   }
 
   /** 词表也是推过去的，识别那边不读设置 */
@@ -346,6 +355,7 @@ class AppSettingsManager {
           agentPersistentAutoResume: mergedSettings.agentPersistentAutoResume !== false,
           // 手改坏的配置（字符串、负数、9999）夹回范围，不让它变成零轮或者跑一整夜
           agentGoalMaxRounds: normalizeGoalMaxRounds(mergedSettings.agentGoalMaxRounds),
+          agentAutoCompactTokens: normalizeAutoCompactTokens(mergedSettings.agentAutoCompactTokens),
           // 配置文件被手改坏（写成对象、混进数字）时退回「什么都没关」。
           // 这两份名单只会让模型少拿到工具，读坏了宁可全给，不能让人对着一个
           // 空空如也的助手查半天
@@ -363,6 +373,7 @@ class AppSettingsManager {
           // 只有明确关掉才算关：旧配置里没有这个字段的，跟着默认走
           agentComputerUseEnabled: mergedSettings.agentComputerUseEnabled !== false,
           modelConfigMode: mergedSettings.modelConfigMode === 'advanced' ? 'advanced' : 'simple',
+          sky: normalizeSkySettings(mergedSettings.sky),
           speechTerms: normalizeSpeechTerms(mergedSettings.speechTerms),
           speechGodotTerms: mergedSettings.speechGodotTerms !== false
         }
@@ -425,11 +436,37 @@ class AppSettingsManager {
     const next = { ...this.settings, agentComputerUseEnabled: enabled }
     writeFileSync(this.configPath, JSON.stringify(next, null, 2))
     this.settings = next
+    if (!enabled) this.revokeSky?.()
+  }
+
+  private revokeSky?: () => void
+
+  onSkyAccessRevoked(close: () => void): () => void {
+    this.revokeSky = close
+    return () => {
+      if (this.revokeSky === close) this.revokeSky = undefined
+    }
   }
 
   /** 允不允许操作电脑。只认 false 才算关（见字段注释） */
   getAgentComputerUseEnabled(): boolean {
     return this.settings.agentComputerUseEnabled !== false
+  }
+
+  getSkySettings(): SkySettings {
+    return this.settings.sky
+  }
+
+  /** 同上：先落盘再更新内存。下次打开 Sky 生效 */
+  setSkySettings(change: Partial<SkySettings>): void {
+    const next = {
+      ...this.settings,
+      sky: normalizeSkySettings({ ...this.settings.sky, ...change })
+    }
+    writeFileSync(this.configPath, JSON.stringify(next, null, 2))
+    const restricted = this.settings.sky.scope === 'screen' && next.sky.scope === 'editor'
+    this.settings = next
+    if (restricted) this.revokeSky?.()
   }
 
   setModelConfigMode(mode: 'simple' | 'advanced'): void {
@@ -460,6 +497,14 @@ class AppSettingsManager {
     const next = { ...this.settings, agentGoalMaxRounds: normalizeGoalMaxRounds(rounds) }
     writeFileSync(this.configPath, JSON.stringify(next, null, 2))
     this.settings = next
+  }
+
+  /** 同上：先落盘再更新内存。正在跑的对话下一次请求就按新阈值算 */
+  setAgentAutoCompactTokens(tokens: number): void {
+    const next = { ...this.settings, agentAutoCompactTokens: normalizeAutoCompactTokens(tokens) }
+    writeFileSync(this.configPath, JSON.stringify(next, null, 2))
+    this.settings = next
+    setAutoCompactSetting(next.agentAutoCompactTokens)
   }
 
   /**

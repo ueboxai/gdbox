@@ -3,9 +3,9 @@ import { BrowserWindow, app, ipcMain, net } from 'electron'
 import type { VisualPackAction } from '../../../shared/visualPack'
 import { readAppMetadata } from '../../services/updater/updateFeed'
 import { getDatabaseManager, getVaultDatabase } from '../index'
-import { discoveryStatus } from '../services/assetDiscoveryJobs'
+import { discoveryStatus, resumeDiscovery } from '../services/assetDiscoveryJobs'
 import {
-  encodeVisual,
+  verifyVisualPack,
   stopVisualEncoder,
   visualPackRoot,
   visualRemovedFile
@@ -31,7 +31,8 @@ function setVisual(vaultId: string, action: 'enable' | 'disable'): void {
   const vault = getDatabaseManager().getVaultManager().getCurrentVault()
   if (!vault || vault.id !== vaultId || vault.vaultType === 'network') return
   try {
-    discoveryStatus(getVaultDatabase(), action)
+    if (action === 'enable') resumeDiscovery(getVaultDatabase(), vaultId)
+    else discoveryStatus(getVaultDatabase(), action)
   } catch (error) {
     // 库正在切换。安装本身没有问题，下次打开这个库再启用
     console.warn('[图像搜索] 切换索引状态失败:', error)
@@ -53,9 +54,7 @@ export function registerVisualPackIPC(): void {
         if (!window.isDestroyed()) window.webContents.send('visual-pack:changed', status)
       }
     },
-    verify: async () => {
-      await encodeVisual({ text: 'test' }, true)
-    },
+    verify: verifyVisualPack,
     // 装好就给点安装的那个库开始索引图片，不用再点一次启用
     onInstalled: (vaultId) => {
       rmSync(visualRemovedFile, { force: true })

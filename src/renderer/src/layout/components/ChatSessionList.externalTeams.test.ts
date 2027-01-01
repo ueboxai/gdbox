@@ -13,7 +13,8 @@ vi.mock('@floating-ui/dom', () => ({
   autoUpdate: vi.fn(() => vi.fn()),
   offset: vi.fn(),
   flip: vi.fn(),
-  shift: vi.fn()
+  shift: vi.fn(),
+  size: vi.fn()
 }))
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),

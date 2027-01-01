@@ -11,6 +11,7 @@
 import { app } from 'electron'
 
 import type { CodexHarnessModel } from '../../../../shared/codexHarness'
+import { closeClientLink } from '../../capabilities/mcp/clientLinks'
 import { newestCodex } from '../../capabilities/mcp/codexBinary'
 
 import {
@@ -18,6 +19,7 @@ import {
   codexArgs,
   spawnCodex,
   type CodexExitedError,
+  type CodexStartObserver,
   type CodexTransport
 } from './client'
 import type { CodexNotification, CodexServerRequest } from './protocol'
@@ -60,17 +62,17 @@ export class CodexService {
   private readonly handlers = new Map<string, CodexThreadHandler>()
   /** Codex 自己派的子线程 → 派它的那条。子线程要审批时得有人答，不然整轮挂住 */
   private readonly parents = new Map<string, string>()
-  /** 这个进程里已经打开的对话，再说话不用重新加载 */
-  private readonly loaded = new Set<string>()
+  /** 这个进程里已经打开的对话 → 它带给盒子 MCP 的编号（见 `clientLinks.ts`）。再说话不用重新加载 */
+  private readonly loaded = new Map<string, string>()
   private models: { at: number; list: CodexHarnessModel[] } | null = null
   private idleTimer: ReturnType<typeof setTimeout> | undefined
   /** 提前开着、还没人用的那条对话，只留一条 */
-  private prepared: { key: string; threadId: Promise<string | null> } | null = null
+  private prepared: { key: string; link: string; threadId: Promise<string | null> } | null = null
 
   constructor(private readonly deps: CodexServiceDeps) {}
 
-  async request<T>(method: string, params: unknown): Promise<T> {
-    return (await this.connect()).request<T>(method, params)
+  async request<T>(method: string, params: unknown, observer?: CodexStartObserver): Promise<T> {
+    return (await this.connect()).request<T>(method, params, observer)
   }
 
   /** 接管一条对话的通知和请求。返回取消函数 */
@@ -81,21 +83,28 @@ export class CodexService {
     }
   }
 
-  isLoaded(threadId: string): boolean {
-    return this.loaded.has(threadId)
+  loadedLink(threadId: string): string | undefined {
+    return this.loaded.get(threadId)
   }
 
-  markLoaded(threadId: string): void {
-    this.loaded.add(threadId)
+  markLoaded(threadId: string, link: string): void {
+    const previous = this.loaded.get(threadId)
+    if (previous && previous !== link) closeClientLink(previous)
+    this.loaded.set(threadId, link)
     clearTimeout(this.idleTimer)
   }
 
   /** 先开一条对话放着。`key` 对得上的下一轮直接拿去用 */
-  async prepare(key: string, settings: Record<string, unknown>): Promise<void> {
-    if (this.prepared?.key === key) return
+  async prepare(key: string, link: string, settings: Record<string, unknown>): Promise<void> {
+    if (this.prepared?.key === key) {
+      if (this.prepared.link !== link) closeClientLink(link)
+      return
+    }
     const replaced = this.prepared
+    if (replaced) closeClientLink(replaced.link)
     const entry = {
       key,
+      link,
       threadId: this.request<{ thread: { id: string } }>('thread/start', settings).then(
         ({ thread }) => thread.id,
         (error: unknown) => {
@@ -103,6 +112,7 @@ export class CodexService {
           if (!(error instanceof CodexNotInstalledError)) {
             console.warn('[Codex] 提前打开对话失败:', error)
           }
+          closeClientLink(link)
           if (this.prepared === entry) this.prepared = null
           return null
         }
@@ -115,12 +125,13 @@ export class CodexService {
     this.exitWhenIdle()
   }
 
-  async takePrepared(key: string): Promise<string | null> {
+  async takePrepared(key: string): Promise<{ threadId: string; link: string } | null> {
     const entry = this.prepared
     if (entry?.key !== key) return null
     this.prepared = null
     clearTimeout(this.idleTimer)
-    return entry.threadId
+    const threadId = await entry.threadId
+    return threadId ? { threadId, link: entry.link } : null
   }
 
   /** 能选的模型。没装、没登录就是空的，界面上那一组不出现 */
@@ -146,11 +157,18 @@ export class CodexService {
     }
   }
 
+  private clearLinks(): void {
+    if (this.prepared) closeClientLink(this.prepared.link)
+    this.prepared = null
+    for (const link of this.loaded.values()) closeClientLink(link)
+    this.loaded.clear()
+  }
+
   async shutdown(): Promise<void> {
     clearTimeout(this.idleTimer)
     const client = this.client
     this.client = null
-    this.prepared = null
+    this.clearLinks()
     if (client) (await client.catch(() => null))?.kill()
   }
 
@@ -180,10 +198,15 @@ export class CodexService {
       onRequest: (message) => this.answer(message),
       onExit: (error) => this.exited(error)
     })
-    await client.request('initialize', {
-      clientInfo: { name: 'gdbox', title: 'GDBox', version: this.deps.version() },
-      capabilities: { experimentalApi: true }
-    })
+    try {
+      await client.request('initialize', {
+        clientInfo: { name: 'gdbox', title: 'GDBox', version: this.deps.version() },
+        capabilities: { experimentalApi: true }
+      })
+    } catch (error) {
+      if (client.alive) client.kill()
+      throw error
+    }
     client.notify('initialized')
     return client
   }
@@ -195,7 +218,18 @@ export class CodexService {
       return
     }
     // 子线程的过程不画：这一版不显示 Codex 的子任务
-    this.handlers.get(String(message.params.threadId))?.onNotification(message)
+    const threadId = String(message.params.threadId)
+    const owner = this.handlers.get(threadId)
+    if (owner) owner.onNotification(message)
+    else if (message.method === 'turn/started' && this.loaded.has(threadId)) {
+      // 启动和回执都迟于停止宽限期或 RPC 超时。只清理盒子自己打开且已无人接管的线程。
+      const turnId = (message.params.turn as { id?: string } | undefined)?.id
+      if (turnId) {
+        void this.request('turn/interrupt', { threadId, turnId }).catch((error: unknown) => {
+          console.warn('[Codex] 中断无人接管的任务失败', error)
+        })
+      }
+    }
   }
 
   private answer(message: CodexServerRequest): Promise<unknown> {
@@ -208,8 +242,7 @@ export class CodexService {
 
   private exited(error: CodexExitedError): void {
     this.client = null
-    this.prepared = null
-    this.loaded.clear()
+    this.clearLinks()
     this.parents.clear()
     const handlers = [...this.handlers.values()]
     this.handlers.clear()

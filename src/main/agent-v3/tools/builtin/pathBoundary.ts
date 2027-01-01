@@ -415,14 +415,24 @@ const commandVaultPrefixes = (fragment: string): RegExp[] =>
     (subpath) => new RegExp(`${escapeRegExp(fragment)}/${subpath}(?=$|[/\\s'"\x60),;|&<>])`, 'g')
   )
 
+/** `os.environ['X']`、`os.environ.get('X', 默认值)`、`os.getenv('X')`，引号可能被 shell 转义 */
+const PYTHON_ENV =
+  /(?:\bos\s*\.\s*)?\b(?:environ\s*(?:\.\s*get\s*\(|\[)|getenv\s*\()\s*[rbuf]*(\\?['"])(appdata|xdg_config_home)\1(?:\s*,[^)\]]*)?\s*[)\]]/gi
+
 /**
  * 「应用数据目录」的环境变量写法，换成它在盘上的约定位置再比对。
  * `%APPDATA%\GDBox` 是 Windows 上最顺手的写法，hooks 技能里写的也是它。
  */
-const expandAppData = (source: string): string =>
-  source
-    .replace(/%appdata%|\$env:appdata\b|\$\{appdata\}|\$appdata\b/gi, '/appdata/roaming')
+const expandAppData = (source: string): string => {
+  const expanded = source
+    .replace(/%appdata%|\$env:appdata\b|\$\{(?:env:)?appdata\}|\$appdata\b/gi, '/appdata/roaming')
     .replace(/\$\{xdg_config_home\}|\$xdg_config_home\b/gi, '/.config')
+  const python = expanded.replace(PYTHON_ENV, (_, _quote, name: string) =>
+    name.toLowerCase() === 'appdata' ? '/appdata/roaming' : '/.config'
+  )
+  // 后面拼的 r'…' 归一化后会多出一段 /r/，跟着去掉前缀
+  return python === expanded ? expanded : python.replace(/\b[rbuf]{1,2}(?=\\?['"])/gi, '')
+}
 
 /** 认作「主目录」的 cd 目标（原文、小写、去掉结尾 `/`） */
 const HOME_CD_TARGETS = new Set(['', '~', '$home', '${home}', '%userprofile%'])

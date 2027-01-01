@@ -112,6 +112,16 @@ const DEFAULT_SHORTCUTS: Shortcut[] = [
     description: '语音输入',
     enabled: false,
     is_locked: false
+  },
+  // 没开 Sky 就打开，开着就管麦克风。默认不启用，理由同上：它会开麦克风、看屏幕，
+  // 而 Ctrl+Alt+V 在 Visual Studio、剪贴板工具里都有人用
+  {
+    action_key: 'voice.sky',
+    accelerator: 'CommandOrControl+Alt+V',
+    type: 'global',
+    description: '打开 Sky，或开关它的麦克风',
+    enabled: false,
+    is_locked: false
   }
 ]
 

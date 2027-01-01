@@ -959,13 +959,10 @@ export class VaultManager {
 
       // Only resume opted-in libraries. Opening a vault must not start a first scan.
       const opened = this.currentVaultDb
-      if (
-        vaultInfo.vaultType !== VaultType.NETWORK &&
-        opened.prepare("SELECT 1 FROM sqlite_master WHERE name='assetDiscoveryConfig'").get()
-      ) {
+      if (vaultInfo.vaultType !== VaultType.NETWORK) {
         void import('./services/assetDiscoveryJobs')
-          .then(({ discoveryStatus }) => {
-            if (opened.open && this.currentVaultDb === opened) discoveryStatus(opened)
+          .then(({ resumeDiscovery }) => {
+            if (opened.open && this.currentVaultDb === opened) resumeDiscovery(opened, vaultInfo.id)
           })
           .catch((e) => console.warn('[VaultManager] 无法恢复智能索引', e))
       }

@@ -278,8 +278,8 @@ export const agentV3API = {
     return window.api.agentV3.cancelSteer({ sessionId, steerId })
   },
 
-  stop(sessionId: string) {
-    return window.api.agentV3.stop({ sessionId })
+  stop(sessionId: string, pendingOnly = false) {
+    return window.api.agentV3.stop({ sessionId, ...(pendingOnly ? { pendingOnly } : {}) })
   },
 
   /**

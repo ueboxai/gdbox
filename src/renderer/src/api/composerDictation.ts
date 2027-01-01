@@ -18,5 +18,8 @@ export const composerDictationAPI = {
   },
   onHold(handler: () => void): () => void {
     return bridge()?.onHold(handler) ?? (() => {})
+  },
+  onHidden(handler: () => void): () => void {
+    return bridge()?.onHidden(handler) ?? (() => {})
   }
 }

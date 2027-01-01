@@ -1249,14 +1249,17 @@ async function resolveVideoBinding(request: { providerId?: string; modelId?: str
 export async function generateVideo(
   request: GenerateVideoRequest & {
     onProgress?: (note: string) => void
-    /** 提交之后回一次任务令牌，调用方据此在用户按停止时报出任务号。 */
-    onSubmitted?: (jobToken: string) => void
+    /**
+     * 提交之后回一次任务令牌，调用方据此在用户按停止时报出任务号。
+     * `api` 是哪家的协议，套餐任务不带：两边停止之后的说法不一样
+     */
+    onSubmitted?: (jobToken: string, api?: VideoApi) => void
   }
 ): Promise<GeneratedVideo> {
   const { provider, modelId } = await resolveVideoBinding(request)
   if (provider.videoApi === 'uebox-tasks') return runPlanVideo(provider, modelId, request)
   const job = await submitVideo(provider, modelId, request)
-  if (provider.videoApi === 'relay-video') request.onSubmitted?.(encodeVideoJob(job))
+  request.onSubmitted?.(encodeVideoJob(job), provider.videoApi)
   const draftModelId = modelId
 
   const deadline = Date.now() + JOB_TIMEOUT_MS

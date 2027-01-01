@@ -3,8 +3,8 @@ import {
   declaredImageCapability,
   normalizeImageResolutionForModel
 } from '../../shared/imageGenerationModels'
-import { RELAY_IMAGE_MODELS, relayImageModel } from '../../shared/relayImageModels'
-import { relayImageRequest } from './relayImageRequest'
+import { RELAY_IMAGE_MODELS, relayImageModel, relayImageSpec } from '../../shared/relayImageModels'
+import { adaptRelayImage, relayImageRequest } from './relayImageRequest'
 
 const url = 'https://cdn.example.org/input.png'
 const maskUrl = 'https://cdn.example.org/mask.png'
@@ -169,6 +169,24 @@ describe('通用图片中转', () => {
     expect(build(model, { prompt: 'scene --ar 2:1', aspectRatio: '1:1' }).body).not.toHaveProperty(
       'size'
     )
+  })
+
+  it('不知道会用哪个型号的入口：没有的档位换最近的，不收的种子去掉，43 个型号都能提交', () => {
+    const adapt = (modelId: string, size: string): Parameters<typeof adaptRelayImage>[0] => {
+      const input = { modelId, prompt: 'a', count: 1, references: [], size, seed: 42 }
+      adaptRelayImage(input, relayImageSpec(modelId)!)
+      return input
+    }
+    for (const { id, tiers } of RELAY_IMAGE_MODELS) {
+      for (const size of ['1K', '2K', '4K']) {
+        const input = adapt(id, size)
+        expect(() => relayImageRequest(input)).not.toThrow()
+        if (tiers.includes(size)) expect(input.size).toBe(size)
+        else if (!tiers.length) expect(input.size).toBeUndefined()
+      }
+    }
+    expect(adapt('flux-2-pro', '1K').seed).toBeUndefined()
+    expect(adapt('midjourney', '1K').seed).toBe(42)
   })
 
   it.each([

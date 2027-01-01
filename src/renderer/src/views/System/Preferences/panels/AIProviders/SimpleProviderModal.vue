@@ -154,6 +154,8 @@ async function changeKey(): Promise<void> {
       if (provider.models[0]) {
         const probe = await props.state.test(provider.models[0].id)
         if (!probe.ok) {
+          // 草稿里还留着没测通的密钥，换回存着的那份：不然进高级设置点保存会把它存进去
+          props.state.selectProvider(provider.id)
           keyError.value = `${describeProbeFailure(probe.error)}${t('aiProvider.simple.keyStillOld')}`
           return
         }

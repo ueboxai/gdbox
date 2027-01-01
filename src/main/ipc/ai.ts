@@ -11,6 +11,7 @@ import {
 } from '../ai/messageConverter'
 import { resolveModelLimitsById } from '../ai/modelLimits'
 import { complete, resolveBinding, streamText } from '../ai/piCompletion'
+import { ModelRefusedError, runWithRefusalFallback } from '../ai/refusalFallback'
 import { FALLBACK_MODEL_LIMITS } from '../../shared/tokenBudget'
 import {
   runWithStructuredOutput,
@@ -129,24 +130,27 @@ export function registerAiIPC(): void {
   ipcMain.handle('ai:chat-completion', async (_event, args: ChatCompletionArgs) => {
     try {
       const raw = args.messages || []
+      const hasImages = messagesHaveImages(raw)
       const binding = await resolveBinding({
         role: args.role,
         level: args.level ?? 'low',
         agentType: args.callType,
-        hasImages: messagesHaveImages(raw),
+        hasImages,
         ...(args.fallback ? { fallback: args.fallback } : {})
       })
 
       // 结构化输出按能力表发，被厂商拒了自动降一档重来（见 structuredOutput.ts）
-      const message = await runWithStructuredOutput(binding, args.responseFormat, (plan) =>
-        complete(binding.provider, binding.modelId, {
-          system: withSystemHint(extractSystemPrompt(raw), plan),
-          messages: convertToPiMessages(raw),
-          temperature: args.temperature ?? 0.7,
-          ...(args.maxTokens && args.maxTokens > 0 ? { maxTokens: args.maxTokens } : {}),
-          ...(plan.samplingParams ? { samplingParams: plan.samplingParams } : {}),
-          ...(args.reasoning ? { reasoning: args.reasoning } : {})
-        })
+      const message = await runWithRefusalFallback(binding, hasImages, (current) =>
+        runWithStructuredOutput(current, args.responseFormat, (plan) =>
+          complete(current.provider, current.modelId, {
+            system: withSystemHint(extractSystemPrompt(raw), plan),
+            messages: convertToPiMessages(raw),
+            temperature: args.temperature ?? 0.7,
+            ...(args.maxTokens && args.maxTokens > 0 ? { maxTokens: args.maxTokens } : {}),
+            ...(plan.samplingParams ? { samplingParams: plan.samplingParams } : {}),
+            ...(args.reasoning ? { reasoning: args.reasoning } : {})
+          })
+        )
       )
 
       const usage = turnUsage(message.usage)
@@ -168,7 +172,11 @@ export function registerAiIPC(): void {
     } catch (error) {
       const message = describeError(error)
       console.error('[AI IPC] chat-completion 失败:', message)
-      return { success: false, error: message }
+      return {
+        success: false,
+        error: message,
+        ...(error instanceof ModelRefusedError ? { refused: true } : {})
+      }
     }
   })
 

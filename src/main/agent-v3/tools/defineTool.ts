@@ -68,6 +68,11 @@ export interface ToolCallContext<TDetails = unknown> {
    * 不然父 agent 只知道要回读、不知道回读什么。
    */
   setAbortNote?: (note: () => string | undefined) => void
+  /**
+   * 给声明了 `tracksSubmission` 的工具用：请求即将发给厂商时传 `true`；
+   * 事后确认请求没有发出（没配模型、参数不收）时传 `false`。
+   */
+  markSubmission?: (submitted: boolean) => void
 }
 
 export interface ToolSpec<TIn extends z.ZodTypeAny, TDetails = unknown> {
@@ -96,6 +101,11 @@ export interface ToolSpec<TIn extends z.ZodTypeAny, TDetails = unknown> {
   concurrency?: 'sequential' | 'parallel'
   /** 见 `ArchiveSpec` */
   archive?: ArchiveSpec
+  /**
+   * 工具会用 `ctx.markSubmission` 说明请求有没有发给厂商。声明后，发出之前的失败
+   * 可以用 `isNotSubmitted` 认出来，同样的请求允许再来一次。
+   */
+  tracksSubmission?: boolean
   execute: (args: z.infer<TIn>, ctx: ToolCallContext<TDetails>) => Promise<ToolOutcome<TDetails>>
 }
 
@@ -167,6 +177,39 @@ class ToolFailure extends Error {
     super(message)
     this.name = 'ToolFailure'
   }
+}
+
+const notSubmitted = new WeakSet<object>()
+
+/** 这次失败能不能确定请求没有发给厂商（没有扣费）。拿不准时是 false */
+export function isNotSubmitted(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && notSubmitted.has(error)
+}
+
+// 各家生成层在发请求之前抛的错。按名字认，不为此把生成层引进来
+const PRE_SUBMIT_ERRORS = new Set([
+  'MissingApiKeyError',
+  'ImageModelNotConfiguredError',
+  'ImageModelUnavailableError',
+  'ImageProtocolUnsupportedError',
+  'ImageReferenceUnsupportedError',
+  'VideoNotConfiguredError',
+  'VideoUnavailableError',
+  'VideoApiUnknownError',
+  'VideoEmptyPromptError',
+  'VideoPayloadTooLargeError',
+  'VideoParamUnsupportedError',
+  'Model3dNotConfiguredError',
+  'Model3dUnavailableError',
+  'Model3dApiUnknownError',
+  'Model3dLocalImageUnsupportedError',
+  'Model3dParamUnsupportedError',
+  'Model3dEmptyInputError'
+])
+
+/** 生成层抛的这个错，是不是发请求之前的检查没过 */
+export function failedBeforeSubmit(error: unknown): boolean {
+  return error instanceof Error && PRE_SUBMIT_ERRORS.has(error.name)
 }
 
 /** 附在 AgentTool 上的 V3 元数据，注册表和审批门读它 */
@@ -289,6 +332,14 @@ export function defineTool<TIn extends z.ZodTypeAny, TDetails = unknown>(
       /** 进度回调的串行链。见下面 report 里的说明 */
       let reportChain: Promise<void> = Promise.resolve()
       let abortNote: (() => string | undefined) | undefined
+      let submitted = false
+      // 按了停止时工具体可能还在往下走，之后仍会提交，所以不算
+      const noteUnsubmitted = (error: unknown): unknown => {
+        if (spec.tracksSubmission && !submitted && !signal?.aborted && error instanceof Error) {
+          notSubmitted.add(error)
+        }
+        return error
+      }
 
       // 不 try/catch：异常直接交给 pi，由它标记 isError 并喂回模型。
       // 自己吞掉再返回一个"看起来成功"的结果，会让循环以为工具跑通了。
@@ -304,6 +355,9 @@ export function defineTool<TIn extends z.ZodTypeAny, TDetails = unknown>(
           spec.execute(parsed, {
             toolCallId,
             signal,
+            markSubmission: (value) => {
+              submitted = value
+            },
             setAbortNote: (note) => {
               abortNote = note
             },
@@ -314,7 +368,13 @@ export function defineTool<TIn extends z.ZodTypeAny, TDetails = unknown>(
             // 在主进程里就是一次 unhandledRejection，而丢一条进度不该有这种代价。
             report: (partial) => {
               reportChain = reportChain
-                .then(() => toAgentResult(partial))
+                .then(() =>
+                  // 只带 details 的进度不补「(无文本输出)」：那句是给模型看的占位，
+                  // 进度不进模型，补了只会在进度条和语音播报里冒出来
+                  partial.text || partial.images?.length
+                    ? toAgentResult(partial)
+                    : { content: [], details: partial.details as TDetails }
+                )
                 .then((result) => onUpdate?.(result))
                 .catch((error: unknown) => {
                   console.warn(`[${spec.name}] 进度回调失败（不影响工具本身）:`, error)
@@ -322,11 +382,13 @@ export function defineTool<TIn extends z.ZodTypeAny, TDetails = unknown>(
             }
           }),
         () => abortNote?.()
-      )
+      ).catch((error: unknown) => {
+        throw noteUnsubmitted(error)
+      })
 
       // 工具用 isError 表达失败时（不想自己 throw），转成异常给 pi。
       if (outcome.isError) {
-        throw new ToolFailure(outcome.text || `${spec.name} 执行失败`)
+        throw noteUnsubmitted(new ToolFailure(outcome.text || `${spec.name} 执行失败`))
       }
 
       return await toAgentResult(outcome)

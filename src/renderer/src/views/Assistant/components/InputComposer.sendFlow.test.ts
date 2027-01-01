@@ -24,6 +24,7 @@ vi.mock('@/api/agentV3', () => ({
 vi.mock('@/utils/messageManager', () => ({ message: { info: mocks.info, success: vi.fn() } }))
 vi.mock('../composables/voiceAssistant', () => ({ startVoiceIn: vi.fn() }))
 
+import { useAgentStreamStore } from '@renderer/store/modules/agentStream'
 import { useAIConfigStore } from '@renderer/store/modules/aiConfig'
 import { useChatMessagesStore } from '@renderer/store/modules/chatMessages'
 import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
@@ -90,6 +91,61 @@ async function composer(chatSid?: string): Promise<VueWrapper> {
   await flushPromises()
   return wrapper
 }
+
+describe('对话显示生成中，但没有正在跑的一轮（在出图、在念语音答复）', () => {
+  it.each(['Enter', 'click'])('照常发送，不当插话；真有一轮在跑才插话（%s）', async (how) => {
+    mocks.settings.mockResolvedValue(ready)
+    useAIConfigStore().setFollowUpBehavior('steer')
+    const wrapper = await composer('chat')
+    await wrapper.setProps({ isAgentMode: true, isGenerating: true })
+    const submit = async (text: string): Promise<void> => {
+      await wrapper.get('textarea').setValue(text)
+      if (how === 'Enter') await wrapper.get('textarea').trigger('keydown', { key: 'Enter' })
+      else await wrapper.get('.send-btn').trigger('click')
+      await flushPromises()
+    }
+
+    await submit('再画一张')
+    expect(wrapper.emitted('steer')).toBeUndefined()
+    expect(wrapper.emitted('send')).toHaveLength(1)
+
+    useAgentStreamStore().initStream('chat', 'agent-1', 'typing-1')
+    await submit('改成蓝色')
+    expect(wrapper.emitted('steer')).toHaveLength(1)
+    expect(wrapper.emitted('send')).toHaveLength(1)
+    wrapper.unmount()
+  })
+})
+
+describe('默认插话时，运行中输入命令', () => {
+  it.each(['Enter', 'click'])('命令照命令走，不当成话插给模型（%s）', async (how) => {
+    mocks.settings.mockResolvedValue(ready)
+    useAIConfigStore().setFollowUpBehavior('steer')
+    useAgentStreamStore().initStream('chat', 'agent-1', 'typing-1')
+    const wrapper = await composer('chat')
+    await wrapper.setProps({ isAgentMode: true, isGenerating: true })
+    const submit = async (text: string): Promise<void> => {
+      ;(wrapper.vm as unknown as { restoreText: (value: string) => void }).restoreText(text)
+      await flushPromises()
+      if (how === 'Enter') await wrapper.get('textarea').trigger('keydown', { key: 'Enter' })
+      else await wrapper.get('.send-btn').trigger('click')
+      await flushPromises()
+    }
+
+    for (const text of ['/goal 搭一个关卡', '/team 做个小游戏', '/pm 做个小游戏'])
+      await submit(text)
+    expect(
+      wrapper.emitted('send')?.map(([payload]) => (payload as { content: string }).content)
+    ).toEqual(['/goal 搭一个关卡', '/team 做个小游戏', '/pm 做个小游戏'])
+    await submit('/compact')
+    expect(wrapper.emitted('run-command')).toEqual([['compact']])
+    expect(wrapper.emitted('steer')).toBeUndefined()
+
+    await submit('/goals 是什么')
+    expect(wrapper.emitted('steer')).toHaveLength(1)
+    wrapper.unmount()
+  })
+})
 
 describe('Codex 运行模式', () => {
   const modelId = 'gpt-6.3-astra'

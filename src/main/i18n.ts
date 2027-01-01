@@ -98,6 +98,8 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     'spotlight.askAiDesc': '发送此消息给 AI 助手',
 
     'codex.historyLost': 'Codex 中已没有此对话的记录，本轮从头开始',
+    'codex.stopUnconfirmed':
+      '未能确认 Codex 已停止，任务可能还在运行。请先检查执行结果，避免重复提交。',
 
     // 内嵌浏览器网页里的右键菜单（原生菜单，渲染层画不了）
     'browser.openLinkInNewTab': '在新标签页中打开链接',
@@ -125,7 +127,23 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     'browser.closeTab': '关闭',
     'browser.closeOtherTabs': '关闭其他标签页',
     'browser.closeTabsToRight': '关闭右侧标签页',
-    'browser.closeAllTabs': '关闭所有标签页'
+    'browser.closeAllTabs': '关闭所有标签页',
+
+    // Sky 自己说出口的几句。平时的话由模型按用户的语言说
+    'sky.failed': '试了几次没做成：{reason}',
+    'sky.computerDisabled': '电脑查看与操作已关闭，请先在设置中开启后再启动 Sky。',
+    'sky.unconfirmed': '编辑器操作结果待确认。请先检查实际改动。',
+    'sky.stuck': '试了几次，界面没有反应，已经停下。',
+    'sky.tooLong': '步骤太多，先停在这里，请看看现在的结果对不对。',
+    'sky.watchLost': '一直判断不了「{condition}」，已经停止盯着。',
+    'sky.noModel': '还没有可用的对话模型，请在「设置 → 模型」里添加一个。',
+    'sky.modelGone': '这个模型的服务商已经删除，请重新打开 Sky。',
+    'sky.sttDown': '语音识别服务没有启动。请启动它，或在「设置 → 模型」里下载盒子自带的语音识别。',
+    'sky.sttFallback': '语音识别服务没有启动，已改用盒子自带的识别。',
+    'sky.noReply': '模型一直没有回应，请再说一次。',
+    'sky.notReady': 'Sky 还没有准备好。',
+    'sky.noStt':
+      '还没有语音识别。请在「设置 → 模型」里下载盒子自带的识别模型，或选择一个语音识别服务。'
   },
   'en-US': {
     'tray.tooltip': 'GODOT BOX',
@@ -168,6 +186,25 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     'spotlight.askAiDesc': 'Send this message to the AI assistant',
 
     'codex.historyLost': 'Codex no longer has this chat. This turn starts from scratch',
+    'codex.stopUnconfirmed':
+      'Codex may still be running. Check the result before submitting again.',
+
+    'sky.failed': 'It did not work after a few tries: {reason}',
+    'sky.computerDisabled': 'Enable computer viewing and control in Settings before starting Sky.',
+    'sky.unconfirmed': 'The editor action is unconfirmed. Check what changed before continuing.',
+    'sky.stuck': 'The interface did not respond after a few tries, so I stopped.',
+    'sky.tooLong': 'This took too many steps, so I stopped here. Please check the result so far.',
+    'sky.watchLost': 'I could not tell whether "{condition}" happened, so I stopped watching.',
+    'sky.noModel': 'No chat model is available. Add one in Settings → Models.',
+    'sky.modelGone': 'The provider for this model was removed. Please reopen Sky.',
+    'sky.sttDown':
+      'The speech recognition service is not running. Start it, or download the built-in speech recognition in Settings → Models.',
+    'sky.sttFallback':
+      'The speech recognition service is not running. Using the built-in recognition instead.',
+    'sky.noReply': 'The model did not respond. Please say it again.',
+    'sky.notReady': 'Sky is not ready yet.',
+    'sky.noStt':
+      'No speech recognition is available. Download the built-in model or choose a speech recognition service in Settings → Models.',
 
     'browser.openLinkInNewTab': 'Open link in new tab',
     'browser.openLinkInSystemBrowser': 'Open link in default browser',

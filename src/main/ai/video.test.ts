@@ -463,7 +463,7 @@ describe('ToAPIs 可灵 4.5 Preview', () => {
     const pending = generateVideo({ prompt: '月光', resolution: '480p', onSubmitted: submitted })
     await vi.advanceTimersByTimeAsync(11_000)
     const result = await pending
-    expect(submitted).toHaveBeenCalledWith(`${provider().id}:task_480p`)
+    expect(submitted).toHaveBeenCalledWith(`${provider().id}:task_480p`, 'relay-video')
     expect(result.draft).toEqual({
       token: `${provider().id}:${model}:task_480p`,
       expiresAt: 1893456000000
@@ -1023,10 +1023,15 @@ describe('两家共同的前置检查', () => {
 describe('串起来的 generateVideo', () => {
   it('走完两段并把用量带出来', async () => {
     vi.useFakeTimers()
-    const promise = generateVideo({ prompt: '猫' })
+    const onSubmitted = vi.fn()
+    const promise = generateVideo({ prompt: '猫', onSubmitted })
     await vi.advanceTimersByTimeAsync(11_000)
     const result = await promise
 
+    // 直连厂商也要在提交后立刻报任务号，不然用户按停止就找不回这条片子
+    expect(onSubmitted).toHaveBeenCalledOnce()
+    expect(onSubmitted.mock.calls[0][0]).toContain('cgt-20260414-abc')
+    expect(onSubmitted.mock.calls[0][1]).toBe('ark-video')
     expect(result.url).toBe('https://cdn/v.mp4')
     expect(result.usage).toBe(411300)
     expect(result.job.id).toBe('cgt-20260414-abc')

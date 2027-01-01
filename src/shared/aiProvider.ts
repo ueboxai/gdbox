@@ -1240,6 +1240,8 @@ export type ProbeErrorCode =
   | 'listHttpError'
   /** 接通了，但厂商回了个空列表 */
   | 'listEmpty'
+  /** 列表里有模型，但没有一个对得上这个来源的用途 */
+  | 'listNoneForKind'
   /** 界面上压根没有草稿可测。渲染层自己产生，不来自主进程 */
   | 'noDraft'
 

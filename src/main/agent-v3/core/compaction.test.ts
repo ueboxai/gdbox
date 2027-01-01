@@ -23,6 +23,7 @@ import {
   resetPrecompactionsForTest,
   UNREAL_BOX_COMPACTION
 } from './compaction'
+import { setAutoCompactSetting } from './autoCompactSetting'
 
 /**
  * pi 的消息形态：assistant / toolResult 的 content 必须是**块数组**。
@@ -107,9 +108,24 @@ describe('splitAtRecentBudget', () => {
 })
 
 describe('compactionThreshold', () => {
-  it('大窗口按八成五 —— 1M 窗口不该等到 98% 才压', () => {
-    expect(compactionThreshold(1_000_000)).toBe(850_000)
+  it('按八成五压，最多到 40 万', () => {
     expect(compactionThreshold(200_000)).toBe(170_000)
+    expect(compactionThreshold(400_000)).toBe(340_000)
+    expect(compactionThreshold(1_000_000)).toBe(400_000)
+    expect(compactionThreshold(2_000_000)).toBe(400_000)
+  })
+
+  it('用户改了阈值，压缩线和后台线当场跟着变', () => {
+    try {
+      setAutoCompactSetting(500_000)
+      expect(compactionThreshold(1_000_000)).toBe(500_000)
+      expect(Math.round(precompactionThreshold(1_000_000))).toBe(352_941)
+      setAutoCompactSetting(1_000_000)
+      expect(compactionThreshold(1_000_000)).toBe(850_000)
+      expect(precompactionThreshold(1_000_000)).toBe(600_000)
+    } finally {
+      setAutoCompactSetting(0)
+    }
   })
 
   it('8K 窗口下能压缩超过其保留预算的历史，同时让短会话正常开始', async () => {
@@ -658,6 +674,8 @@ describe('createAutoCompact —— 后台提前写摘要', () => {
   it('后台线在压缩线之前', () => {
     expect(precompactionThreshold(200_000)).toBe(120_000)
     expect(precompactionThreshold(200_000)).toBeLessThan(compactionThreshold(200_000))
+    // 压缩线封顶在 40 万时，后台线要跟着提前，留出写摘要的时间
+    expect(Math.round(precompactionThreshold(1_000_000))).toBe(282_353)
   })
 
   it('过了后台线：开始写摘要，但原样返回、不换上，只写一次', async () => {

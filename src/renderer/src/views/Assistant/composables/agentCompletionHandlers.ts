@@ -14,6 +14,7 @@ import { isUntitledChatTitle } from '../../../utils/untitledChat'
 import { retitleSession } from '../../../composables/sessionRetitle'
 import { shouldMarkTaskDone } from './sessionTaskDone'
 import { summarizeChanges } from './changeSummary'
+import { readWrapUp } from './agentTurnReport'
 import { loadToolRiskTable } from './toolRiskTable'
 
 function extractReferencedCitationIds(text: string): Set<string> {
@@ -427,13 +428,52 @@ export function createAgentCompletionHandlers(
       )
     }
 
-    if (finalText) {
-      // 列表里的预览给结果，不给开头那句「我先看看…」
-      chatStore.appendMessage(
-        targetChatSid,
-        finalReplyText(finalText, finalAgentProcess) || finalText
-      )
+    let userContent = ''
+    const targetMessagesAfterReplace = chatMsgStore.getMessages(targetChatSid)
+    const lastAssistantIndex = targetMessagesAfterReplace.findLastIndex(
+      (msg: ChatMessage) => msg.id === lastAssistant.id
+    )
+    for (let i = lastAssistantIndex - 1; i >= 0; i--) {
+      if (targetMessagesAfterReplace[i].role !== 'user') continue
+      const content = targetMessagesAfterReplace[i].content
+      if (typeof content === 'string') {
+        userContent = content
+      } else if (Array.isArray(content)) {
+        userContent = content
+          .filter((item: any) => item.type === 'text')
+          .map((item: any) => item.text)
+          .join('\n')
+      }
+      break
     }
+
+    // 预览和追问都看最终答复，避免拿开工时的解说来猜下一步。
+    const reply = finalText ? finalReplyText(finalText, finalAgentProcess) || finalText : ''
+    if (
+      userContent &&
+      reply &&
+      targetMessagesAfterReplace.at(-1)?.id === lastAssistant.id &&
+      aiConfigStore.followUpSuggestionsEnabled &&
+      !readWrapUp(finalAgentProcess)
+    ) {
+      void aiAPI
+        .getFollowUpSuggestions({
+          userMessage: userContent,
+          assistantMessage: reply.slice(-500)
+        })
+        .then((suggestions) => {
+          // 建议可能比下一条消息还晚。只写回仍在末尾的原回复。
+          if (
+            suggestions.length &&
+            aiConfigStore.followUpSuggestionsEnabled &&
+            chatMsgStore.getMessages(targetChatSid).at(-1)?.id === lastAssistant.id
+          ) {
+            chatMsgStore.setSuggestions(targetChatSid, lastAssistant.id, suggestions)
+          }
+        })
+    }
+
+    if (reply) chatStore.appendMessage(targetChatSid, reply)
 
     // 任务跑完时用户没在看这条对话：侧边栏点个蓝点，他回头才知道哪条出结果了
     if (shouldMarkTaskDone(route?.path || '', route?.query?.sid, targetChatSid)) {

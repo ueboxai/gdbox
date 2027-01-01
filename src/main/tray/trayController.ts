@@ -412,6 +412,8 @@ export function startTrayMenuController(tray: Tray, deps: TrayControllerDeps): v
   const handlers = {
     openMainWindow: () => deps.showMainWindow(),
     newSession: () => sendTrayAction({ type: 'new-session' }),
+    // 不把主窗口叫出来：Sky 就是给「人在 UE 里」用的
+    openSky: () => findMainWindow()?.webContents.send('sky:launch'),
     openSession: (sessionId: string) => sendTrayAction({ type: 'open-session', sessionId }),
     // 打开失败在函数里已经转成通知；真抛出来（通知 / 拉窗口挂了）也不能是
     // 没人管的 rejection —— 和下面 quit 一个待遇，记一行

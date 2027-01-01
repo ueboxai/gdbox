@@ -39,6 +39,11 @@ const editorScreenshotEnabled = computed({
   set: (value: boolean) => aiConfigStore.setEditorScreenshotEnabled(value)
 })
 
+const followUpSuggestionsEnabled = computed({
+  get: () => aiConfigStore.followUpSuggestionsEnabled,
+  set: (value: boolean) => aiConfigStore.setFollowUpSuggestionsEnabled(value)
+})
+
 /**
  * 每轮结束后自动重起标题。默认关 —— 它每轮都要多花一次轻量模型调用，
  * 而且侧边栏那一行会跟着改名。
@@ -316,6 +321,15 @@ watch(computerUseEnabled, async (enabled) => {
           四档下拉上选（只读 / 请求批准 / 帮我批准 / 完全访问权限）。一个全局布尔
           开关既表达不了四档，也说不清它管的到底是哪条对话。
         -->
+        <div class="setting-item">
+          <div class="setting-info">
+            <div class="setting-label">{{ $t('profile.ai.followUpSuggestions') }}</div>
+          </div>
+          <AppSwitch
+            v-model:checked="followUpSuggestionsEnabled"
+            :aria-label="$t('profile.ai.followUpSuggestions')"
+          />
+        </div>
         <div class="setting-item">
           <div class="setting-info">
             <div class="setting-label">{{ $t('profile.ai.autoRetitle') }}</div>

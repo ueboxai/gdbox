@@ -70,7 +70,8 @@ export type VoiceEvent =
    * 主进程让这边**自己念**这段话（见 `speakLocally`）。豆包等不到自己的音频时的退路；
    * `engine: 'tts'` 是 Box Plan 的播报，用语音合成角色念（见 `speakWithTts`）
    */
-  | { type: 'speak'; text: string; engine?: 'tts' }
+  | { type: 'speak'; text: string; engine?: 'tts'; append?: boolean }
+  | { type: 'speak-stop' }
   /** 一条播报发出去了，原话写进「语音助手」对话 */
   | { type: 'announced'; text: string }
   /** 替 Agent 问用户的那句念出去了 / 用户在界面上答掉了（主进程任务表发的） */
@@ -929,6 +930,8 @@ export function useRealtimeVoice(options: RealtimeVoiceOptions): RealtimeVoiceSt
   }
 
   let localUtterance: SpeechSynthesisUtterance | null = null
+  /** 接在正念的那句后面、还没轮到的 */
+  let localQueue: string[] = []
 
   /**
    * 用本机语音合成念一段话。
@@ -940,21 +943,36 @@ export function useRealtimeVoice(options: RealtimeVoiceOptions): RealtimeVoiceSt
    *
    * 念的期间：算「模型在说」（播报纪律不叠第二条进来）、球体按定值呼吸、
    * 回声门限按 `LOCAL_SPEECH_LEVEL` 设防。用户插话（`interrupted`）或挂断时掐掉。
+   *
+   * 默认顶掉正念的那条。`append` 是接在后面念：Sky 的回答一句一句送来，顶掉的话
+   * 用户只听得到最后一句。
    */
-  function speakLocally(text: string): void {
+  function speakLocally(text: string, append = false): void {
     const synth = window.speechSynthesis
     if (!synth) {
       console.warn('[Realtime Voice] 本机没有语音合成，这条播报只进了上下文:', text)
       return
     }
+    if (append && localUtterance) {
+      localQueue.push(text)
+      return
+    }
     stopLocalSpeech()
+    utter(synth, text)
+  }
 
+  function utter(synth: SpeechSynthesis, text: string): void {
     const utterance = new SpeechSynthesisUtterance(text)
     utterance.lang = 'zh-CN'
     const voice = synth.getVoices().find((item) => item.lang.toLowerCase().startsWith('zh'))
     if (voice) utterance.voice = voice
     const finish = (): void => {
       if (localUtterance !== utterance) return
+      const next = localQueue.shift()
+      if (next !== undefined) {
+        utter(synth, next)
+        return
+      }
       localUtterance = null
       outputLevel.value = 0
       if (!active.value) return
@@ -1041,6 +1059,7 @@ export function useRealtimeVoice(options: RealtimeVoiceOptions): RealtimeVoiceSt
   }
 
   function stopLocalSpeech(): void {
+    localQueue = []
     if (ttsSpeech) {
       const { requestId } = ttsSpeech
       ttsSpeech = null
@@ -1655,7 +1674,13 @@ export function useRealtimeVoice(options: RealtimeVoiceOptions): RealtimeVoiceSt
         break
       case 'speak':
         if (event.engine === 'tts') void speakWithTts(event.text)
-        else speakLocally(event.text)
+        else speakLocally(event.text, event.append)
+        break
+      case 'speak-stop':
+        if (!localSpeechActive()) break
+        stopLocalSpeech()
+        phase.value = 'listening'
+        reportFloor(reportedFloor.userSpeaking, pendingToolCalls > 0 || syncSpeaking())
         break
       case 'announced':
         options.onAnnouncement?.(event.text)

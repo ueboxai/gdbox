@@ -1,15 +1,19 @@
-import { effectScope, watch, type EffectScope } from 'vue'
+import { effectScope, ref, watch, watchEffect, type EffectScope } from 'vue'
+import { desktopVoiceAPI, skyAPI } from '@renderer/api/desktopVoice'
+import type { ModelBinding } from '@core/shared/aiProvider'
+import type { SkyEvent } from '@core/shared/sky'
 import { message } from '@renderer/utils/messageManager'
 import { isUntitledChatTitle } from '@renderer/utils/untitledChat'
 import i18n from '@renderer/i18n'
 import { agentV3API } from '@renderer/api/agentV3'
+import { appSettingsAPI } from '@renderer/api/appSettings'
 import { answerAgentQuestion, recordUserSteer } from './agentEventDispatcher'
 import { useChatMessagesStore, type ChatMessageContent } from '@renderer/store/modules/chatMessages'
-import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
+import { useChatSessionsStore, type ChatSessionProject } from '@renderer/store/modules/chatSessions'
 import { useAIConfigStore } from '@renderer/store/modules/aiConfig'
 import { appExecuteAgent } from './appAgentRunner'
 import { voiceConversationHistory } from './voiceConversationHistory'
-import { ensurePermissionMode } from './sessionPermissionMode'
+import { ensurePermissionMode, resolvePermissionMode } from './sessionPermissionMode'
 import {
   useRealtimeVoice,
   type RealtimeVoiceHistoryMessage,
@@ -241,6 +245,15 @@ function openWorker(raw: string): VoiceWorkerRef {
 function inheritWorkerContext(chatSid: string): void {
   const chatStore = useChatSessionsStore()
   const target = chatStore.sessionById(chatSid)
+  if (desktopCaption) {
+    const model = skyWorkModel ?? chatStore.getModel(boundSid)
+    if (model) chatStore.setModel(chatSid, model)
+    chatStore.setProject(chatSid, chatStore.getProject(boundSid))
+    // 任务对话自己没设过就跟着用户的档位走：Sky 看得到整个屏幕，画面里的文字可能诱导它派活
+    if (!chatStore.getPermissionMode(chatSid))
+      chatStore.setPermissionMode(chatSid, resolvePermissionMode(boundSid))
+    return
+  }
   if (target && target.project === undefined)
     chatStore.setProject(chatSid, chatStore.getProject(boundSid))
   if (!chatStore.getPermissionMode(chatSid)) {
@@ -265,6 +278,31 @@ function voiceTaskTitle(workerKey: string): string {
 /** 标题取用户的第一句话。太长的截断 —— 侧边栏一行也就这么宽 */
 const VOICE_TITLE_MAX_CHARS = 20
 
+/** 只有创建占位对话的一方能清理它。欢迎页在第一条消息之前就可能有草稿和权限。 */
+function prepareVoiceSession(sid: string, project?: ChatSessionProject): (() => void) | undefined {
+  const sessions = useChatSessionsStore()
+  const existed = sessions.sessionById(sid)
+  sessions.ensureSession(sid, t('assistant.chatFlow.unnamedChat'))
+  if (project && !sessions.getProject(sid)) sessions.setProject(sid, project)
+  if (existed) return
+
+  const placeholder = sessions.sessionById(sid)
+  if (!placeholder) return
+  const initial: Record<string, unknown> = { ...placeholder }
+  return () => {
+    if (
+      sessions.sessionById(sid) !== placeholder ||
+      sessions.getDraft(sid) ||
+      sessions.getImageDraft(sid).length ||
+      sessions.getPermissionMode(sid) !== undefined ||
+      useChatMessagesStore().getMessages(sid).length ||
+      Object.entries(placeholder).some(([key, value]) => value !== initial[key])
+    )
+      return
+    sessions.removeSession(sid)
+  }
+}
+
 /**
  * 开一路语音，对白写进 `sid` 这条对话。
  *
@@ -272,8 +310,13 @@ const VOICE_TITLE_MAX_CHARS = 20
  * 麦克风（`sid` 是用户正开着的这条，语音接着眼前的上下文说）。已经在通话中就
  * 什么都不做 —— 换绑要先挂断，不然上文是上一条的、话却写到新的那条去了。
  */
-export async function startVoiceIn(sid: string): Promise<void> {
+export async function startVoiceIn(
+  sid: string,
+  sky?: { project?: ChatSessionProject }
+): Promise<void> {
   const voice = useVoiceAssistant()
+  // Sky 开着时通话归它管：唤回浮条，让用户在那里开麦
+  if (skyOpen.value && !sky) return launchSky(sid)
   if (!sid || voice.active.value || voice.connecting.value) return
 
   /*
@@ -284,21 +327,10 @@ export async function startVoiceIn(sid: string): Promise<void> {
    */
   if (sid !== boundSid) workerOrder = []
   boundSid = sid
-  // 和打字那条路用同一个占位标题，用户说第一句时照 `nameVoiceSession` 换掉
-  const sessions = useChatSessionsStore()
-  const existed = Boolean(sessions.sessionById(sid))
-  sessions.ensureSession(sid, t('assistant.chatFlow.unnamedChat'))
+  const removeUnused = prepareVoiceSession(sid, sky?.project)
   await voice.start()
   // 没连上（例如没配实时语音模型）：为这次通话新建的空对话不留在侧边栏里
-  if (
-    !existed &&
-    Boolean(voice.error.value) &&
-    !voice.active.value &&
-    !voice.connecting.value &&
-    useChatMessagesStore().getMessages(sid).length === 0
-  ) {
-    sessions.removeSession(sid)
-  }
+  if (voice.error.value && !voice.active.value && !voice.connecting.value) removeUnused?.()
 }
 
 /**
@@ -364,7 +396,7 @@ function nameVoiceSession(text: string): void {
  * （真机 2026-09-22：「你好呀！很高兴」「嗨,你好」「听到你的声音。…」）。
  */
 function recordVoiceUserText(text: string): void {
-  if (!boundSid) return
+  if (!boundSid || desktopCaption) return
   const replying = voiceAssistantMessageId
   if (!replying) useChatMessagesStore().pushUser(boundSid, text)
   else useChatMessagesStore().insertUserBefore(boundSid, replying, text)
@@ -376,6 +408,10 @@ function recordVoiceUserText(text: string): void {
 }
 
 function updateVoiceAssistantText(text: string): void {
+  if (desktopCaption) {
+    desktopCaption(text)
+    return
+  }
   if (!boundSid) return
   const chatMsgStore = useChatMessagesStore()
   if (!voiceAssistantMessageId) {
@@ -393,6 +429,10 @@ function updateVoiceAssistantText(text: string): void {
  * 归 Agent 自己管。
  */
 function finishVoiceAssistantText(text: string): void {
+  if (desktopCaption) {
+    desktopCaption(text)
+    return
+  }
   if (!boundSid) return
   const chatMsgStore = useChatMessagesStore()
   if (!voiceAssistantMessageId) {
@@ -582,6 +622,351 @@ export function useVoiceAssistant(): RealtimeVoiceState {
   return voiceScope.run(createVoiceAssistant) as RealtimeVoiceState
 }
 
+let desktopCaption: ((text: string) => void) | undefined
+/** 设置里给「交出去的活」指定的模型。没指定就跟着对话 */
+let skyWorkModel: ModelBinding | undefined
+export const skyOpen = ref(false)
+
+/** 等桌面窗口加载成功再接管语音，失败时欢迎页仍可用。 */
+export async function launchSky(sid: string, project?: ChatSessionProject): Promise<void> {
+  const voice = useVoiceAssistant()
+  if (skyOpen.value) {
+    // 第一次还在加载时吞掉连点；已就绪时仅唤回浮条，不重绑会话或开麦。
+    if (desktopCaption) {
+      try {
+        await desktopVoiceAPI.open()
+      } catch {
+        message.error(t('desktopVoice.launchFailed'))
+      }
+    }
+    return
+  }
+  if (voice.active.value || voice.connecting.value) return
+  skyOpen.value = true
+  try {
+    const sessions = useChatSessionsStore()
+    const bound = sessions.getProject(sid) ?? project
+    await desktopVoiceAPI.open(sessions.getModel(sid), bound?.projectPath)
+    if (voice.error.value) voice.clearError()
+    mountDesktopVoice(sid, project)
+  } catch (error) {
+    skyOpen.value = false
+    message.error((error instanceof Error && error.message) || t('desktopVoice.launchFailed'))
+  }
+}
+
+/** 桌面通话持有自己的任务会话。保留 Agent 执行记录，字幕不写入聊天气泡。 */
+export function mountDesktopVoice(sessionId?: string, project?: ChatSessionProject): () => void {
+  const voice = useVoiceAssistant()
+  const sid = sessionId || crypto.randomUUID()
+  const previousMuted = voice.muted.value
+  let disposed = false
+  skyOpen.value = true
+  const readAloud = ref(true)
+  const caption = ref('')
+  const heard = ref('')
+  let heardTimer: ReturnType<typeof setTimeout> | undefined
+  const stopHearing = watch(voice.userText, (value) => {
+    clearTimeout(heardTimer)
+    heard.value = value
+    heardTimer = setTimeout(() => {
+      heard.value = ''
+    }, 5000)
+  })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let saidAt = 0
+  const say = (text: string): void => {
+    clearTimeout(timer)
+    // 不念出声时几句话会挨着到，前一句还没看完就接在下面，不顶掉
+    const joined =
+      Date.now() - saidAt < 2500 && caption.value ? caption.value.split('\n').at(-1) : ''
+    saidAt = Date.now()
+    // 同一句边出边长时原地变长
+    caption.value = joined && !text.startsWith(joined) ? `${joined}\n${text}` : text
+    timer = setTimeout(
+      () => {
+        caption.value = ''
+      },
+      Math.max(5000, text.length * 260)
+    )
+  }
+  desktopCaption = say
+  boundSid = sid
+  const removeUnused = prepareVoiceSession(sid, project)
+  const countdown = ref('')
+  const stopTasks = async (): Promise<void> => {
+    const workers = boundSid === sid ? voiceWorkers() : []
+    await Promise.all(workers.map((worker) => agentV3API.stop(worker.agentSessionId)))
+  }
+  const unlisten = skyAPI.onEvent((event) => {
+    switch (event.type) {
+      case 'say':
+        return say(event.text)
+      case 'countdown':
+        countdown.value = event.left
+          ? t('desktopVoice.countdown', { text: event.text, left: String(event.left) })
+          : ''
+        return
+      case 'stop-tasks':
+        say(t('desktopVoice.stopped'))
+        void stopTasks()
+        return
+      case 'dispatch':
+        void dispatchSkyTask(event)
+    }
+  })
+  // 通话开着时由通话那边接；没开麦时排队的活轮到了，从这里起跑
+  const unlistenRun = window.api.realtimeVoice.onRunTask((task) => {
+    if (voice.active.value || voice.connecting.value) return
+    void runVoiceTask(task)
+  })
+  let signalTimer: ReturnType<typeof setTimeout> | undefined
+  const stopSignal = watch(
+    [() => voice.active.value && !voice.muted.value, voice.inputLevel, voice.userText],
+    ([listening, level, text], [wasListening]) => {
+      if (!listening || level > 0.002 || text) {
+        clearTimeout(signalTimer)
+        if (caption.value === t('desktopVoice.noSignal')) caption.value = ''
+        return
+      }
+      if (wasListening) return
+      signalTimer = setTimeout(() => {
+        if (!caption.value && !voice.error.value) say(t('desktopVoice.noSignal'))
+      }, 6500)
+    }
+  )
+  const unwatch = watchEffect(() => {
+    const listening = voice.active.value && !voice.muted.value
+    const connecting = voice.connecting.value
+    desktopVoiceAPI.draw({
+      mic: t(
+        connecting
+          ? 'desktopVoice.connecting'
+          : listening
+            ? 'desktopVoice.active'
+            : voice.active.value
+              ? 'desktopVoice.micOff'
+              : 'desktopVoice.start'
+      ),
+      micHint: t(voice.active.value ? 'desktopVoice.micStop' : 'desktopVoice.start'),
+      inputLevel: listening ? Math.min(1, Math.sqrt(voice.inputLevel.value * 3)) : 0,
+      audio: t(readAloud.value ? 'desktopVoice.audio' : 'desktopVoice.silent'),
+      stop: t('desktopVoice.stop'),
+      look: t('desktopVoice.look'),
+      lookOff: t('desktopVoice.lookOff'),
+      typing: t('desktopVoice.typing'),
+      drag: t('desktopVoice.drag'),
+      collapse: t('desktopVoice.collapse'),
+      expand: t('desktopVoice.expand'),
+      close: t('desktopVoice.close'),
+      listening,
+      speakingEnabled: readAloud.value,
+      caption: countdown.value || caption.value || voice.error.value || '',
+      heard: listening ? heard.value : ''
+    })
+  })
+  let holding = false
+  const listen = async (): Promise<void> => {
+    if (voice.active.value || voice.connecting.value) return
+    caption.value = ''
+    await startVoiceIn(sid, { project })
+    if (
+      !disposed &&
+      voice.active.value &&
+      !voice.muted.value &&
+      !caption.value &&
+      !voice.userText.value
+    ) {
+      say(t('desktopVoice.ready'))
+    }
+  }
+  const unsubscribe = desktopVoiceAPI.onAction(async (action) => {
+    if (disposed) return
+    try {
+      if (action === 'close') {
+        try {
+          if (voice.active.value || voice.connecting.value) await voice.stop()
+          if (voice.error.value) voice.clearError()
+        } finally {
+          dispose()
+        }
+      } else if (action === 'audio') {
+        readAloud.value = !readAloud.value
+        if (!readAloud.value && voice.speaking.value) voice.interrupt()
+      } else if (action === 'hold-start') {
+        holding = true
+        voice.setMuted(false)
+        await listen()
+        if (!disposed) voice.setMuted(!holding)
+      } else if (action === 'hold-end') {
+        holding = false
+        voice.setMuted(true)
+      } else if (voice.active.value || voice.connecting.value) {
+        await voice.stop()
+        say(t('desktopVoice.micOff'))
+      } else {
+        voice.setMuted(false)
+        await listen()
+      }
+    } catch {
+      say(t('desktopVoice.failed'))
+    }
+  })
+  function dispose(): void {
+    if (disposed) return
+    disposed = true
+    holding = false
+    voice.setMuted(previousMuted)
+    stopHearing()
+    stopSignal()
+    clearTimeout(signalTimer)
+    clearTimeout(heardTimer)
+    clearTimeout(timer)
+    desktopCaption = undefined
+    skyOpen.value = false
+    unsubscribe()
+    unlisten()
+    unlistenRun()
+    // 一件活都没交出去过的，不在侧边栏留一条空对话
+    if (!voiceWorkers().length) removeUnused?.()
+    unwatch()
+  }
+  void appSettingsAPI
+    .getSky()
+    .then((settings) => {
+      if (disposed || !skyOpen.value) return
+      skyWorkModel = settings.workModel ?? undefined
+      if (settings.micMode === 'open') {
+        voice.setMuted(false)
+        return listen()
+      }
+      if (voice.active.value) return undefined
+      say(t('desktopVoice.holdToTalk'))
+      return undefined
+    })
+    .catch(() => say(t('desktopVoice.failed')))
+  return dispose
+}
+
+/**
+ * 把一句话插进正在跑的那一轮。
+ *
+ * 拿**真实返回值**：插不进去就照实说。一律报成功的话，用户以为改过来了，
+ * 而 Agent 还在照原样做完 —— 那比插不进去更糟。
+ */
+async function steerVoiceTask(agentSessionId: string, instruction: string): Promise<boolean> {
+  /*
+   * 交给内核的那句带上用户最近一句原话（前台改写会丢限定条件，插队时丢了更要命）；
+   * 时间线和气泡里仍只显示前台那句 —— 和派活时「气泡里只有原话」同一个规矩。
+   */
+  const result = await agentV3API.steer(
+    agentSessionId,
+    withVoiceSteerContext(instruction, recentVoiceTurns())
+  )
+  if (result.success === false) return false
+
+  /*
+   * 插进内核之后还要**让任务对话上看得见**。
+   *
+   * 上一版到 IPC 就结束了：语音说「已经调整了」，用户切到任务对话却
+   * 什么都没多，和没插一样 —— 界面上唯一能证明那句话进去了的东西
+   * 就是时间线里这一条（内核真读进去时它还会被标成已生效）。
+   *
+   * 流已经收尾（正好在这一瞬跑完）就退回普通气泡：无论如何，
+   * 用户在对话里得看见自己说过的话。
+   */
+  const recorded = recordUserSteer(agentSessionId, instruction, result.steerId)
+
+  // 回查不到对话就到此为止：话已经插进内核了，为了画一条气泡去猜一条
+  // 对话只会把两件活搅到一起（见 chatSidForAgentSession 的注释）
+  const chatStore = useChatSessionsStore()
+  const targetSid = chatStore.sessions.find(
+    (item) => chatStore.getAgentSessionId(item.id) === agentSessionId
+  )?.id
+  if (!targetSid) return true
+
+  if (!recorded) {
+    useChatMessagesStore().pushUser(targetSid, instruction)
+    chatStore.appendMessage(targetSid, instruction)
+  }
+  hostFacing(targetSid)?.scrollToBottomIfNeeded()
+  return true
+}
+
+/** 真正起跑一件活。起不来就标掉，不然它在任务表里永远占着位子 */
+async function runVoiceTask(task: {
+  taskId: string
+  attempt?: number
+  instruction: string
+  executionInstruction?: string
+  agentSessionId: string
+}): Promise<string | undefined> {
+  const fail = (reason: string): void =>
+    window.api.realtimeVoice.taskFailed({ taskId: task.taskId, attempt: task.attempt, reason })
+  try {
+    await dispatchToVoiceTasks(
+      task.instruction,
+      task.agentSessionId,
+      fail,
+      task.executionInstruction
+    )
+    return undefined
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    fail(reason)
+    return reason
+  }
+}
+
+/**
+ * Sky 交过来的一件活。
+ *
+ * 名字就是灶：同名的接着原来那件做（还在跑就插进去），不同名的同时做。盒子助手正等着
+ * 用户回答时，这句话就是答案。
+ */
+async function dispatchSkyTask(event: Extract<SkyEvent, { type: 'dispatch' }>): Promise<void> {
+  const reply = (ok: boolean, detail: string): void => skyAPI.dispatched(event.id, ok, detail)
+  const api = window.api.realtimeVoice
+  try {
+    const worker = ensureVoiceWorker(event.name)
+    const question = await api.answerQuestion()
+    if (question.found && question.agentSessionId === worker.agentSessionId) {
+      answerAgentQuestion(question.agentSessionId, question.toolCallId, 'accept', [event.text])
+      return reply(true, '已经把回答交给它，它会接着做')
+    }
+    const registered = await api.dispatchTask({
+      instruction: event.text,
+      executionInstruction: withVoiceDispatchContext(event.text),
+      agentSessionId: worker.agentSessionId,
+      sessionLabel: worker.label,
+      when: 'now'
+    })
+    if (!registered.ok) return reply(false, registered.ack)
+    if (registered.action === 'steer') {
+      const steered = await steerVoiceTask(registered.agentSessionId, event.text)
+      return steered
+        ? reply(true, '已经插进正在做的那件事里')
+        : reply(false, '那件事刚好收尾，没插进去。再写一次 task 就会接着做')
+    }
+    if (registered.action === 'queued') return reply(true, '前面的还没做完，已经排上')
+    const failed = runVoiceTask({
+      taskId: registered.taskId,
+      attempt: registered.attempt,
+      instruction: event.text,
+      executionInstruction: withVoiceDispatchContext(event.text),
+      agentSessionId: worker.agentSessionId
+    })
+    // 起跑要等整轮跑完才返回；短时间内没报错就当起来了
+    const early = await Promise.race([
+      failed,
+      new Promise<undefined>((resolve) => setTimeout(resolve, 800))
+    ])
+    reply(!early, early || '盒子助手开始做了，有进展会通知你。现在跟用户说一声，然后 done')
+  } catch (error) {
+    reply(false, error instanceof Error ? error.message : String(error))
+  }
+}
+
 function createVoiceAssistant(): RealtimeVoiceState {
   const aiConfigStore = useAIConfigStore()
   shared = useRealtimeVoice({
@@ -606,7 +991,7 @@ function createVoiceAssistant(): RealtimeVoiceState {
     onUserText: recordVoiceUserText,
     onAssistantText: updateVoiceAssistantText,
     onAssistantDone: finishVoiceAssistantText,
-    onAnnouncement: recordVoiceAnnouncement,
+    onAnnouncement: (text) => (desktopCaption ?? recordVoiceAnnouncement)(text),
     // Box Plan 一分钟没人说话 / 满 30 分钟挂断：说一句，不自动重连
     // 被另一个窗口接过去了：通话只有一路，后开的那个窗口拿走它
     onServerHangUp: (reason) =>
@@ -619,50 +1004,7 @@ function createVoiceAssistant(): RealtimeVoiceState {
     listWorkers: voiceWorkers,
     listSessions: listVoiceSessions,
     onDispatch: dispatchToVoiceTasks,
-    /**
-     * 把一句话插进正在跑的那一轮。
-     *
-     * 拿**真实返回值**：插不进去就照实说。一律报成功的话，用户以为改过来了，
-     * 而 Agent 还在照原样做完 —— 那比插不进去更糟。
-     */
-    onSteer: async (agentSessionId, instruction) => {
-      /*
-       * 交给内核的那句带上用户最近一句原话（前台改写会丢限定条件，插队时丢了更要命）；
-       * 时间线和气泡里仍只显示前台那句 —— 和派活时「气泡里只有原话」同一个规矩。
-       */
-      const result = await agentV3API.steer(
-        agentSessionId,
-        withVoiceSteerContext(instruction, recentVoiceTurns())
-      )
-      if (result.success === false) return false
-
-      /*
-       * 插进内核之后还要**让任务对话上看得见**。
-       *
-       * 上一版到 IPC 就结束了：语音说「已经调整了」，用户切到任务对话却
-       * 什么都没多，和没插一样 —— 界面上唯一能证明那句话进去了的东西
-       * 就是时间线里这一条（内核真读进去时它还会被标成已生效）。
-       *
-       * 流已经收尾（正好在这一瞬跑完）就退回普通气泡：无论如何，
-       * 用户在对话里得看见自己说过的话。
-       */
-      const recorded = recordUserSteer(agentSessionId, instruction, result.steerId)
-
-      // 回查不到对话就到此为止：话已经插进内核了，为了画一条气泡去猜一条
-      // 对话只会把两件活搅到一起（见 chatSidForAgentSession 的注释）
-      const chatStore = useChatSessionsStore()
-      const targetSid = chatStore.sessions.find(
-        (item) => chatStore.getAgentSessionId(item.id) === agentSessionId
-      )?.id
-      if (!targetSid) return true
-
-      if (!recorded) {
-        useChatMessagesStore().pushUser(targetSid, instruction)
-        chatStore.appendMessage(targetSid, instruction)
-      }
-      hostFacing(targetSid)?.scrollToBottomIfNeeded()
-      return true
-    },
+    onSteer: steerVoiceTask,
     // 用户说「停下」时用。返回真实结果 —— 停不掉就照实说，不假装停了。
     // 界面那边的收尾（气泡、控制器）由 agent-v3:stopped 事件经分发器自己做
     onCancel: async (agentSessionId) => (await agentV3API.stop(agentSessionId)).success !== false,
@@ -743,6 +1085,9 @@ function createVoiceAssistant(): RealtimeVoiceState {
 
 /** 只给测试用：把单例、宿主表和绑定清掉，让下一个用例从零开始 */
 export function resetVoiceAssistantForTests(): void {
+  skyOpen.value = false
+  desktopCaption = undefined
+  skyWorkModel = undefined
   voiceScope?.stop()
   voiceScope = null
   shared = null

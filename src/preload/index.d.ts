@@ -1585,9 +1585,10 @@ declare global {
       onProjectsChanged: (callback: (projects: ConnectedProject[]) => void) => () => void
     }
     ai: {
+      /** `refused`：模型拒绝了这次请求，换用户绑过的其他模型也没成 */
       chatCompletion: (
         args: unknown
-      ) => Promise<{ success: boolean; data?: unknown; error?: string }>
+      ) => Promise<{ success: boolean; data?: unknown; error?: string; refused?: boolean }>
       /** 这个角色实际会用哪个模型、窗口多大。没配模型时返回保守缺省值 */
       modelLimits: (args?: { role?: string; level?: string }) => Promise<{
         success: boolean
@@ -2028,8 +2029,38 @@ declare global {
         handler: (events: import('../shared/workstation').WorkstationEvent[]) => void
       ) => () => void
     }
+    sky: {
+      onEvent: (handler: (event: import('../shared/sky').SkyEvent) => void) => () => void
+      /** 全局快捷键或托盘要打开 Sky */
+      onLaunch: (handler: () => void) => () => void
+      dispatched: (id: number, ok: boolean, detail: string) => void
+      memory: () => Promise<{
+        success: boolean
+        data: import('../shared/sky').SkyMemoryView
+        error?: string
+      }>
+      /** 改成空的就是删掉 */
+      editMemory: (
+        id: string,
+        text: string
+      ) => Promise<{ success: boolean; data: undefined; error?: string }>
+      clearMemory: () => Promise<{ success: boolean; data: undefined; error?: string }>
+      forgetRoutine: (
+        name: string,
+        project?: string
+      ) => Promise<{ success: boolean; data: boolean; error?: string }>
+    }
     /** 实时语音连接。密钥只在主进程，渲染层只负责麦克风与喇叭 */
     realtimeVoice: {
+      desktopEnabled: boolean
+      openDesktop: (
+        model?: { providerId: string; modelId: string },
+        projectPath?: string
+      ) => Promise<{ success: boolean; data: null; error?: string }>
+      desktopView: (view: import('../shared/voiceOverlay').VoiceOverlayView) => void
+      onDesktopAction: (
+        handler: (action: import('../shared/voiceOverlay').VoiceOverlayCommand) => void
+      ) => () => void
       /** 上行采样率。开会话之前问，麦克风要赶在连接之前开起来攒首字 */
       audioSpec: () => Promise<
         { ok: true; inputSampleRate: number; outputSampleRate: number } | { ok: false }
@@ -2060,10 +2091,10 @@ declare global {
         | { ok: false; reason: 'unconfigured' | 'failed'; error: string }
       >
       /** 「按住说话」松手了：别等静音判停，现在就转写 */
-      commitAudio: () => Promise<{ ok: true }>
-      stop: () => Promise<{ ok: true }>
+      commitAudio: (connectionId: number) => Promise<{ ok: true }>
+      stop: (connectionId?: number) => Promise<{ ok: true }>
       playbackReady: (connectionId: number) => void
-      sendAudio: (base64: string) => void
+      sendAudio: (base64: string, connectionId?: number) => void
       sendText: (text: string) => void
       /** 防冷场开关（偏好设置 → 语音助手） */
       setAntiSilence: (enabled: boolean) => void
@@ -2198,6 +2229,7 @@ declare global {
       released: () => void
       onToggle: (handler: () => void) => () => void
       onHold: (handler: () => void) => () => void
+      onHidden: (handler: () => void) => () => void
     }
     /**
      * 视觉识别 API
@@ -2572,6 +2604,8 @@ declare global {
         agentPersistentAutoResume: boolean
         /** 目标模式最多迭代几轮，范围见 `shared/goalRounds.ts` */
         agentGoalMaxRounds: number
+        /** 上下文到多少 token 自动压缩，0 是「自动」，选项见 `shared/autoCompact.ts` */
+        agentAutoCompactTokens: number
         /** 全量模式下关掉的工具名 */
         agentDisabledTools: string[]
         /** 审批卡片上点过「以后都允许」的工具名 */
@@ -2591,6 +2625,7 @@ declare global {
         agentBrowserAllowLocalNetwork: boolean
         /** 允不允许 agent 操作电脑上的其他程序，默认开 */
         agentComputerUseEnabled: boolean
+        sky: import('../shared/sky').SkySettings
         /** 设置「模型」页用精简还是高级界面，默认精简 */
         modelConfigMode: 'simple' | 'advanced'
         /** 语音输入的纠错词表 */
@@ -2607,6 +2642,7 @@ declare global {
         agentToolSearchEnabled?: boolean
         agentPersistentAutoResume?: boolean
         agentGoalMaxRounds?: number
+        agentAutoCompactTokens?: number
         agentDisabledTools?: string[]
         agentAlwaysAllowedTools?: string[]
         agentResidentTools?: Record<string, boolean>
@@ -2619,6 +2655,7 @@ declare global {
         assetCrossVaultSearch?: boolean
         agentBrowserAllowLocalNetwork?: boolean
         agentComputerUseEnabled?: boolean
+        sky?: Partial<import('../shared/sky').SkySettings>
         modelConfigMode?: 'simple' | 'advanced'
         speechTerms?: SpeechTerm[]
         speechGodotTerms?: boolean
@@ -2932,6 +2969,8 @@ declare global {
         /** 按码拒绝（如 SESSION_BUSY）时带，渲染层查文案用；error 原文始终保留给日志 */
         code?: AgentStartRejectionCode
         error?: string
+        /** 已通过运行中错误事件收尾，仍须等 released 才能发送下一条。 */
+        pendingStop?: boolean
         modelId?: string
         providerId?: string
         toolCount?: number
@@ -2954,6 +2993,8 @@ declare global {
         /** 按码拒绝（如 SESSION_BUSY）时带，渲染层查文案用；error 原文始终保留给日志 */
         code?: AgentStartRejectionCode
         error?: string
+        /** 同 execute，停止未确认时会话仍被占用。 */
+        pendingStop?: boolean
         restoredMessages?: number
       }>
       /**
@@ -3032,6 +3073,7 @@ declare global {
        */
       stop: (args: {
         sessionId: string
+        pendingOnly?: boolean
       }) => Promise<{ success: boolean; drained?: boolean; error?: string }>
       /** 当前被 agent 独占的资产。界面上那个「AI 锁定了 N 个资产」读它 */
       locks: () => Promise<{

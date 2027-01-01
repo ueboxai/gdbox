@@ -406,8 +406,8 @@ export function modelFromListItem(
 /**
  * 只留这个来源用途对得上的模型（#15：对话来源一键导入混进了生图模型）。
  *
- * 对话来源严格只留对话模型。生图、向量、重排来源按名字认不全（Kolors、各家自起的名字），
- * 一个都认不出时整张表照旧给出，让用户自己删，免得把能用的全滤掉。
+ * 一个都对不上就回空，由调用方提示用户手填模型 ID。不能退回整张表：中转站的表里
+ * 上百个对话模型会全进生图来源，用户只能一个个删。
  */
 export function keepForKind<T extends { id?: unknown; supported_endpoint_types?: unknown }>(
   items: T[],
@@ -415,10 +415,8 @@ export function keepForKind<T extends { id?: unknown; supported_endpoint_types?:
 ): T[] {
   const category = (item: T): string =>
     listedModelCategory(String(item?.id ?? ''), item?.supported_endpoint_types)
-  if (kind === 'chat') return items.filter((item) => category(item) === 'chat')
-  if (kind !== 'image' && kind !== 'embedding' && kind !== 'rerank') return items
-  const matched = items.filter((item) => category(item) === kind)
-  return matched.length > 0 ? matched : items
+  if (kind !== 'chat' && kind !== 'image' && kind !== 'embedding' && kind !== 'rerank') return items
+  return items.filter((item) => category(item) === kind)
 }
 
 async function fetchModelList(
@@ -435,13 +433,14 @@ async function fetchModelList(
     const payload = (await response.json()) as {
       data?: Array<{ id?: unknown; box_spec?: unknown; supported_endpoint_types?: unknown }>
     }
-    const models = keepForKind(payload.data || [], kind)
+    const listed = payload.data || []
+    const models = keepForKind(listed, kind)
       .map(modelFromListItem)
       .filter((model): model is ModelConfig => model !== null)
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 
     if (models.length === 0) {
-      return { ok: false, error: { code: 'listEmpty' } }
+      return { ok: false, error: { code: listed.length > 0 ? 'listNoneForKind' : 'listEmpty' } }
     }
     return { ok: true, models }
   } catch (error) {

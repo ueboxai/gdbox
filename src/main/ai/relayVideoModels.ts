@@ -83,6 +83,7 @@ const seed = {
 } as const
 const seedPro = { ...seed, refs: 30, videos: 10, audios: 10, edit: true, extend: true }
 const seedFlash = { ...seedPro, refs: 10, videos: 5, audios: 5 }
+const seedExtFlash = { refs: 10, videos: 5, audios: 5, ratios: cinema } as const
 const wan = {
   frames: 'either',
   refs: 50,
@@ -185,6 +186,17 @@ export const RELAY_VIDEO_MODELS: readonly RelayVideoModel[] = [
     audios: 10,
     ratios: standard
   }),
+  // 这三个没有单独的文档页：分辨率、时长、比例取自站点 /api/pricing 的 param_schema，
+  // 素材数量按同系列非 ext 型号，字段写法按 seedance-2.5-ext 的文档。
+  // 2.6-ext 标了首尾帧，但没写怎么传，先不开放。
+  ...models('seedance-2.5-flash-ext', 'seedanceExt', 4, 30, sd, seedExtFlash),
+  ...models('seedance-2.6-ext', 'seedanceExt', 4, 30, ultra, {
+    refs: 30,
+    videos: 10,
+    audios: 10,
+    ratios: cinema
+  }),
+  ...models('seedance-2.6-flash-ext', 'seedanceExt', 4, 30, full, seedExtFlash),
   ...models('happywan', 'happywan', 2, 45, full, wan),
   ...models('happywan-prime', 'happywan', 2, 45, [...full, '4k'], wan),
   ...models('happyhorse-1.1 happyhorse-1.0', 'happyhorse', 3, 15, hd, {
@@ -276,6 +288,15 @@ export const RELAY_VIDEO_MODELS: readonly RelayVideoModel[] = [
     refs: 10,
     videos: 5,
     audios: 5,
+    audio: true,
+    seed: true,
+    ratios: cinema
+  }),
+  ...models('magi-2.5', 'magi', 4, 30, ['1080p'], {
+    frames: 'pair',
+    refs: 50,
+    videos: 10,
+    audios: 10,
     audio: true,
     seed: true,
     ratios: cinema

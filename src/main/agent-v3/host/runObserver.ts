@@ -127,7 +127,7 @@ export type AgentRunSignal =
 const APPROVAL_DETAIL_LIMIT = 2000
 
 /**
- * 从参数里取审批要给人看的内容。命令给全文：截成一行的话，后半句是什么就看不见了。
+ * 从参数里取审批要给人看的内容。命令和脚本给全文：截成一行的话，后半句是什么就看不见了。
  * 截断时明说，不能让人以为看到的就是全部。
  */
 export function describeApproval(args: unknown): {
@@ -136,9 +136,9 @@ export function describeApproval(args: unknown): {
   reason?: string
 } {
   if (!args || typeof args !== 'object') return {}
-  const { command, path, cwd, reason, ...rest } = args as Record<string, unknown>
+  const { command, script, code, path, cwd, reason, ...rest } = args as Record<string, unknown>
   const why = typeof reason === 'string' && reason.trim() ? { reason: reason.trim() } : {}
-  const full = [command, path].find(
+  const full = [command, script, code, path].find(
     (value): value is string => typeof value === 'string' && value.trim() !== ''
   )
   // 说不出主语的工具把参数原样给出来：只有一个工具名，人在外面就是盲批

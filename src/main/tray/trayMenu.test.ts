@@ -23,6 +23,7 @@ function handlers(): TrayMenuHandlers {
   return {
     openMainWindow: vi.fn(),
     newSession: vi.fn(),
+    openSky: vi.fn(),
     openSession: vi.fn(),
     openProject: vi.fn(),
     quit: vi.fn()
@@ -60,6 +61,7 @@ describe('托盘菜单模板', () => {
 
     expect(labels(items)).toEqual([
       'tray.newChat',
+      'Sky',
       '---',
       'tray.recentChats',
       '会话一',
@@ -92,7 +94,7 @@ describe('托盘菜单模板', () => {
   it('两组都空：新对话 + 沉底的打开/退出和一条分隔线', () => {
     const items = buildTrayMenuTemplate(state(), handlers(), t)
 
-    expect(labels(items)).toEqual(['tray.newChat', '---', 'tray.open', 'tray.quit'])
+    expect(labels(items)).toEqual(['tray.newChat', 'Sky', '---', 'tray.open', 'tray.quit'])
   })
 
   it('只有最近项目：分隔线不多不少', () => {
@@ -100,6 +102,7 @@ describe('托盘菜单模板', () => {
 
     expect(labels(items)).toEqual([
       'tray.newChat',
+      'Sky',
       '---',
       'tray.recentProjects',
       'DemoProject',
@@ -118,6 +121,7 @@ describe('托盘菜单模板', () => {
 
     expect(labels(items)).toEqual([
       'tray.newChat',
+      'Sky',
       '---',
       'tray.recentChats',
       'a',
@@ -144,7 +148,7 @@ describe('托盘菜单模板', () => {
       t
     )
 
-    expect(items[3].label).toBe(`${'x'.repeat(30)}…`)
+    expect(items[4].label).toBe(`${'x'.repeat(30)}…`)
   })
 
   it('标签里的 & 转义成 &&，不然 Windows 把它吃成助记符', () => {
@@ -154,7 +158,7 @@ describe('托盘菜单模板', () => {
       t
     )
 
-    expect(items[3].label).toBe('R&&D')
+    expect(items[4].label).toBe('R&&D')
   })
 
   it('截断发生在转义之前：末尾的 && 不会被劈成半个转义', () => {
@@ -166,7 +170,7 @@ describe('托盘菜单模板', () => {
       t
     )
 
-    expect(items[3].label).toBe(`${'x'.repeat(29)}&&…`)
+    expect(items[4].label).toBe(`${'x'.repeat(29)}&&…`)
   })
 
   it('截断按码点不按码元：emoji 不会被劈成半个代理对', () => {
@@ -178,7 +182,7 @@ describe('托盘菜单模板', () => {
       t
     )
 
-    expect(items[3].label).toBe(`${'x'.repeat(29)}🚀…`)
+    expect(items[4].label).toBe(`${'x'.repeat(29)}🚀…`)
   })
 
   it('运行中的工程标「运行中」并禁点', () => {
@@ -188,7 +192,7 @@ describe('托盘菜单模板', () => {
       t
     )
 
-    const entry = items[3]
+    const entry = items[4]
     expect(entry.label).toBe('tray.running(DemoProject)')
     expect(entry.enabled).toBe(false)
   })
@@ -203,7 +207,7 @@ describe('托盘菜单模板', () => {
       realish
     )
 
-    const entry = items[3]
+    const entry = items[4]
     expect(entry.label).toBe(`${'x'.repeat(30)}…（运行中）`)
     expect(entry.enabled).toBe(false)
   })
@@ -215,7 +219,7 @@ describe('托盘菜单模板', () => {
       t
     )
 
-    const entry = items[3]
+    const entry = items[4]
     expect(entry.label).toBe('tray.launching(DemoProject)')
     expect(entry.enabled).toBe(false)
   })
@@ -229,7 +233,7 @@ describe('托盘菜单模板', () => {
       realish
     )
 
-    const entry = items[3]
+    const entry = items[4]
     expect(entry.label).toBe(`${'x'.repeat(30)}…（启动中）`)
     expect(entry.enabled).toBe(false)
   })
@@ -241,7 +245,7 @@ describe('托盘菜单模板', () => {
       t
     )
 
-    const entry = items[3]
+    const entry = items[4]
     expect(entry.label).toBe('tray.running(DemoProject)')
     expect(entry.enabled).toBe(false)
   })
@@ -254,7 +258,7 @@ describe('托盘菜单模板', () => {
       t
     )
 
-    const entry = items[3]
+    const entry = items[4]
     // @ts-expect-error 菜单项 click 是 Electron 的签名，测试直接调
     entry.click()
     expect(h.openSession).toHaveBeenCalledWith('sid-42')
@@ -265,24 +269,27 @@ describe('托盘菜单模板', () => {
     const p = project({ originPath: 'D:/X/X.uproject' })
     const items = buildTrayMenuTemplate(state({ recentProjects: [p] }), h, t)
 
-    const entry = items[3]
+    const entry = items[4]
     // @ts-expect-error 菜单项 click 是 Electron 的签名，测试里无参直接调
     entry.click()
     expect(h.openProject).toHaveBeenCalledWith(p)
   })
 
-  it('打开 / 新对话 / 退出各自回到对应回调', () => {
+  it('打开 / 新对话 / Sky / 退出各自回到对应回调', () => {
     const h = handlers()
     const items = buildTrayMenuTemplate(state(), h, t)
 
     // @ts-expect-error 菜单项 click 是 Electron 的签名，测试里无参直接调
     items[0].click()
     // @ts-expect-error 菜单项 click 是 Electron 的签名，测试里无参直接调
-    items[2].click()
+    items[1].click()
     // @ts-expect-error 菜单项 click 是 Electron 的签名，测试里无参直接调
     items[3].click()
+    // @ts-expect-error 菜单项 click 是 Electron 的签名，测试里无参直接调
+    items[4].click()
 
     expect(h.newSession).toHaveBeenCalledTimes(1)
+    expect(h.openSky).toHaveBeenCalledTimes(1)
     expect(h.openMainWindow).toHaveBeenCalledTimes(1)
     expect(h.quit).toHaveBeenCalledTimes(1)
   })

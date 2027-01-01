@@ -148,6 +148,10 @@ describe('describeApproval', () => {
       detail: 'git add .\ngit push --force',
       cwd: 'H:\\Game'
     })
+    const script =
+      'import unreal\n# 整理资产\nunreal.EditorAssetLibrary.delete_directory("/Game/Old")'
+    expect(describeApproval({ script, target: '/Game' })).toEqual({ detail: script })
+    expect(describeApproval({ code: script })).toEqual({ detail: script })
     expect(describeApproval({ path: '/Game/Foo' })).toEqual({ detail: '/Game/Foo' })
     expect(describeApproval(undefined)).toEqual({})
   })

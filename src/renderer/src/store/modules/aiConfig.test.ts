@@ -55,6 +55,30 @@ it('默认即时插话，保留排队偏好，重置后恢复插话', () => {
   expect(store.followUpBehavior).toBe('steer')
 })
 
+describe('followUpSuggestionsEnabled', () => {
+  function store(): ReturnType<typeof useAIConfigStore> {
+    setActivePinia(createPinia())
+    return useAIConfigStore()
+  }
+
+  it('新用户默认开启智能追加提问', () => {
+    expect(store().followUpSuggestionsEnabled).toBe(true)
+  })
+
+  it('用户明确关闭后保持关闭', () => {
+    const s = store()
+    s.setFollowUpSuggestionsEnabled(false)
+    expect(s.followUpSuggestionsEnabled).toBe(false)
+  })
+
+  it('重置配置后恢复默认开启', () => {
+    const s = store()
+    s.setFollowUpSuggestionsEnabled(false)
+    s.resetConfig()
+    expect(s.followUpSuggestionsEnabled).toBe(true)
+  })
+})
+
 describe('autoRetitleEnabled', () => {
   function store(): ReturnType<typeof useAIConfigStore> {
     setActivePinia(createPinia())

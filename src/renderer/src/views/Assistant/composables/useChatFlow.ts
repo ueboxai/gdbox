@@ -176,8 +176,8 @@ export function useChatFlow(params: UseChatFlowParams) {
       )
 
       const params: Parameters<typeof aiAPI.generateImage>[0] = {
+        // 不指定大小档位：有的中转型号没有 1K，指定了整次会被拒
         prompt,
-        imageSize: '1K',
         aspectRatio: '1:1',
         // 存成文件、消息里只放短路径：base64 塞进正文会超出 markdown 渲染上限，满屏乱码
         saveToLibrary: true

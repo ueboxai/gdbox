@@ -286,3 +286,37 @@ describe('即时插话', () => {
     task.release('late')
   })
 })
+
+describe('付费工具失败后插话重试', () => {
+  it.each([
+    ['提交前失败的可以用相同参数再来一次', false, 2],
+    ['已经发给厂商的继续拦下', true, 1]
+  ])('%s', async (_, sent, runs) => {
+    let attempts = 0
+    const tool = defineTool({
+      name: 'generate_image',
+      namespace: 'aigc',
+      description: 'generate_image',
+      input: z.object({}),
+      tracksSubmission: true,
+      execute: async (_args, ctx) => {
+        if (++attempts > 1) return { text: '出图了' }
+        if (sent) ctx.markSubmission?.(true)
+        throw new Error('失败')
+      }
+    })
+    const { agent, steer, faux, inputs } = setup([tool])
+    faux.setResponses([
+      call('generate_image', 'one'),
+      () => {
+        steer('再试一次')
+        return fauxAssistantMessage('旧回答')
+      },
+      call('generate_image', 'two'),
+      fauxAssistantMessage('完成')
+    ])
+    await agent.prompt('画图')
+    expect(attempts).toBe(runs)
+    expect(inputs.at(-1)).toContain(sent ? '相同请求已执行过' : '出图了')
+  })
+})

@@ -12,14 +12,19 @@ import { app, ipcMain } from 'electron'
 import { isCodexHarness, type CodexHarnessModel } from '../../shared/codexHarness'
 import { CODEX_EFFORTS } from '../../shared/thinkingLevels'
 import type { AgentStartRejectionCode, SteerRejectionCode } from '../../shared/agentRunRejection'
-import { mcpServerStatus } from '../agent-v3/capabilities/mcp'
+import { mcpServerStatus, mcpServerTool } from '../agent-v3/capabilities/mcp'
 import { hostUrl, readHostSettings } from '../agent-v3/capabilities/mcp/hostStore'
-import { PROJECT_HEADER } from '../agent-v3/capabilities/mcp/McpServerHost'
-import type { EditorSnapshot } from '../agent-v3/core/editorSnapshot'
+import { createApprovalGate } from '../agent-v3/core/approval'
+import { snapshotMatchesScope, type EditorSnapshot } from '../agent-v3/core/editorSnapshot'
 import { parseGoalCommand } from '../agent-v3/core/goalLoop'
 import { formatAttachmentBlock, savePromptAttachments } from '../agent-v3/core/promptAttachments'
 import { describePromptMedia, type PromptMediaFile } from '../agent-v3/core/promptMedia'
 import { isUserAbort } from '../agent-v3/core/resume'
+import {
+  getSessionBinding,
+  hasSessionBinding,
+  withBindingWrite
+} from '../agent-v3/core/sessionBinding'
 import {
   loadExecutionOptions,
   saveExecutionOptions
@@ -67,19 +72,10 @@ async function workingDirectory(scope: SessionProjectScope): Promise<string> {
   return dir
 }
 
-async function boxMcp(
-  scope: SessionProjectScope
-): Promise<{ url: string; headers: Record<string, string> } | undefined> {
+async function boxMcp(): Promise<{ url: string; headers: Record<string, string> } | undefined> {
   if (!mcpServerStatus().running) return undefined
   const settings = await readHostSettings()
-  const project = scope.sessionProject?.path
-  return {
-    url: hostUrl(settings),
-    headers: {
-      Authorization: `Bearer ${settings.token}`,
-      ...(project ? { [PROJECT_HEADER]: encodeURIComponent(project) } : {})
-    }
-  }
+  return { url: hostUrl(settings), headers: { Authorization: `Bearer ${settings.token}` } }
 }
 
 interface CodexPrompt {
@@ -98,7 +94,7 @@ async function buildPrompt(
   scope: SessionProjectScope | undefined,
   sessionId: string
 ): Promise<CodexPrompt> {
-  const attachments = await savePromptAttachments(parts.images)
+  const attachments = await savePromptAttachments(parts.images, sessionId)
   return {
     text: [
       scope ? editorSnapshotBlock(parts.editorSnapshot, scope, sessionId) : '',
@@ -119,7 +115,8 @@ export async function executeCodex(
   args: AgentV3ExecuteArgs,
   scope: SessionProjectScope,
   run: ActiveAgentRun,
-  mode: () => CodexPermissionMode
+  mode: () => CodexPermissionMode,
+  alwaysAllowed: Set<string>
 ): Promise<unknown> {
   const { sessionId } = args
   const { sender } = event
@@ -164,17 +161,51 @@ export async function executeCodex(
         sessionId
       ),
       workingDirectory(scope),
-      boxMcp(scope)
+      boxMcp()
     ])
     signal.throwIfAborted()
 
+    const editorScreenshotEnabled = args.editorScreenshotEnabled ?? saved?.editorScreenshotEnabled
+    const requestApproval = createApprovalRequester(sender, null)
+    const { appSettingsManager } = await import('../appSettingsManager')
+    const approveCall = createApprovalGate({
+      sessionId,
+      mode: () => {
+        const current = mode()
+        return current === 'read-only' ? 'ask' : current
+      },
+      isReadOnly: () => mode() === 'read-only',
+      alwaysAllowed,
+      persistent: {
+        has: (name) =>
+          (appSettingsManager.getSettings().agentAlwaysAllowedTools ?? []).includes(name),
+        add: (name) => appSettingsManager.addAgentAlwaysAllowedTool(name)
+      },
+      lookup: mcpServerTool,
+      request: requestApproval
+    })
+
+    const connected = scope.connectedProject
+    const project = connected
+      ? { projectName: connected.projectName, projectPath: connected.projectPath }
+      : scope.sessionProject
+        ? { projectName: scope.sessionProject.name, projectPath: scope.sessionProject.path }
+        : undefined
     const save = (threadId: string | undefined): Promise<void> =>
-      saveExecutionOptions(sessionId, {
-        ...saved,
-        mode: mode() === 'read-only' ? 'ask' : 'agent',
-        thinkingLevel: args.thinkingLevel ?? saved?.thinkingLevel,
-        model: { providerId: model.providerId, modelId: model.modelId },
-        ...(threadId ? { codex: { threadId } } : {})
+      withBindingWrite(sessionId, () => {
+        // 线程可能几秒后才就绪。只固定本轮执行目录，归属跟随用户最新的选择（含解绑）。
+        return saveExecutionOptions(sessionId, {
+          ...saved,
+          project,
+          sessionProject: hasSessionBinding(sessionId)
+            ? getSessionBinding(sessionId)
+            : saved?.sessionProject,
+          mode: mode() === 'read-only' ? 'ask' : 'agent',
+          thinkingLevel: args.thinkingLevel ?? saved?.thinkingLevel,
+          model: { providerId: model.providerId, modelId: model.modelId },
+          ...(editorScreenshotEnabled === undefined ? {} : { editorScreenshotEnabled }),
+          ...(threadId ? { codex: { threadId } } : {})
+        })
       })
     await save(saved?.codex?.threadId)
 
@@ -190,12 +221,23 @@ export async function executeCodex(
         mode,
         thinkingLevel: args.thinkingLevel ?? saved?.thinkingLevel ?? 'auto',
         boxMcp: mcp,
+        link: { projectPath: project?.projectPath, editorScreenshotEnabled, sessionId },
         signal
       },
       {
         emit,
-        requestApproval: createApprovalRequester(sender, null),
+        requestApproval,
         requestQuestion: createQuestionRequester(sender),
+        approveBoxTool: async ({ id, name, args: toolArgs }, abort) => {
+          const blocked = await approveCall(
+            {
+              toolCall: { type: 'toolCall', id, name, arguments: toolArgs },
+              args: toolArgs
+            } as Parameters<typeof approveCall>[0],
+            abort
+          )
+          return blocked?.block !== true
+        },
         saveThread: save,
         onSteerable: (steer) => {
           run.steerExternal = steer
@@ -211,6 +253,9 @@ export async function executeCodex(
           })
       }
     )
+    run.pendingStop = result.pendingStop
+    // error 事件已经让气泡收尾。仍在等待停止时不能再走「启动失败」释放队列。
+    if (result.pendingStop) return { success: false, error: result.error, pendingStop: true }
     if (result.error) return { success: false, error: result.error }
     return result.stopped
       ? { success: true, stopped: true }
@@ -232,9 +277,13 @@ export async function executeCodex(
         : {})
     }
   } finally {
-    activeAgents.release(sessionId)
-    notifyAgentRun({ type: 'released', sessionId })
-    send('agent-v3:released', { sessionId })
+    const release = (): void => {
+      activeAgents.release(sessionId)
+      notifyAgentRun({ type: 'released', sessionId })
+      send('agent-v3:released', { sessionId })
+    }
+    if (run.pendingStop) void run.pendingStop.done.then(release)
+    else release()
   }
 }
 
@@ -251,7 +300,25 @@ export async function steerCodex(
   entry: ActiveAgentRun,
   steer: CodexSteer,
   args: CodexSteerArgs
-): Promise<{ success: boolean; steerId?: string; code?: SteerRejectionCode; error?: string }> {
+): Promise<{
+  success: boolean
+  steerId?: string
+  code?: SteerRejectionCode
+  error?: string
+  errorParams?: Record<string, string>
+}> {
+  const snapshot = args.editorSnapshot
+  if (snapshot && (!entry.scope || !snapshotMatchesScope(snapshot, entry.scope))) {
+    return {
+      success: false,
+      code: 'PROJECT_MISMATCH',
+      error: 'Editor snapshot does not match the running project',
+      errorParams: {
+        snapshotProject: snapshot.project.projectName ?? '',
+        runProject: entry.scope?.connectedProject?.projectName ?? ''
+      }
+    }
+  }
   const prompt = await buildPrompt(args, entry.scope, args.sessionId)
   const steerId = acceptsSteer(entry) ? await steer(args.message, prompt.text, prompt.images) : null
   return steerId
@@ -281,7 +348,7 @@ export function registerAgentV3CodexIPC(): void {
       const [model] = await codexService.listModels()
       if (!model) return
       const scope = resolveTargetProject(args?.sessionProject)
-      const [cwd, mcp] = await Promise.all([workingDirectory(scope), boxMcp(scope)])
+      const [cwd, mcp] = await Promise.all([workingDirectory(scope), boxMcp()])
       await prepareCodexThread(codexService, { model: model.id, cwd, boxMcp: mcp })
     }
   )

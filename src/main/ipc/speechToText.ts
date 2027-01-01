@@ -34,11 +34,22 @@ import { isRealtimeVoiceBusy } from './realtimeVoice'
 
 /** 同一时间只允许一路识别。开两路的表现是同一句话被识别两遍，账单也翻倍 */
 let active: { handle: SttSessionHandle; sender: WebContents } | null = null
+let opening: { senderId: number } | undefined
 
-function stop(): void {
+function stop(notify = false): void {
   const previous = active
   active = null
   previous?.handle.close()
+  // 旧连接迟到的 closed 会被过滤。换窗口时要主动通知原窗口释放麦克风。
+  if (notify && previous && !previous.sender.isDestroyed()) {
+    previous.sender.send('stt:event', { type: 'closed' })
+  }
+}
+
+/** 通话优先。使仍在等配置的请求失效，并让已开麦的窗口也停止采集。 */
+export function yieldDictationToCall(): void {
+  opening = undefined
+  stop(true)
 }
 
 export function registerSpeechToTextIPC(): void {
@@ -83,7 +94,9 @@ export function registerSpeechToTextIPC(): void {
      */
     if (isRealtimeVoiceBusy()) return { ok: false as const, reason: 'busy' as const }
     // 上一路还开着（同一个窗口重开、或者另一个窗口抢）先收掉，别留两路
-    stop()
+    stop(active?.sender.id !== event.sender.id)
+    const request = { senderId: event.sender.id }
+    opening = request
 
     let binding: Awaited<ReturnType<typeof resolveSttBinding>>
     try {
@@ -123,6 +136,11 @@ export function registerSpeechToTextIPC(): void {
       }
     }
 
+    // 检查模型期间可能已经松手、切到另一窗口，或者接通了实时语音。
+    if (opening !== request || isRealtimeVoiceBusy() || event.sender.isDestroyed()) {
+      return { ok: false as const, reason: 'busy' as const }
+    }
+    opening = undefined
     try {
       const sender = event.sender
       const handle = openSttSession(binding, (payload) => {
@@ -145,9 +163,6 @@ export function registerSpeechToTextIPC(): void {
           if (active?.handle === handle) active = null
         }
       })
-      // 上面等密钥的那一下里，别的 start 可能已经开好了一路：先收掉它，不留两路
-      //（留下的那路没人再管，一直开着计费，事件还往同一个窗口里灌）
-      stop()
       active = { handle, sender }
       return { ok: true as const, inputSampleRate: STT_INPUT_SAMPLE_RATE }
     } catch (error) {
@@ -191,6 +206,7 @@ export function registerSpeechToTextIPC(): void {
 
   /** 不是自己那一路就什么都不做，但照样回 ok —— 理由见 `realtime-voice:stop` */
   ipcMain.handle('stt:stop', (event) => {
+    if (opening?.senderId === event.sender.id) opening = undefined
     if (active && active.sender.id !== event.sender.id) return { ok: true }
     stop()
     return { ok: true }

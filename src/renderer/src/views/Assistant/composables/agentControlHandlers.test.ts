@@ -279,6 +279,7 @@ describe('describeSteerRejection', () => {
  * 余额不足、密钥无效：不改配置必然再错。气泡上不挂「接着跑」，挂「打开模型设置」。
  */
 describe('鉴权 / 余额错误的去处', () => {
+  const markStopPending = vi.fn()
   function run(error: Record<string, unknown>): Array<{ label: string; action: string }> {
     const replaceTyping = vi.fn()
     const deps = {
@@ -295,6 +296,7 @@ describe('鉴权 / 余额错误的去处', () => {
         getChatSidByAgentSession: () => 'chat-1',
         getStreamByAgentSession: () => ({ currentTypingId: 'typing-1' }),
         getTypingId: () => 'typing-1',
+        markStopPending,
         cleanupStream: vi.fn()
       },
       t: (key: string) => key,
@@ -318,6 +320,11 @@ describe('鉴权 / 余额错误的去处', () => {
     expect(run({ statusCode: 402 })).toEqual([
       { label: 'assistant.agentMode.openModelSettings', action: OPEN_MODEL_SETTINGS_ACTION }
     ])
+  })
+
+  it('停止未确认时保留重试停止入口，不提供续跑', () => {
+    expect(run({ code: 'CODEX_STOP_UNCONFIRMED' })).toBeUndefined()
+    expect(markStopPending).toHaveBeenCalledWith('engine-1')
   })
 
   it('服务暂时不可用：仍是「接着跑」', () => {

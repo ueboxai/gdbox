@@ -84,7 +84,12 @@ function installFromArchive(archive) {
   }
   const work = mkdtempSync(join(tmpdir(), 'lore-cli-'))
   try {
-    const result = spawnSync('tar', ['-xf', archive, '-C', work], {
+    // Git Bash 的 GNU tar 解不了 zip，Windows 上固定用系统自带的
+    const tar =
+      process.platform === 'win32'
+        ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
+        : 'tar'
+    const result = spawnSync(tar, ['-xf', archive, '-C', work], {
       stdio: 'inherit',
       windowsHide: true
     })

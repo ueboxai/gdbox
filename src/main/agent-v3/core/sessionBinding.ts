@@ -34,6 +34,24 @@ import type { SessionProjectRef } from './sessionScope'
  * 见 `adoptSessionBinding()` 的 `fromRecord`。
  */
 const bindings = new Map<string, SessionProjectRef | null>()
+/** 没人定过归属、只是首轮初始化时记成 `null` 的对话。与明确解除的 `null` 分开 */
+const implicit = new Set<string>()
+const pendingWrites = new Map<string, Promise<void>>()
+
+/** 线程号和手动归属共用一个执行记录，连同读旧记录一起排队，避免后完成的旧写入覆盖新值。 */
+export async function withBindingWrite(
+  sessionId: string,
+  write: () => Promise<void>
+): Promise<void> {
+  const previous = pendingWrites.get(sessionId) ?? Promise.resolve()
+  const current = previous.then(write, write)
+  pendingWrites.set(sessionId, current)
+  try {
+    await current
+  } finally {
+    if (pendingWrites.get(sessionId) === current) pendingWrites.delete(sessionId)
+  }
+}
 
 /** 归一成一份干净的戳；名字是空的等同「没有归属」 */
 function normalize(project: SessionProjectRef | null | undefined): SessionProjectRef | null {
@@ -68,7 +86,17 @@ export function setSessionBinding(
 ): SessionProjectRef | null {
   const next = normalize(project)
   bindings.set(sessionId, next)
+  implicit.delete(sessionId)
   return next
+}
+
+/** 归属有没有真正定过（含明确解除）。首轮初始化出来的空值不算 */
+export function hasSessionBinding(
+  sessionId: string,
+  fromRecord?: SessionProjectRef | null
+): boolean {
+  if (bindings.has(sessionId) && !implicit.has(sessionId)) return true
+  return fromRecord !== undefined
 }
 
 /**
@@ -126,15 +154,19 @@ export function adoptSessionBinding(
     })
   }
   if (known !== undefined) return known
-  return setSessionBinding(sessionId, seed ?? null)
+  const adopted = setSessionBinding(sessionId, seed ?? null)
+  if (!adopted && fromRecord === undefined) implicit.add(sessionId)
+  return adopted
 }
 
 /** 对话删掉时把记录也删掉，免得进程越跑表越长 */
 export function forgetSessionBinding(sessionId: string): void {
   bindings.delete(sessionId)
+  implicit.delete(sessionId)
 }
 
 /** 只给测试用：清空整张表 */
 export function __resetSessionBindingsForTest(): void {
   bindings.clear()
+  implicit.clear()
 }

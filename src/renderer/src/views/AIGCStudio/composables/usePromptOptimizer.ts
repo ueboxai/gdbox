@@ -212,6 +212,8 @@ export function usePromptOptimizer(): {
           role: hasReferenceImages ? 'vision' : 'summary',
           maxTokens,
           temperature: 0.6,
+          // 输出上限很小，思考会把它占满，正文就空了
+          reasoning: 'off',
           callType: 'prompt-optimize',
           messages: [
             {
@@ -225,6 +227,7 @@ export function usePromptOptimizer(): {
         })
 
         if (!response.success) {
+          if (response.refused) throw new Error(t('aigcImagePanel.toast.promptRefused'))
           throw new Error(response.error || '优化失败')
         }
 

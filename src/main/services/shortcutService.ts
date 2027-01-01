@@ -6,6 +6,7 @@ import { getAllShortcuts } from '../sqliteDataBase/models/shortcut'
 import { getSetting } from '../sqliteDataBase/models/settings'
 import { dictateInComposer } from '../composerDictation'
 import { spotlightManager } from '../spotlightManager'
+import { skyShortcut } from '../voiceOverlay'
 import { miniChatManager } from '../miniChatManager'
 
 /** 一条全局热键向操作系统注册的结果 */
@@ -240,6 +241,9 @@ export class ShortcutService {
       case 'app.screenshot_mode':
         // 进入截图模式
         mainWindow.webContents.send('screenshot:enter-via-shortcut')
+        break
+      case 'voice.sky':
+        skyShortcut(mainWindow)
         break
       case 'voice.interrupt':
         // 打断正在说话的语音助手。窗口不抢焦点 —— 用这个键的场景多半是

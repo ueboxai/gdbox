@@ -17,7 +17,7 @@ import { createDictationDraft } from './dictationDraft'
  */
 
 /** 能接热键的输入框，后来的在后面。页面是 keep-alive 的，只有正显示着的才在里面 */
-const claimants: Array<{ toggle: () => void; hold: () => void }> = []
+const claimants: Array<{ toggle: () => void; hold: () => void; hidden: () => void }> = []
 let unsubscribe: (() => void) | null = null
 
 function claim(handlers: (typeof claimants)[number]): void {
@@ -26,9 +26,11 @@ function claim(handlers: (typeof claimants)[number]): void {
   if (claimants.length > 1) return
   const offToggle = composerDictationAPI.onToggle(() => claimants.at(-1)?.toggle())
   const offHold = composerDictationAPI.onHold(() => claimants.at(-1)?.hold())
+  const offHidden = composerDictationAPI.onHidden(() => claimants.at(-1)?.hidden())
   unsubscribe = () => {
     offToggle()
     offHold()
+    offHidden()
   }
   composerDictationAPI.setReady(true)
 }
@@ -145,7 +147,12 @@ export function useComposerDictation(options: ComposerDictationOptions): Compose
       hold.start()
       toggle()
     },
-    hold: hold.signal
+    hold: hold.signal,
+    // 窗口藏起来了：麦克风立刻关，已经说的那句照样写进草稿
+    hidden: () => {
+      hold.cancel()
+      if (active.value) void finish()
+    }
   }
 
   const leave = (): void => {

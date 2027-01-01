@@ -54,7 +54,9 @@ export default defineConfig({
       emptyOutDir: true,
       rollupOptions: {
         input: {
-          index: resolve(coreSourceRoot, 'preload/index.ts')
+          index: resolve(coreSourceRoot, 'preload/index.ts'),
+          voiceOverlay: resolve(coreSourceRoot, 'preload/voiceOverlay.ts'),
+          skyInk: resolve(coreSourceRoot, 'preload/skyInk.ts')
         }
       }
     }
@@ -106,7 +108,9 @@ export default defineConfig({
         filePath.endsWith('.worklet.js') ? false : undefined,
       rollupOptions: {
         input: {
-          index: resolve(coreSourceRoot, 'renderer/index.html')
+          index: resolve(coreSourceRoot, 'renderer/index.html'),
+          voiceOverlay: resolve(coreSourceRoot, 'renderer/voiceOverlay.html'),
+          skyInk: resolve(coreSourceRoot, 'renderer/skyInk.html')
         }
       }
     },

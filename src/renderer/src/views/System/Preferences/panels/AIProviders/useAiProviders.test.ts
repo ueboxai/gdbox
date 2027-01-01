@@ -661,6 +661,45 @@ describe('保存第一个对话 Provider 时自动绑「对话」角色', () => 
   })
 })
 
+describe('新建自定义服务商', () => {
+  it('中文名推不出 id，也不会顶掉已有的；再改的时候 id 不变', async () => {
+    let list = [provider({ id: 'provider', displayName: '甲网关' })]
+    const settings = (): SettingsView => ({
+      providers: list,
+      disabledProviders: [provider({ id: 'provider-2', displayName: '停用的' })],
+      roles: { chat: { providerId: 'provider', modelId: 'gpt-4o' } },
+      path: '/models.json',
+      encryptionAvailable: true,
+      configured: true
+    })
+    const saveProvider = vi.fn(async (draft: { id: string; displayName: string }) => {
+      list = [
+        ...list.filter((item) => item.id !== draft.id),
+        provider({ id: draft.id, displayName: draft.displayName })
+      ]
+      return { ok: true, data: settings() }
+    })
+    ;(globalThis as unknown as { window: { api: unknown } }).window.api = {
+      aiProvider: {
+        getSettings: vi.fn(async () => settings()),
+        catalog: vi.fn(async () => []),
+        saveProvider
+      }
+    }
+    const state = useAiProviders()
+    await state.load()
+    state.startCreate()
+    state.draft.value!.displayName = '乙网关'
+
+    expect(await state.save()).toEqual({ ok: true })
+    expect(state.selectedId.value).toBe('provider-3')
+    expect(list.map((item) => item.displayName)).toEqual(['甲网关', '乙网关'])
+
+    await state.save()
+    expect(saveProvider.mock.calls.map(([draft]) => draft.id)).toEqual(['provider-3', 'provider-3'])
+  })
+})
+
 /** Box Plan 的来源只读：编辑弹窗既不默认选中它，也选不中它 */
 describe('套餐来源不进编辑', () => {
   const view: SettingsView = {

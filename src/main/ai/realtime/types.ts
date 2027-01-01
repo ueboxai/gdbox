@@ -78,7 +78,9 @@ export type VoiceSessionEvent =
    * Token Plan 的来源发它 —— 那条线路只插文字不开口（协议 07「兼容性说明」），
    * 播报一律交给这边念。不带就是系统语音（豆包那条退路）。
    */
-  | { type: 'speak'; text: string; engine?: 'tts' }
+  | { type: 'speak'; text: string; engine?: 'tts'; append?: boolean }
+  /** 渲染层自己在念的、排着没念的，都不要了 */
+  | { type: 'speak-stop' }
   /**
    * 一条播报发出去了（豆包念或本机念），把原话交给渲染层写进「语音助手」对话。
    *

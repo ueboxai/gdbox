@@ -9,6 +9,7 @@ import { join } from 'path'
 import { ipcMain } from 'electron'
 import { notifyAgentRun } from '../agent-v3/host/runObserver'
 
+import { midRunMessage } from '../agent-v3/core/midRunMessage'
 import { projectPathKey } from '../agent-v3/core/projectPathKey'
 import type { ToolMeta } from '../agent-v3/tools/defineTool'
 import type { SessionContext } from '../agent-v3/core/createAgent'
@@ -283,7 +284,7 @@ export function attachTeamGate(
     createTeamGate({
       getState: () => options.team!,
       setState,
-      followUp: (text) => agent.followUp({ role: 'user', content: text, timestamp: 0 }),
+      followUp: (text) => agent.followUp(midRunMessage(text)),
       report: (message) =>
         emit('agent-v3:notice', { sessionId: ctx.sessionId, message, level: 'info' }),
       awaitTeam: (signal) => awaitTeamWork(ctx.team, signal, () => agent.hasQueuedMessages()),
@@ -395,7 +396,7 @@ export function attachEditorWatch(
         message: watchNotice(event),
         level: event.kind === 'recovered' ? 'info' : 'warning'
       })
-      agent.steer({ role: 'user', content: buildCrashNotice(event), timestamp: Date.now() })
+      agent.steer(midRunMessage(buildCrashNotice(event), Date.now()))
     }
   })
   editorWatchBySession.set(ctx.sessionId, stop)

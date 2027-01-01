@@ -86,9 +86,12 @@ export type StepRow = ToolStepRow | ThinkingStepRow | NoteStepRow | SubtaskStepR
 
 export interface StepGroupView {
   rows: StepRow[]
-  /** 每种工具调了几次，按第一次出现的顺序 */
+  /** 每种工具调了几次，按第一次出现的顺序。派出去的子任务也算在里面 */
   toolCounts: Array<{ toolName: string; count: number }>
+  /** 自己调了几次工具，不含子任务 */
   toolCount: number
+  /** 派了几路子任务 */
+  subtaskCount: number
   failedCount: number
   viewedImageCount: number
   fileChangeCount: number
@@ -356,15 +359,29 @@ export function buildStepGroup(parts: readonly StepPart[]): StepGroupView {
   const toolCounts: StepGroupView['toolCounts'] = []
   const countIndex = new Map<string, number>()
   let toolCount = 0
+  let subtaskCount = 0
   let failedCount = 0
   let viewedImageCount = 0
   const changedFiles = new Set<string>()
+  const countTool = (toolName: string): void => {
+    const at = countIndex.get(toolName)
+    if (at === undefined) {
+      countIndex.set(toolName, toolCounts.length)
+      toolCounts.push({ toolName, count: 1 })
+    } else {
+      toolCounts[at].count += 1
+    }
+  }
   const deliverableImages: string[] = []
   const videos: string[] = []
 
   for (const row of rows) {
     // 子任务失败也是这一组出的错：只数工具的话，整组都是子任务时摘要行看不出有失败
-    if (row.kind === 'subtask' && row.lane.status === 'failed') failedCount += 1
+    if (row.kind === 'subtask') {
+      subtaskCount += 1
+      countTool(row.lane.toolName)
+      if (row.lane.status === 'failed') failedCount += 1
+    }
     if (row.kind !== 'tool') continue
     toolCount += 1
     if (row.status === 'failed') failedCount += 1
@@ -374,19 +391,14 @@ export function buildStepGroup(parts: readonly StepPart[]): StepGroupView {
       if (!deliverableImages.includes(image)) deliverableImages.push(image)
     for (const video of row.videos) if (!videos.includes(video)) videos.push(video)
 
-    const at = countIndex.get(row.toolName)
-    if (at === undefined) {
-      countIndex.set(row.toolName, toolCounts.length)
-      toolCounts.push({ toolName: row.toolName, count: 1 })
-    } else {
-      toolCounts[at].count += 1
-    }
+    countTool(row.toolName)
   }
 
   return {
     rows,
     toolCounts,
     toolCount,
+    subtaskCount,
     failedCount,
     viewedImageCount,
     fileChangeCount: changedFiles.size,

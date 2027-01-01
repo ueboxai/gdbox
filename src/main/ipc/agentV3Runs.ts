@@ -9,9 +9,10 @@ import { effectiveRisk, type ToolMeta, type ToolRisk } from '../agent-v3/tools/d
 import { createTeamStore } from '../agent-v3/core/team/teamStore'
 import { teamDirsFor } from '../agent-v3/core/team/teamSession'
 import type { PendingSteer } from '../agent-v3/host/steerQueue'
-import type { CodexSteer } from '../agent-v3/external/codex/run'
+import type { CodexSteer, CodexTurnResult } from '../agent-v3/external/codex/run'
 import type { HookEngine } from '../agent-v3/capabilities/hooks/engine'
 import { ActiveRuns } from '../agent-v3/host/activeRuns'
+import { startsUserTurn } from '../agent-v3/core/midRunMessage'
 import { TranscriptStore } from '../agent-v3/core/transcriptStore'
 import { withoutSystemMessages } from '../agent-v3/core/systemMessages'
 import type { Agent, AgentMessage } from '@earendil-works/pi-agent-core'
@@ -64,6 +65,8 @@ export interface ActiveAgentRun {
   hooks?: HookEngine
   /** 这一轮由 Codex 跑时，插话走这里。这种轮次没有 `agent` */
   steerExternal?: CodexSteer
+  /** 界面已收到中断失败，仍要防止另一轮接管这条尚未停止的对话。 */
+  pendingStop?: CodexTurnResult['pendingStop']
 }
 
 /** 这一轮还收不收插话：没收尾、没被叫停 */
@@ -80,6 +83,7 @@ export function requestStop(sessionId: string): boolean {
   const entry = activeAgents.get(sessionId)
   if (!entry) return false
   entry.ending = true
+  entry.pendingStop?.retry()
   entry.controller.abort()
   entry.agent?.abort()
   return true
@@ -180,7 +184,7 @@ export function liveForkSource(
   if (running?.kind !== 'agent' || !running.agent) return undefined
 
   const messages = withoutSystemMessages(running.agent.state.messages)
-  const userTurns = messages.filter((m) => (m as { role?: string }).role === 'user').length
+  const userTurns = messages.filter(startsUserTurn).length
   return userTurns > keepUserTurns ? messages : undefined
 }
 

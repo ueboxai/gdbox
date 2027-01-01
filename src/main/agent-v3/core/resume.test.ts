@@ -215,6 +215,16 @@ describe('trimDanglingToolCalls', () => {
     expect(trimDanglingToolCalls(messages)).toEqual([user('做个材质')])
   })
 
+  it('同一批重用 ID 时，已有一条结果不代表两次调用都完成', () => {
+    const first = user('做个材质')
+    const part = { type: 'toolCall', id: 'c', name: 'material_add_node', arguments: {} }
+    const batch = { role: 'assistant', content: [part, part] } as unknown as AgentMessage
+    const partial = [first, batch, resultFor('c')]
+    expect(trimDanglingToolCalls(partial)).toEqual([first])
+    const complete = [...partial, resultFor('c')]
+    expect(trimDanglingToolCalls(complete)).toBe(complete)
+  })
+
   it('前面配平过的部分留着 —— 只截尾巴，不是整段丢掉', () => {
     const messages = [
       user('做个材质'),
@@ -286,6 +296,55 @@ describe('repairPendingQuestions', () => {
   it('已经答过的不重复补，并原样返回同一个引用', () => {
     const messages = [user('x'), askingUser('q1'), answered('q1')]
     expect(repairPendingQuestions(messages)).toBe(messages)
+  })
+
+  const sameIdBatch = (...names: string[]): AgentMessage =>
+    ({
+      role: 'assistant',
+      content: names.map((name) => ({ type: 'toolCall', id: 'q', name, arguments: {} })),
+      stopReason: 'toolUse',
+      timestamp: 0
+    }) as unknown as AgentMessage
+
+  it.each([
+    ['read', 'ask_user'],
+    ['ask_user', 'read']
+  ])('同一批 %s、%s 共用 ID，读文件结果不能代替用户回答', (first, second) => {
+    const read = { ...resultFor('q'), toolName: 'read' } as AgentMessage
+    const raw = [sameIdBatch(first, second), read]
+    const repaired = repairPendingQuestions(raw)
+    expect(repaired).toHaveLength(3)
+    expect(repaired[1]).toBe(read)
+    expect(textOf(repaired[2])).toContain('应用中途重启了')
+    expect(repairPendingQuestions(repaired)).toBe(repaired)
+    expect(planResume(repaired).ok).toBe(true)
+  })
+
+  it.each([0, 1, 2])('两次同 ID 提问已回答 %i 次，只补其余提问并保留回答顺序', (count) => {
+    const raw = [
+      sameIdBatch('ask_user', 'ask_user'),
+      ...Array.from({ length: count }, () => answered('q'))
+    ]
+    const repaired = repairPendingQuestions(raw)
+    expect(repaired).toHaveLength(3)
+    expect(repaired.slice(0, raw.length)).toEqual(raw)
+    for (const item of repaired.slice(raw.length)) expect(textOf(item)).toContain('应用中途重启了')
+    expect(repairPendingQuestions(repaired)).toBe(repaired)
+  })
+
+  it('提问与未完成的写操作共用 ID 时，仍只补提问', () => {
+    const repaired = repairPendingQuestions([sameIdBatch('material_create', 'ask_user')])
+    expect(repaired).toHaveLength(2)
+    expect(repaired[1]).toMatchObject({ toolName: 'ask_user' })
+  })
+
+  it('ID 和以前答过的调用相同时，仍给没答的这次补上', () => {
+    const history = [user('x'), askingUser('q1'), answered('q1'), askingUser('q1')]
+    const repaired = repairPendingQuestions(history)
+
+    expect(repaired.slice(0, history.length)).toEqual(history)
+    expect(repaired).toHaveLength(history.length + 1)
+    expect(textOf(repaired[history.length])).toContain('应用中途重启了')
   })
 
   /**

@@ -213,6 +213,8 @@ export function createAgentStreamHandlers(
     const notifyTimestamp = data.timestamp || Date.now()
 
     if (
+      // 子任务的每一步都是真发生过的：连着两次同样的调用不是重复，丢了面板里就少一步
+      !data.event &&
       shouldDedupNotify(
         normalizedNotifyType,
         data.message || '',
@@ -234,7 +236,8 @@ export function createAgentStreamHandlers(
           specialist: data.specialist,
           // 并行子任务的进度靠它归位；不是工具进度的通知不带这两个字段
           ...(data.toolCallId ? { toolCallId: data.toolCallId } : {}),
-          ...(data.toolName ? { toolName: data.toolName } : {})
+          ...(data.toolName ? { toolName: data.toolName } : {}),
+          ...(data.event ? { event: data.event } : {})
         },
         timestamp: notifyTimestamp
       },

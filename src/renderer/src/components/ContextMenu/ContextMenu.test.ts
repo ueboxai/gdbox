@@ -9,7 +9,8 @@ vi.mock('@floating-ui/dom', () => ({
   autoUpdate: vi.fn(() => vi.fn()),
   offset: vi.fn(),
   flip: vi.fn(),
-  shift: vi.fn()
+  shift: vi.fn(),
+  size: vi.fn()
 }))
 
 const ICON = { template: '<svg class="menu-icon" />' }

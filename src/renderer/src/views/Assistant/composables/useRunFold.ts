@@ -62,13 +62,15 @@ export function useRunFold(options: RunFoldOptions): {
     const start = options.startTime() ?? items[0]?.timestamp
     const end = items[items.length - 1]?.timestamp
     const count = groups.reduce((sum, group) => sum + group.toolCount, 0)
+    const subtasks = groups.reduce((sum, group) => sum + group.subtaskCount, 0)
     const label = [
       start !== undefined && end !== undefined
         ? t('assistant.agentProcess.steps.runTook', {
             duration: formatStepDuration(end - start, t)
           })
         : '',
-      count > 0 ? t('assistant.agentProcess.steps.runSteps', { count }) : ''
+      count > 0 ? t('assistant.agentProcess.steps.runSteps', { count }) : '',
+      subtasks > 0 ? t('assistant.agentProcess.steps.runSubtasks', { count: subtasks }) : ''
     ]
       .filter(Boolean)
       .join(' · ')

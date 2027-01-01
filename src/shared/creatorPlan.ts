@@ -194,6 +194,25 @@ export interface CreatorPlanSummary {
   routePricing?: Record<string, CreatorPlanRoutePrice>
 }
 
+/**
+ * 本月额度到哪天为止，以及那天是重置还是到期。
+ * 预付、已取消续费的订阅，最后一个额度月结束时订阅也停了，不会有新额度。
+ * 日期已经过去时返回 null：旧日期写出来只会让人困惑。
+ */
+export function planQuotaEnd(
+  summary: Pick<CreatorPlanSummary, 'quotaResetsAt' | 'currentPeriodEnd' | 'cancelAtPeriodEnd'>,
+  now = Date.now()
+): { kind: 'resets' | 'expires'; at: string } | null {
+  const { quotaResetsAt, currentPeriodEnd, cancelAtPeriodEnd } = summary
+  const expires =
+    cancelAtPeriodEnd &&
+    !!currentPeriodEnd &&
+    (!quotaResetsAt || Date.parse(currentPeriodEnd) <= Date.parse(quotaResetsAt))
+  const at = expires ? currentPeriodEnd : quotaResetsAt
+  if (!at || !(Date.parse(at) > now)) return null
+  return { kind: expires ? 'expires' : 'resets', at }
+}
+
 /** 清单 deprecations 命中了正在用的模型：哪个角色、哪个模型、换成什么、哪天下线 */
 export interface CreatorPlanDeprecationHit {
   role: ModelRole

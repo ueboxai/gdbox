@@ -3,6 +3,7 @@ import {
   creatorPlanChatError,
   formatPlanResetTime,
   nextUtcMidnight,
+  planQuotaEnd,
   planUsage,
   type CreatorPlanQuota
 } from './creatorPlan'
@@ -14,6 +15,33 @@ const words = {
 
 const clock = (at: Date): string =>
   `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
+
+describe('planQuotaEnd', () => {
+  const now = Date.UTC(2026, 10, 1)
+  const end = '2026-11-21T00:00:00Z'
+  const later = '2027-11-21T00:00:00Z'
+  const plan = (
+    currentPeriodEnd: string,
+    cancelAtPeriodEnd: boolean
+  ): Parameters<typeof planQuotaEnd>[0] => ({
+    quotaResetsAt: end,
+    currentPeriodEnd,
+    cancelAtPeriodEnd
+  })
+
+  it('不续费的最后一个额度月是到期，不是重置', () => {
+    expect(planQuotaEnd(plan(end, true), now)).toEqual({ kind: 'expires', at: end })
+  })
+
+  it('自动续费，或预付还有后面的月份，是重置', () => {
+    expect(planQuotaEnd(plan(end, false), now)).toEqual({ kind: 'resets', at: end })
+    expect(planQuotaEnd(plan(later, true), now)).toEqual({ kind: 'resets', at: end })
+  })
+
+  it('日期已过不显示', () => {
+    expect(planQuotaEnd(plan(end, true), Date.parse(end))).toBeNull()
+  })
+})
 
 describe('nextUtcMidnight', () => {
   it('下一个 00:00 UTC；正好零点时是第二天的零点', () => {

@@ -1,0 +1,211 @@
+<!doctype html>
+<html data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self' 'unsafe-inline'"
+    />
+    <title>Sky</title>
+    <link rel="stylesheet" href="./src/assets/styles/palette.generated.css" />
+    <link rel="stylesheet" href="./src/assets/styles/theme.css" />
+    <style>
+      :root {
+        --ink: var(--color-warning-solid);
+        --ink-halo: color-mix(in srgb, var(--color-bg-page) 80%, transparent);
+        --ink-width: 3px;
+        --ink-ease: cubic-bezier(0.2, 0, 0, 1);
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+        user-select: none;
+        font: var(--font-size-base) / var(--line-height-normal) var(--font-family-base);
+        color: var(--color-text-primary);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      section {
+        position: absolute;
+        top: 0;
+        left: 0;
+        animation: enter 200ms var(--ink-ease);
+        transition:
+          transform 260ms var(--ink-ease),
+          opacity 200ms ease-out;
+      }
+      section.following {
+        transition-duration: 100ms, 200ms;
+        transition-timing-function: linear, ease-out;
+      }
+      section.leaving {
+        opacity: 0;
+      }
+      @keyframes enter {
+        from {
+          opacity: 0;
+        }
+      }
+      .shape {
+        position: absolute;
+        box-sizing: border-box;
+        border: var(--ink-width) solid var(--ink);
+        border-radius: var(--radius-lg);
+        /* 里外各一道深色边：浅色界面上靠它分得清 */
+        box-shadow:
+          0 0 0 1.5px var(--ink-halo),
+          inset 0 0 0 1.5px var(--ink-halo);
+        transition:
+          width 260ms var(--ink-ease),
+          height 260ms var(--ink-ease);
+      }
+      [data-kind='highlight'] .shape {
+        border: none;
+        border-radius: var(--radius-xs);
+        background: color-mix(in srgb, var(--ink) 34%, transparent);
+        box-shadow: 0 0 0 1.5px var(--ink);
+      }
+      svg {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 1px;
+        height: 1px;
+        overflow: visible;
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .line {
+        stroke: var(--ink);
+        stroke-width: calc(var(--ink-width) + 1px);
+      }
+      .halo {
+        stroke: var(--ink-halo);
+        stroke-width: calc(var(--ink-width) + 4px);
+      }
+      .tag,
+      #cursor-label {
+        position: absolute;
+        box-sizing: border-box;
+        width: max-content;
+        background: var(--color-bg-raised);
+        border: thin solid var(--color-border-strong);
+        box-shadow: var(--shadow-menu);
+      }
+      .tag {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        border-radius: var(--radius-lg);
+        padding: var(--space-1) var(--space-3);
+        font-weight: var(--font-weight-medium);
+        transition:
+          left 200ms var(--ink-ease),
+          top 200ms var(--ink-ease);
+      }
+      .tag span {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+      }
+      [data-kind='card'] .tag {
+        border-radius: var(--radius-xl);
+        padding: var(--space-3) var(--space-4);
+        font-weight: var(--font-weight-normal);
+      }
+      [data-kind='step'] .tag {
+        border-radius: var(--radius-xl);
+        padding: var(--space-1);
+      }
+      [data-kind='step'] .tag span {
+        padding-right: var(--space-2);
+      }
+      b {
+        display: grid;
+        place-items: center;
+        flex: none;
+        box-sizing: border-box;
+        min-width: var(--space-6);
+        height: var(--space-6);
+        padding-inline: var(--space-1);
+        border-radius: var(--radius-full);
+        background: var(--ink);
+        color: var(--color-warning-on-solid);
+        font-weight: var(--font-weight-bold);
+        line-height: 1;
+      }
+      .close {
+        position: absolute;
+        display: grid;
+        place-items: center;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border: thin solid var(--color-border-strong);
+        border-radius: var(--radius-full);
+        background: var(--color-bg-raised);
+        color: var(--color-text-primary);
+        box-shadow: var(--shadow-menu);
+        font-size: var(--font-size-md);
+        line-height: 1;
+        opacity: 0;
+        transition: opacity 120ms ease-out;
+      }
+      .close:hover {
+        background: var(--color-bg-surface-hover);
+      }
+      .hover .close {
+        opacity: 1;
+      }
+      #cursor,
+      #cursor-label {
+        position: absolute;
+        top: 0;
+        left: 0;
+        opacity: 0;
+        transition: opacity 160ms ease-out;
+      }
+      #cursor.shown,
+      #cursor-label.shown {
+        opacity: 1;
+      }
+      #cursor svg {
+        width: 24px;
+        height: 28px;
+        fill: var(--ink);
+        stroke: var(--color-bg-page);
+        stroke-width: 2px;
+      }
+      #cursor-label {
+        max-width: 280px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        border-radius: var(--radius-full);
+        padding: var(--space-1) var(--space-3);
+        font-size: var(--font-size-sm);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        section.following {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main></main>
+    <div id="cursor">
+      <svg viewBox="0 0 24 28"><path d="M1 1 21 14.5 12.5 16 8.5 24.5Z" /></svg>
+    </div>
+    <div id="cursor-label"></div>
+  </body>
+</html>

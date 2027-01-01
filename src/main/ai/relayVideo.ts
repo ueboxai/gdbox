@@ -150,7 +150,11 @@ export function relayVideoProblem(input: GenerateVideoRequest): string | undefin
         return 'HappyWan 续写只接收视频。'
       break
     case 'seedanceExt':
-      if (duration === 15 && (refs > 10 || videos.length || audios.length))
+      if (
+        id === 'seedance-2.5-ext' &&
+        duration === 15 &&
+        (refs > 10 || videos.length || audios.length)
+      )
         return '该参考组合不支持 15 秒。'
       break
     case 'happyhorse':
@@ -241,6 +245,9 @@ export function relayVideoProblem(input: GenerateVideoRequest): string | undefin
       if (id.endsWith('official') && !first) return 'Grok 1.5 官方版需要一张首帧。'
       if (refs && (resolution === '1080p' || ratio === '21:9'))
         return 'Grok 1.5 参考图模式不支持 1080p 或 21:9。'
+      break
+    case 'magi':
+      if (id === 'magi-2.5' && first && ratio === '21:9') return 'MAGI 2.5 首帧模式不支持 21:9。'
       break
     case 'pixverse':
       if (first && ratio) return 'PixVerse 首帧模式不能指定比例。'

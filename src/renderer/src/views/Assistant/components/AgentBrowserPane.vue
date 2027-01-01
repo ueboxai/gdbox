@@ -245,6 +245,9 @@
     <div v-else-if="activeReport" class="pane-review">
       <div class="pane-review-content"><slot name="report" /></div>
     </div>
+    <div v-else-if="activeSubtask" class="pane-review">
+      <div class="pane-review-content"><slot name="subtask" /></div>
+    </div>
   </aside>
 </template>
 
@@ -283,7 +286,8 @@ import {
   PhCaretDown,
   PhGitDiff,
   PhUsersThree,
-  PhFileText
+  PhFileText,
+  PhTreeStructure
 } from '@phosphor-icons/vue'
 import {
   resolveBrowserShortcut,
@@ -297,6 +301,7 @@ import {
 import { filePathOfUrl } from '../../../../../shared/localPreview'
 import { usePaneResize } from '../composables/usePaneResize'
 import type { TeamReportTab } from '../composables/useTeamTab'
+import type { SubtaskTab } from '../composables/useSubtaskTabs'
 
 const props = defineProps<{
   reviewOpen?: boolean
@@ -307,6 +312,9 @@ const props = defineProps<{
   /** 团队日志里点开的交付，一份一个页签 */
   reports?: TeamReportTab[]
   activeReport?: string | null
+  /** 点开的子任务，一路一个页签 */
+  subtasks?: SubtaskTab[]
+  activeSubtask?: string | null
   group?: BrowserGroupState
   standalone?: boolean
   navigation?: BrowserNavigationState
@@ -326,6 +334,8 @@ const emit = defineEmits<{
   closeTeam: []
   selectReport: [report: TeamReportTab]
   closeReport: [id: string]
+  selectSubtask: [subtask: SubtaskTab]
+  closeSubtask: [id: string]
   selectBrowser: []
 }>()
 
@@ -393,7 +403,7 @@ interface PaneTab {
   close: () => void
 }
 
-/** 审查、团队任务、交付和网页标签排在同一条标签栏里，长相和行为一致 */
+/** 审查、团队任务、交付、子任务和网页标签排在同一条标签栏里，长相和行为一致 */
 const paneTabs = computed<PaneTab[]>(() => {
   const tabs: PaneTab[] = []
   if (props.reviewOpen) {
@@ -430,6 +440,19 @@ const paneTabs = computed<PaneTab[]>(() => {
       closeLabel: t('assistant.teamBoard.closeReport'),
       select: () => emit('selectReport', report),
       close: () => emit('closeReport', report.id)
+    })
+  }
+  for (const subtask of props.subtasks ?? []) {
+    tabs.push({
+      key: `subtask:${subtask.id}`,
+      title: subtask.title,
+      tooltip: subtask.title,
+      selected: props.activeSubtask === subtask.id,
+      loading: subtask.running,
+      icon: PhTreeStructure,
+      closeLabel: t('assistant.agentProcess.subtask.close'),
+      select: () => emit('selectSubtask', subtask),
+      close: () => emit('closeSubtask', subtask.id)
     })
   }
   for (const tab of props.group?.tabs ?? []) {
@@ -614,9 +637,9 @@ watch(
 )
 
 const paneShown = computed(() => props.open && props.visible)
-/** 选中的是渲染层自己画的页签（审查 / 团队任务 / 交付），网页那层要收起来 */
+/** 选中的是渲染层自己画的页签（审查 / 团队任务 / 交付 / 子任务），网页那层要收起来 */
 const panelActive = computed(
-  () => !!props.reviewActive || !!props.teamActive || !!props.activeReport
+  () => !!props.reviewActive || !!props.teamActive || !!props.activeReport || !!props.activeSubtask
 )
 const shouldShow = computed(() => paneShown.value && !panelActive.value && !!props.sessionId)
 const {

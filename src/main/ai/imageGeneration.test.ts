@@ -1669,9 +1669,11 @@ describe('异步任务式的中转站', () => {
     stubTaskGateway([{ body: { id: TASK_ID, status: 'queued' } }])
 
     const controller = new AbortController()
-    const pending = generateImages({ prompt: 'x', signal: controller.signal })
+    const onSubmitted = vi.fn()
+    const pending = generateImages({ prompt: 'x', signal: controller.signal, onSubmitted })
     await vi.advanceTimersByTimeAsync(1_000)
     expect(sent, '这时候只该发出去提交那一次').toHaveLength(1)
+    expect(onSubmitted).toHaveBeenCalledWith(TASK_ID)
 
     controller.abort()
     // 取消的是我们这边的等待，不是厂商那边的任务 —— 那个还在画，钱也扣了，

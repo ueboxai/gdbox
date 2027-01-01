@@ -31,15 +31,10 @@
         <button
           type="button"
           class="hero-sphere-button"
-          :aria-label="
-            t(
-              voice.connecting.value
-                ? 'assistantInputComposer.voice.cancelConnection'
-                : 'assistantInputComposer.voice.start'
-            )
-          "
-          :aria-busy="voice.connecting.value"
-          @click="toggleVoice"
+          :aria-label="t(skyOpen ? 'desktopVoice.recall' : 'desktopVoice.launch')"
+          :title="t(skyOpen ? 'desktopVoice.recall' : 'desktopVoice.launch')"
+          :disabled="!skyOpen && voice.connecting.value"
+          @click="openSky"
         >
           <BrandSphere :size="180" :mouse-x="sphereMouseX" :mouse-y="sphereMouseY" />
         </button>
@@ -201,11 +196,13 @@
         <TeamBoardPanel
           v-if="teamBoard.team.value"
           :team="teamBoard.team.value"
-          @open="teamTab.show"
+          @open="showTeamTab"
         />
         <InputComposer
           ref="composerRef"
+          :follow-up-suggestion="followUpSuggestion"
           :is-generating="isGenerating"
+          :stop-pending="!!agentStreamStore.pendingStopFor(sid)"
           :is-image-generation-mode="isImageGenerationMode"
           :is-agent-mode="true"
           :ask-mode="askModeRef"
@@ -255,23 +252,36 @@
     />
 
     <AgentBrowserPane
-      v-if="browserSessionId || fileReview || teamTab.open.value || teamTab.reports.value.length"
+      v-if="
+        browserSessionId ||
+        fileReview ||
+        teamTab.open.value ||
+        teamTab.reports.value.length ||
+        subtaskTabs.tabs.value.length
+      "
       :key="`${sid}:${browserSessionId}`"
       :session-id="browserSessionId || ''"
       :open="
-        browserPaneOpen || !!fileReview || teamTab.open.value || !!teamTab.reports.value.length
+        browserPaneOpen ||
+        !!fileReview ||
+        teamTab.open.value ||
+        !!teamTab.reports.value.length ||
+        !!subtaskTabs.tabs.value.length
       "
       :review-open="!!fileReview"
       :review-active="
         !!fileReview &&
         !teamTab.active.value &&
         !teamTab.activeReport.value &&
+        !subtaskTabs.activeId.value &&
         (fileReview.active || !browserPaneOpen)
       "
       :team-open="teamTab.open.value"
       :team-active="teamTab.active.value"
       :reports="teamTab.reports.value"
       :active-report="teamTab.activeReport.value"
+      :subtasks="subtaskTabs.tabs.value"
+      :active-subtask="subtaskTabs.activeId.value"
       :url="browserUrl"
       :navigation="browserNavigation"
       :group="browserGroup"
@@ -279,10 +289,12 @@
       :visible="paneActive && !activityResizing"
       @select-review="selectReviewTab"
       @close-review="closeFileReview"
-      @select-team="teamTab.show"
+      @select-team="showTeamTab"
       @close-team="teamTab.close"
-      @select-report="teamTab.openReport"
+      @select-report="openTeamReport"
       @close-report="teamTab.closeReport"
+      @select-subtask="openSubtask"
+      @close-subtask="subtaskTabs.close"
       @select-browser="selectBrowserPage"
     >
       <template #review>
@@ -312,7 +324,7 @@
           @set-thinking="teamBoard.setMemberThinking"
           @dismiss="teamBoard.dismissMember"
           @restore-champion="teamBoard.restoreChampion"
-          @open-report="teamTab.openReport"
+          @open-report="openTeamReport"
         />
       </template>
       <template #report>
@@ -325,6 +337,13 @@
           :title="
             teamTab.reports.value.find((r) => r.id === teamTab.activeReport.value)?.title ?? ''
           "
+        />
+      </template>
+      <template #subtask>
+        <SubtaskPane
+          v-if="subtaskTabs.lane.value"
+          :key="subtaskTabs.lane.value.id"
+          :lane="subtaskTabs.lane.value"
         />
       </template>
     </AgentBrowserPane>
@@ -401,8 +420,10 @@ import TeamBoardPanel from './components/TeamBoardPanel.vue'
 import PmClientDesk from './components/PmClientDesk.vue'
 import { pmBriefFocus } from './components/pmBriefDraft'
 import TeamReportPane from './components/TeamReportPane.vue'
+import SubtaskPane from './components/SubtaskPane.vue'
 import { useTeamBoard } from './composables/useTeamBoard'
-import { useTeamTab } from './composables/useTeamTab'
+import { useTeamTab, type TeamReportTab } from './composables/useTeamTab'
+import { provideOpenSubtask, useSubtaskTabs } from './composables/useSubtaskTabs'
 import { useSessionGoal } from './composables/useSessionGoal'
 import { useTabsStore } from '../../store/modules/tabs'
 import {
@@ -412,6 +433,7 @@ import {
 } from '../../store/modules/chatMessages'
 import { useVaultStore } from '../../store/modules/vaultStore'
 import { message } from '@renderer/utils/messageManager'
+import { firstFollowUp } from '@renderer/api/ai'
 import { PhCaretCircleDown, PhTarget, PhX } from '@phosphor-icons/vue'
 import { useGreeting } from './composables/useGreeting'
 import { useContextChips } from './composables/useContextChips'
@@ -427,9 +449,15 @@ import {
   removeFollowUp,
   type FollowUpQueues
 } from './composables/followUpQueue'
-import { bubbleAttachments, type SteerAttachments } from './composables/turnAttachments'
+import {
+  bubbleAttachments,
+  MODE_COMMAND,
+  type SteerAttachments
+} from './composables/turnAttachments'
 import {
   attachVoiceHost,
+  launchSky,
+  skyOpen,
   startVoiceIn,
   useVoiceAssistant,
   voiceChatSid,
@@ -529,6 +557,21 @@ const suggestions = computed<SuggestionItem[]>(() => {
 })
 
 const messages = computed<ChatMessage[]>(() => chatMsgStore.getMessages(sid.value))
+const followUpSuggestion = computed(() => {
+  // 只认当前对话最后一条消息，不能在新一轮开始后回头找上一条建议。
+  const last = messages.value.at(-1)
+  if (
+    last?.role !== 'assistant' ||
+    last.status === 'typing' ||
+    last.outcome ||
+    !last.suggestions?.length ||
+    isImageGenerationMessage(extractTextFromContent(last.content))
+  ) {
+    return ''
+  }
+  // 旧版本存下的回复可能带有多条建议。
+  return firstFollowUp(last.suggestions)[0] ?? ''
+})
 const onCodex = computed(() => isCodexHarness(chatStore.getModel(sid.value)))
 const boundNotebook = computed<BoundNotebook | null>(() => {
   if (props.notebookMode) {
@@ -918,7 +961,7 @@ const voiceHost: VoiceHost = {
 let detachVoiceHost: (() => void) | null = attachVoiceHost(voiceHost)
 
 /** 语音连上后立即进入同一套普通对话界面；不再切换到独立的“语音页”。 */
-const conversationMode = computed(() => isChatMode.value || voice.active.value)
+const conversationMode = computed(() => isChatMode.value || (!skyOpen.value && voice.active.value))
 
 const shellRef = ref<HTMLElement | null>(null)
 const { open: activityOpen } = useActivityPanel()
@@ -935,9 +978,10 @@ const voiceStatusText = computed(() =>
 // 没连上的报错只在点麦克风的那条对话里显示；新开的对话不带上一条的报错
 const showVoiceStatus = computed(
   () =>
-    voice.connecting.value ||
-    voice.active.value ||
-    (Boolean(voice.error.value) && voiceChatSid() === sid.value)
+    !skyOpen.value &&
+    (voice.connecting.value ||
+      voice.active.value ||
+      (Boolean(voice.error.value) && voiceChatSid() === sid.value))
 )
 
 /** 没连上的那条语音报错只属于点麦克风那一刻：换了对话或离开页面就收起 */
@@ -967,14 +1011,14 @@ const voiceInterruptLabel = computed(() =>
 )
 const voiceInterruptHint = computed(() => t('assistantInputComposer.voice.interruptHint'))
 
-/**
- * 点球体开/关语音。
- *
- * 开的时候**就地绑住眼前这条对话**，不再跳去一条固定的「语音助手」。球体只在
- * 一条消息都没有的对话上出现，所以每次从这儿开口都是一条干净的新对话 ——
- * 用户要再开一段独立的，点「新对话」就行，上一段原样留在侧边栏。
- * 派出去的活仍在「语音任务」那条，用户自己切过去看。
- */
+function openSky(): void {
+  const projectName = pendingProjectName.value
+  const projectPath =
+    typeof route.query.projectPath === 'string' ? route.query.projectPath.trim() : ''
+  void launchSky(sid.value, projectName ? { projectName, projectPath } : undefined)
+}
+
+/** 普通通话的重试入口不切换到 Sky。 */
 function toggleVoice(): void {
   if (voice.active.value || voice.connecting.value) {
     void voice.stop()
@@ -1029,9 +1073,12 @@ function isPlainTextOnly(payload: ComposerSendPayload): boolean {
  * 东西会**静悄悄少一半**，所以只能排队等下一轮。
  *
  * 只有附件没有字的也算：那句说明由 `steerAgent` 补。
+ *
+ * `/goal` 这类命令只在开新一轮时认，插进去就成了普通的字。
  */
 function isSteerable(payload: ComposerSendPayload): boolean {
   return (
+    !MODE_COMMAND.test(payload.content) &&
     (payload.content.trim().length > 0 ||
       (payload.images?.length || 0) > 0 ||
       Boolean(payload.excelContext) ||
@@ -1795,8 +1842,7 @@ async function handleBubbleRetry(payload: { id: string; content: string }): Prom
 }
 
 /**
- * 处理每条回复下的"继续提问推荐"点击。
- * @param payload 建议文本
+ * 处理 Agent 收尾提问的选项点击。
  */
 function handleBubbleSuggest(payload: { id: string; text: string }): void {
   const q = String(payload.text || '').trim()
@@ -1858,6 +1904,11 @@ function handleBubbleStop(): void {
  * 和点球体一样。
  */
 function handleComposerStop(): void {
+  if (agentStreamStore.pendingStopFor(sid.value)) {
+    // 重试只处理未确认的停止，保留新排队的话，也不打断通话。
+    void stopAgent()
+    return
+  }
   if (
     !agentStreamStore.isStreaming(sid.value) &&
     voice.active.value &&
@@ -1907,7 +1958,7 @@ async function handleComposerSteer(payload: {
  */
 /** 确认单卡片上点「验收标准 N 条」：打开团队任务页签，滚到整张确认单 */
 function openPmBrief(): void {
-  teamTab.show()
+  showTeamTab()
   pmBriefFocus.value++
 }
 
@@ -2304,7 +2355,7 @@ async function handleOpenLocation(folderKey: string, assetKey?: string): Promise
 }
 
 /**
- * 跟进建议区加载完成后，若在底部则滚动到底部。
+ * 收尾提问出现后，若在底部则滚动到底部。
  */
 function handleFollowupsReady(): void {
   stickToBottomFor(800)
@@ -2654,20 +2705,49 @@ const {
 } = useSessionBrowser(browserSessionId, paneActive, () => {
   message.error(t('assistant.browserPane.restoreFailed'))
 })
+/** 右侧面板的子任务页签。点对话里的一路子任务打开 */
+const subtaskTabs = useSubtaskTabs(
+  sid,
+  messages,
+  fileReview,
+  () =>
+    browserPaneOpen.value ||
+    !!fileReview.value ||
+    teamTab.open.value ||
+    teamTab.reports.value.length > 0
+)
 /** 右侧面板的「团队任务」页签。点输入框上方的团队摘要打开 */
 const teamTab = useTeamTab(
   sid,
   computed(() => !!teamBoard.team.value),
   fileReview,
-  browserPaneOpen
+  computed(() => browserPaneOpen.value || subtaskTabs.picked.value)
 )
 
+function openSubtask(lane: { id: string; title: string }): void {
+  teamTab.blur()
+  subtaskTabs.open(lane)
+}
+provideOpenSubtask(openSubtask)
+
+function showTeamTab(): void {
+  subtaskTabs.blur()
+  teamTab.show()
+}
+
+function openTeamReport(report: TeamReportTab): void {
+  subtaskTabs.blur()
+  teamTab.openReport(report)
+}
+
 function selectReviewTab(): void {
+  subtaskTabs.blur()
   teamTab.blur()
   selectFileReview()
 }
 
 function selectBrowserPage(): void {
+  subtaskTabs.blur()
   teamTab.blur()
   selectBrowserTab()
 }

@@ -77,6 +77,7 @@ import { initAgentReattach } from './views/Assistant/composables/agentReattach'
 import { chatHistoryStorage } from './utils/chatHistoryStorage'
 import { secureStorage } from './utils/secureStorage'
 import { installChatWindowSync } from './utils/chatWindowSync'
+import { desktopVoiceAPI } from './api/desktopVoice'
 import { followVoiceCallFromOtherWindows } from './views/Assistant/composables/voiceCallState'
 import { syncAppIconTheme } from './hooks/useTheme'
 import { initMotionPreference } from './hooks/useMotionPreference'
@@ -135,7 +136,7 @@ void Promise.all([chatHistoryStorage.preload(), secureStorage.preload()]).finall
   // 刷新页面不会停掉 agent（它跑在主进程）—— 问一次主进程谁还活着，把界面接回去
   void initAgentReattach()
   // 拖出去的独立对话窗口和主窗口之间同步对话（同样要等对话历史读进来）
-  installChatWindowSync()
+  if (!desktopVoiceAPI.enabled()) installChatWindowSync()
   // 通话可能开在别的窗口（主窗口、独立对话窗口、小窗）：那时这边不许自动朗读
   followVoiceCallFromOtherWindows()
 

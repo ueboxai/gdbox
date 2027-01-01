@@ -16,15 +16,22 @@ import {
   preparePromptMedia,
   type PromptMediaFile
 } from '../agent-v3/core/promptMedia'
-import { formatAttachmentBlock, savePromptAttachments } from '../agent-v3/core/promptAttachments'
+import {
+  forgetSessionAttachments,
+  formatAttachmentBlock,
+  savePromptAttachments
+} from '../agent-v3/core/promptAttachments'
 import { describeOversizedPrompt, oversizedPrompt } from '../agent-v3/core/promptSize'
 import {
   adoptSessionBinding,
   forgetSessionBinding,
   getSessionBinding,
-  setSessionBinding
+  hasSessionBinding,
+  setSessionBinding,
+  withBindingWrite
 } from '../agent-v3/core/sessionBinding'
 import { runWithTargetConnectionId } from '../agent-v3/core/projectTargetContext'
+import { midRunMessage } from '../agent-v3/core/midRunMessage'
 import { projectPathKey } from '../agent-v3/core/projectPathKey'
 import {
   forceReleaseAll,
@@ -150,7 +157,7 @@ import { estimateContextTokens } from '../agent-v3/vendor/pi-harness'
 import { recordSkillMentions, type SkillLearningMode } from '../agent-v3/capabilities/skills'
 import { readUserInstructions } from '../agent-v3/capabilities/userInstructions'
 import { experienceHomeContext } from '../agent-v3/experience/scheduler'
-import { currentMainLanguage } from '../i18n'
+import { currentMainLanguage, mt } from '../i18n'
 import {
   buildRuntimeEnvelope,
   createEngineRefresher,
@@ -473,7 +480,7 @@ function attachGoalLoop(
         throw error
       }
     },
-    followUp: (text) => agent.followUp({ role: 'user', content: text, timestamp: 0 }),
+    followUp: (text) => agent.followUp(midRunMessage(text)),
     report
   })
   agent.subscribe(loop)
@@ -877,8 +884,10 @@ export function registerAgentV3IPC(): void {
        * 本来就该听渲染层那份戳，不用在这儿凭空造一份出来。
        */
       try {
-        const saved = await loadExecutionOptions(sessionId)
-        if (saved) await persistSessionProject(sessionId, next, saved)
+        await withBindingWrite(sessionId, async () => {
+          const saved = await loadExecutionOptions(sessionId)
+          if (saved) await persistSessionProject(sessionId, next, saved)
+        })
       } catch (error) {
         console.warn(
           `[AgentV3] 会话 ${sessionId} 的新工程归属没写进执行记录:`,
@@ -977,7 +986,14 @@ export function registerAgentV3IPC(): void {
     // 对话戳（那算出来的可能是另一个工程）
     reserved.scope = scope
     if (await usesCodex(args.sessionId, args.sessionModel)) {
-      return executeCodex(event, args, scope, reserved, () => permissionModeFor(args.sessionId))
+      return executeCodex(
+        event,
+        args,
+        scope,
+        reserved,
+        () => permissionModeFor(args.sessionId),
+        alwaysAllowedFor(args.sessionId)
+      )
     }
     // 这一轮的运行时作用域。工具在自己的执行流里读到的
     // 必须是**发起它那一轮**的 id，所以和目标工程、锁主一样绑在执行流上而不是
@@ -1422,7 +1438,7 @@ export function registerAgentV3IPC(): void {
        * 句柄** —— 真机上用户贴了图说「照着这张生成 3D」，模型只能回一句
        * 「拿不到本地文件路径」，然后退回文生硬凑。见 promptAttachments.ts。
        */
-      const attachments = await savePromptAttachments(args.images)
+      const attachments = await savePromptAttachments(args.images, args.sessionId)
       run.controller.signal.throwIfAborted()
       const attachmentBlock = formatAttachmentBlock(attachments)
       // 闪存块排在附件块前面、信封后面：三块都是「机器核对过的事实」，
@@ -1567,17 +1583,27 @@ export function registerAgentV3IPC(): void {
     if (await usesCodex(args.sessionId)) {
       // Codex 没有「接着上一步」的接口，原来的对话还在它那边，说一句继续就行
       const saved = await loadExecutionOptions(args.sessionId).catch(() => undefined)
+      // 用户定过或解除过归属就听归属表的；从没定过才回上次执行的工程，且不写进归属表。
       const scope = resolveTargetProject(
-        adoptSessionBinding(args.sessionId, args.sessionProject, savedBindingSeed(saved))
+        saved?.project && !hasSessionBinding(args.sessionId, saved.sessionProject)
+          ? saved.project
+          : adoptSessionBinding(args.sessionId, args.sessionProject, saved?.sessionProject)
       )
       run.scope = scope
-      const { sessionId, mode, approvalMode } = args
+      const { sessionId, mode, approvalMode, sessionModel } = args
       return executeCodex(
         event,
-        { sessionId, mode, approvalMode, prompt: 'Continue from where you left off.' },
+        {
+          sessionId,
+          mode,
+          approvalMode,
+          ...(sessionModel && isCodexHarness(sessionModel) ? { sessionModel } : {}),
+          prompt: 'Continue from where you left off.'
+        },
         scope,
         run,
-        () => permissionModeFor(sessionId)
+        () => permissionModeFor(sessionId),
+        alwaysAllowedFor(sessionId)
       )
     }
     try {
@@ -2010,6 +2036,7 @@ export function registerAgentV3IPC(): void {
     try {
       const entry = activeAgents.get(args.sessionId)
       if (entry) {
+        entry.pendingStop?.retry()
         entry.controller.abort()
         entry.agent?.abort()
         await entry.store?.discard()
@@ -2019,6 +2046,12 @@ export function registerAgentV3IPC(): void {
             error: 'Session is still stopping; retry deletion when it finishes.'
           }
         }
+      }
+      // 先持久化撤销。写盘失败时保留会话供用户重试，不能把旧授权留到重启后。
+      try {
+        await forgetSessionAttachments(args.sessionId)
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : String(error) }
       }
       await deleteTranscript(args.sessionId)
       // 摘要检查点是这条会话的附属物，跟着一起删。`sourceHash` 本来也能挡住
@@ -2317,7 +2350,9 @@ export function registerAgentV3IPC(): void {
       }
     ) => {
       const entry = activeAgents.get(args.sessionId)
-      if (entry?.steerExternal) return steerCodex(entry, entry.steerExternal, args)
+      if (entry?.steerExternal && acceptsSteer(entry)) {
+        return steerCodex(entry, entry.steerExternal, args)
+      }
       if (!entry?.agent || !acceptsSteer(entry)) {
         return {
           success: false,
@@ -2380,6 +2415,14 @@ export function registerAgentV3IPC(): void {
           return { success: false, error: checked.blocked }
         }
         steerHookBlock = formatHookContexts(checked.contexts)
+        // 等钩子时可能删了会话，别在删除收尾之后才开始登记附件。
+        if (activeAgents.get(args.sessionId) !== entry || !acceptsSteer(entry)) {
+          return {
+            success: false,
+            code: 'NOT_RUNNING' satisfies SteerRejectionCode,
+            error: '没有正在执行的 session'
+          }
+        }
       }
 
       // 排号：下面的准备（落盘、上传）各自并行，进内核那一步按到达顺序来
@@ -2394,7 +2437,7 @@ export function registerAgentV3IPC(): void {
          * 模型看得见图，但没有句柄能把它交给工具（见 promptAttachments.ts）。
          * 落盘失败不影响这次插话，图照样进上下文。
          */
-        const attachments = await savePromptAttachments(args.images)
+        const attachments = await savePromptAttachments(args.images, args.sessionId)
         const attachmentBlock = formatAttachmentBlock(attachments)
         // 插话带的图走同一道关口，理由同普通发送
         const admittedSteer = await admitPromptImages(args.images)
@@ -2455,12 +2498,12 @@ export function registerAgentV3IPC(): void {
          * 内核回执投出来的也是剥掉这两块的原话，两边要对得上才销得了号。
          */
         void recordSkillMentions(args.message, scope?.connectedProject?.projectPath)
-        const steerId = queueSteer(entry.pendingSteers, entry.agent, args.message, {
-          role: 'user',
-          content,
-          timestamp: 0
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } as any)
+        const steerId = queueSteer(
+          entry.pendingSteers,
+          entry.agent,
+          args.message,
+          midRunMessage(content)
+        )
         return { success: true, steerId }
       } finally {
         releaseTurn()
@@ -2528,13 +2571,20 @@ export function registerAgentV3IPC(): void {
    * 旧的还占着 `activeAgents`，于是用户看到一个 `SESSION_BUSY`，
    * 而他刚敲的那段话已经没了。
    */
-  ipcMain.handle('agent-v3:stop', async (_event, args: { sessionId: string }) => {
-    if (!requestStop(args.sessionId)) return { success: true, drained: true }
-    return {
-      success: true,
-      drained: await activeAgents.drain(args.sessionId, STOP_DRAIN_TIMEOUT_MS)
+  ipcMain.handle(
+    'agent-v3:stop',
+    async (_event, args: { sessionId: string; pendingOnly?: boolean }) => {
+      // 旧轮可能刚刚结束，重试停止不能误杀已经出队的新轮。
+      if (args.pendingOnly && !activeAgents.get(args.sessionId)?.pendingStop)
+        return { success: true, drained: true }
+      if (!requestStop(args.sessionId)) return { success: true, drained: true }
+      const drained = await activeAgents.drain(args.sessionId, STOP_DRAIN_TIMEOUT_MS)
+      if (!drained && activeAgents.get(args.sessionId)?.pendingStop) {
+        return { success: false, drained, error: mt('codex.stopUnconfirmed') }
+      }
+      return { success: true, drained }
     }
-  })
+  )
 
   /** AI 设置变更后调用，强制下次执行重建 Provider（改了 Base URL / 密钥要立刻生效） */
   ipcMain.handle('agent-v3:invalidate-providers', async () => {

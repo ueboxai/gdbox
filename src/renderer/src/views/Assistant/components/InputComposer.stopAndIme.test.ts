@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { RealtimeVoiceState } from '../composables/useRealtimeVoice'
 import type { SettingsView } from '@core/shared/aiProvider'
 import { useAIConfigStore } from '@renderer/store/modules/aiConfig'
+import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
 
 const mocks = vi.hoisted(() => ({ settings: vi.fn(), push: vi.fn(), info: vi.fn() }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
@@ -72,6 +73,15 @@ async function composer(props: Record<string, unknown> = {}): Promise<VueWrapper
 }
 
 describe('运行中的停止键', () => {
+  it('未确认停止的任务在输出结束后仍可重试，释放后隐藏', async () => {
+    const wrapper = await composer({ isGenerating: false, stopPending: true })
+    await wrapper.get('.stop-btn').trigger('click')
+    expect(wrapper.emitted('stop')).toHaveLength(1)
+    await wrapper.setProps({ stopPending: false })
+    expect(wrapper.find('.stop-btn').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('输入框为空时只有停止键', async () => {
     const wrapper = await composer({ isGenerating: true })
     expect(wrapper.find('.stop-btn').exists()).toBe(true)
@@ -129,6 +139,110 @@ describe('中文输入法选字', () => {
     await wrapper.get('textarea').setValue('你好')
     await wrapper.get('textarea').trigger('keydown', { key: 'Enter' })
     expect(wrapper.emitted('send')?.[0]?.[0]).toMatchObject({ content: '你好' })
+    wrapper.unmount()
+  })
+})
+
+describe('输入框的追问建议', () => {
+  const followUpSuggestion = '打开刚保存的诗'
+
+  function pressTab(wrapper: VueWrapper, init: KeyboardEventInit = {}): boolean {
+    const event = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true, ...init })
+    wrapper.get('textarea').element.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+
+  it('灰字不进草稿，Tab 只填入，编辑后再按回车发送', async () => {
+    const wrapper = await composer({ chatSid: 'poem', followUpSuggestion })
+    const input = wrapper.get('textarea')
+    const sessions = useChatSessionsStore()
+    expect(input.attributes('placeholder')).toBe(followUpSuggestion)
+    expect(wrapper.get('.inline-suggestion').attributes('aria-hidden')).toBe('true')
+    expect(wrapper.get('.inline-suggestion kbd').text()).toBe('Tab')
+    expect(input.attributes('aria-keyshortcuts')).toBe('Tab')
+    expect(input.element.value).toBe('')
+    expect(sessions.getDraft('poem')).toBe('')
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('send')).toBeUndefined()
+
+    expect(pressTab(wrapper)).toBe(true)
+    await flushPromises()
+    expect(wrapper.find('.inline-suggestion').exists()).toBe(false)
+    expect(input.attributes('aria-keyshortcuts')).toBeUndefined()
+    expect(input.element.value).toBe(followUpSuggestion)
+    expect(sessions.getDraft('poem')).toBe(followUpSuggestion)
+    expect(wrapper.emitted('send')).toBeUndefined()
+    expect(pressTab(wrapper)).toBe(false)
+
+    await input.setValue('用记事本打开刚保存的诗')
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('send')?.[0]?.[0]).toMatchObject({ content: '用记事本打开刚保存的诗' })
+    wrapper.unmount()
+  })
+
+  it('预览被窗口裁掉时，Tab 不接受看不全的指令', async () => {
+    const wrapper = await composer({ chatSid: 'narrow', followUpSuggestion })
+    const preview = wrapper.get('.inline-suggestion').element
+    Object.defineProperties(preview, {
+      scrollHeight: { value: 180 },
+      clientHeight: { value: 152 }
+    })
+    expect(pressTab(wrapper)).toBe(false)
+    expect(useChatSessionsStore().getDraft('narrow')).toBe('')
+    expect(wrapper.get('textarea').element.value).toBe('')
+    wrapper.unmount()
+  })
+
+  it('建议晚到时保留手写草稿和折成标签的命令', async () => {
+    const wrapper = await composer()
+    const input = wrapper.get('textarea')
+    await input.setValue('换个标题')
+    await wrapper.setProps({ followUpSuggestion })
+    expect(wrapper.find('.inline-suggestion').exists()).toBe(false)
+    expect(pressTab(wrapper)).toBe(false)
+    expect(input.element.value).toBe('换个标题')
+    await input.setValue('/goal ')
+    expect(input.element.value).toBe('')
+    expect(input.attributes('placeholder')).not.toBe(followUpSuggestion)
+    expect(pressTab(wrapper)).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('不接管带修饰键的 Tab 和输入法选字', async () => {
+    const wrapper = await composer({ followUpSuggestion })
+    for (const init of [
+      { shiftKey: true },
+      { ctrlKey: true },
+      { altKey: true },
+      { metaKey: true },
+      { isComposing: true }
+    ]) {
+      expect(pressTab(wrapper, init)).toBe(false)
+    }
+    expect(wrapper.get('textarea').element.value).toBe('')
+    wrapper.unmount()
+  })
+
+  it('没有建议、生成中、生图模式或关掉建议时，保留原提示和 Tab 行为', async () => {
+    const wrapper = await composer()
+    const input = wrapper.get('textarea')
+    const original = input.attributes('placeholder')
+    expect(wrapper.find('.inline-suggestion').exists()).toBe(false)
+    expect(pressTab(wrapper)).toBe(false)
+    await wrapper.setProps({ followUpSuggestion, isGenerating: true })
+    expect(input.attributes('placeholder')).not.toBe(followUpSuggestion)
+    expect(pressTab(wrapper)).toBe(false)
+    await wrapper.setProps({ isGenerating: false, isImageGenerationMode: true })
+    expect(input.attributes('placeholder')).not.toBe(followUpSuggestion)
+    expect(pressTab(wrapper)).toBe(false)
+    await wrapper.setProps({ isImageGenerationMode: false })
+    expect(input.attributes('placeholder')).toBe(followUpSuggestion)
+    expect(wrapper.find('.inline-suggestion kbd').exists()).toBe(true)
+    useAIConfigStore().setFollowUpSuggestionsEnabled(false)
+    await flushPromises()
+    expect(input.attributes('placeholder')).toBe(original)
+    expect(wrapper.find('.inline-suggestion').exists()).toBe(false)
+    expect(pressTab(wrapper)).toBe(false)
     wrapper.unmount()
   })
 })

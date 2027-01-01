@@ -255,6 +255,11 @@ export function mcpServerStatus(): McpServerHostStatus {
   return serverHost.status()
 }
 
+/** 对外暴露的某个工具，给 Codex 对话判断要不要问用户 */
+export function mcpServerTool(name: string): UnrealAgentTool<never> | undefined {
+  return serverHost.toolForApproval(name)
+}
+
 /**
  * 开机自动拉起（仅当用户上次是开着的）。
  *

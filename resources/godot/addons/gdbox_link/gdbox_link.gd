@@ -189,6 +189,10 @@ func _dispatch(method: String, params: Dictionary) -> Dictionary:
 		"editor.stop":
 			EditorInterface.stop_playing_scene()
 			return {"result": {"ok": true}}
+		"ui.process":
+			return {"result": {"pid": OS.get_process_id()}}
+		"ui.edits":
+			return {"result": {"entries": _edits(int(params.get("limit", 200)))}}
 		_:
 			return {"code": 404, "error": "Unknown method: " + method}
 
@@ -204,6 +208,24 @@ func _open_asset(path: String) -> Dictionary:
 	# 在文件系统面板里也选中它，让用户知道它放在哪
 	EditorInterface.select_file(path)
 	return {"result": {"ok": true, "opened": not already}}
+
+
+## 撤销记录，从旧到新：当前场景的和全局的。Sky「看我做一遍」靠它知道用户改了什么
+func _edits(limit: int) -> Array:
+	var manager := get_undo_redo()
+	var histories := [EditorUndoRedoManager.GLOBAL_HISTORY]
+	var root := EditorInterface.get_edited_scene_root()
+	if root:
+		histories.append(manager.get_object_history_id(root))
+	var entries := []
+	for history in histories:
+		var undo_redo := manager.get_history_undo_redo(history)
+		if undo_redo == null:
+			continue
+		# 当前位置之后的是已经撤销掉的
+		for i in undo_redo.get_current_action() + 1:
+			entries.append({"id": "%d:%d" % [history, i], "title": undo_redo.get_action_name(i)})
+	return entries.slice(-limit)
 
 
 func _status() -> Dictionary:

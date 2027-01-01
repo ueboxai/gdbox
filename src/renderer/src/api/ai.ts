@@ -402,6 +402,67 @@ function levelToRole(level?: ChatRequestParams['level']): 'summary' | 'chat' | '
   }
 }
 
+// 新回复和历史消息都只预览一条短句。整条跳过，避免 Tab 填入截断的指令。
+const MAX_FOLLOW_UP_CHARS = 96
+export function firstFollowUp(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+
+  for (const item of value) {
+    if (typeof item !== 'string') continue
+    const suggestion = item
+      .trim()
+      .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+      .trim()
+    if (
+      suggestion &&
+      suggestion.length <= MAX_FOLLOW_UP_CHARS &&
+      !/[\r\n\t\u2028\u2029]/u.test(suggestion)
+    ) {
+      return [suggestion]
+    }
+  }
+  return []
+}
+
+/**
+ * 解析追问模型的输出。
+ *
+ * 正常路径是 JSON Schema；编号列表只用于兼容不支持结构化输出的本地模型。
+ */
+export function parseFollowUpSuggestions(raw: string): string[] {
+  const content = raw.trim()
+  if (!content) return []
+
+  const fenced = content.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)?.[1]
+  const objectStart = content.indexOf('{')
+  const objectEnd = content.lastIndexOf('}')
+  const embeddedObject =
+    objectStart >= 0 && objectEnd > objectStart
+      ? content.slice(objectStart, objectEnd + 1)
+      : undefined
+
+  for (const candidate of [fenced, content, embeddedObject]) {
+    if (!candidate) continue
+    try {
+      const parsed: unknown = JSON.parse(candidate)
+      const followUps = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === 'object'
+          ? (parsed as Record<string, unknown>).followUps
+          : undefined
+      if (Array.isArray(followUps)) return firstFollowUp(followUps)
+    } catch {
+      // 继续尝试下一种格式
+    }
+  }
+
+  const listed = content
+    .split(/\r?\n/)
+    .map((line) => line.match(/^\s*(?:(?:[-*•])|(?:\d{1,2}[.)、:：]))\s*(.+?)\s*$/)?.[1])
+    .filter((item): item is string => Boolean(item))
+  return firstFollowUp(listed)
+}
+
 /** 对话标题的硬上限。模型偶尔会无视「不超过 15 个字」，侧边栏那一栏放不下 */
 export const MAX_SESSION_TITLE_CHARS = 24
 
@@ -737,6 +798,64 @@ export const aiAPI = {
     }
   },
 
+  /** 根据用户的请求和最终答复预测下一句。没有合适的建议时保留默认占位符。 */
+  async getFollowUpSuggestions(params: {
+    userMessage: string
+    assistantMessage: string
+  }): Promise<string[]> {
+    try {
+      const isZh = i18n.global.locale.value === 'zh-CN'
+      const lang = isZh ? '中文' : 'English'
+
+      const response = await aiAPI.chat({
+        maxTokens: 256,
+        responseFormat: {
+          type: 'json_schema',
+          json_schema: {
+            name: 'follow_ups',
+            strict: true,
+            schema: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                followUps: {
+                  type: 'array',
+                  maxItems: 1,
+                  items: { type: 'string' }
+                }
+              },
+              required: ['followUps']
+            }
+          }
+        },
+        messages: [
+          {
+            role: 'system',
+            content: i18n.global.t('ai.followUpSystemPrompt', { lang })
+          },
+          {
+            role: 'user',
+            content: params.userMessage
+          },
+          {
+            role: 'assistant',
+            content: params.assistantMessage
+          },
+          {
+            role: 'user',
+            content: i18n.global.t('ai.followUpUserPrompt', { lang })
+          }
+        ]
+      })
+
+      return parseFollowUpSuggestions(response.content)
+    } catch (error) {
+      console.error('获取追加提问建议失败:', error)
+      // 不影响主回复，界面只是不显示追问建议
+      return []
+    }
+  },
+
   /**
    * 生成笔记标题
    * 基于用户提问和AI回复内容，生成一个简洁精准的笔记标题
@@ -936,7 +1055,7 @@ ${params.text}
         }
         try {
           const result = await window.api.agentV3.stop({ sessionId })
-          return result?.drained !== false
+          return result?.success !== false && result?.drained !== false
         } catch (error) {
           console.error('[Agent] 停止失败:', error)
           return false
@@ -1008,7 +1127,8 @@ ${params.text}
         // **失败是返回值，不是异常。**
         // 只挂 .catch 的话，主进程报 { success: false, error } 时这里
         // 一声不吭，用户看到的就是「点了没反应」。
-        if (result && result.success === false) {
+        // 停止未确认已由 agent-v3:error 报告。走启动失败回调会提前放出排队的消息。
+        if (result && result.success === false && !result.pendingStop) {
           // `code` 要带上：主进程回码、渲染层查文案，没有它就只能把主进程
           // 那句（带 sessionId 的诊断原文）原样糊给用户
           listeners.onError?.({

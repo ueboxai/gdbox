@@ -34,6 +34,7 @@ const ALL_CODES = [
   'listUnsupportedCodex',
   'listHttpError',
   'listEmpty',
+  'listNoneForKind',
   'noDraft'
 ] as const
 

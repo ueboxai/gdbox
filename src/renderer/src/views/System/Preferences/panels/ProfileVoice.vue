@@ -2,6 +2,7 @@
 import AppSegmented from '@renderer/components/AppSegmented.vue'
 import { useMicrophoneDevices } from '@renderer/hooks/useMicrophoneDevices'
 import AppSwitch from '@renderer/components/AppSwitch.vue'
+import SkySettings from './SkySettings.vue'
 import SpeechTerms from './SpeechTerms.vue'
 /**
  * 语音和语音助手设置。
@@ -240,6 +241,7 @@ const feedbackHint = computed(() =>
         </div>
       </div>
     </section>
+    <SkySettings />
     <SpeechTerms />
   </div>
 </template>

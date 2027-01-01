@@ -594,23 +594,21 @@
         <span class="token-usage">{{ tokenUsageLabel }}</span>
       </AppTooltip>
     </div>
-    <div v-if="status === 'done' && showFollowUps" class="follow-ups">
-      <!-- Agent 用 wrap_up 交代了「接下来要你定的事」：那一问放上面，按钮是它给的 -->
-      <template v-if="wrapUp">
-        <div class="wrap-up-ask">{{ wrapUp.ask }}</div>
-        <AppButton
-          v-for="(action, index) in wrapUp.actions"
-          :key="`${index}:${action.label}`"
-          size="small"
-          shape="round"
-          class="chip"
-          :class="{ 'is-primary': index === 0 }"
-          @click="emitSuggest(wrapUpActionMessage(action))"
-        >
-          <span>{{ action.label }}</span>
-          <PhCaretRight />
-        </AppButton>
-      </template>
+    <!-- 这里只显示 Agent 明确交给用户的决策，自动追问在输入框里预览。 -->
+    <div v-if="wrapUp" class="wrap-up">
+      <div class="wrap-up-ask">{{ wrapUp.ask }}</div>
+      <AppButton
+        v-for="(action, index) in wrapUp.actions"
+        :key="`${index}:${action.label}`"
+        size="small"
+        shape="round"
+        class="chip"
+        :class="{ 'is-primary': index === 0 }"
+        @click="emitSuggest(wrapUpActionMessage(action))"
+      >
+        <span>{{ action.label }}</span>
+        <PhCaretRight />
+      </AppButton>
     </div>
   </div>
 </template>
@@ -748,7 +746,7 @@ export interface MessageActionButton {
 
 /**
  * AI 气泡组件（极简版）：
- * 取消头像与卡片背景，使用工具图标与跟进建议。
+ * 取消头像与卡片背景，使用工具图标与收尾提问。
  */
 const props = defineProps<{
   id: string
@@ -756,7 +754,7 @@ const props = defineProps<{
   status: 'typing' | 'done'
   outcome?: 'error' | 'stopped'
   actionButtons?: MessageActionButton[]
-  showFollowUps?: boolean
+  showWrapUp?: boolean
   toolsMode?: 'hover' | 'always'
   /** 见 ChatLog 的同名属性 */
   historyFixed?: boolean
@@ -1260,33 +1258,22 @@ function handleAssetClick(asset: any): void {
   }
 }
 
-const showFollowUps = computed<boolean>(() => !!props.showFollowUps)
 const planItems = computed(() => readLatestPlan(props.agentProcess))
 const showPlan = computed(
   () =>
     planItems.value.length > 0 &&
     (props.status === 'typing' || planItems.value.some((item) => item.status !== 'completed'))
 )
-const wrapUp = computed(() => readWrapUp(props.agentProcess))
+const wrapUp = computed(() =>
+  props.status === 'done' && props.showWrapUp ? readWrapUp(props.agentProcess) : null
+)
 const toolsMode = computed<'hover' | 'always'>(() => props.toolsMode || 'always')
 
-/**
- * 当跟进建议准备好并显示时，通知上层进行滚动处理。
- */
-function notifyFollowupsReady(): void {
-  if (props.status === 'done' && showFollowUps.value && wrapUp.value) {
-    emit('followups-ready', { id: props.id })
-  }
+function notifyWrapUpReady(): void {
+  if (wrapUp.value) emit('followups-ready', { id: props.id })
 }
-
-onMounted(async () => {
-  await nextTick()
-  notifyFollowupsReady()
-})
-
-watch([() => props.status, showFollowUps, wrapUp], () => {
-  notifyFollowupsReady()
-})
+onMounted(notifyWrapUpReady)
+watch(wrapUp, notifyWrapUpReady, { flush: 'post' })
 
 /**
  * 触发重试操作事件。
@@ -1324,10 +1311,7 @@ function emitBranch(): void {
   emit('branch', { id: props.id })
 }
 
-/**
- * 点击跟进建议。
- * @param text 建议文本
- */
+/** 选择收尾提问的答复。 */
 function emitSuggest(text: string): void {
   emit('suggest', { id: props.id, text })
 }
@@ -2262,12 +2246,12 @@ function toggleChanges(): void {
   height: 28px;
 }
 
-.follow-ups {
-  margin-top: 8px;
+.wrap-up {
+  margin-top: var(--space-2);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .wrap-up-ask {

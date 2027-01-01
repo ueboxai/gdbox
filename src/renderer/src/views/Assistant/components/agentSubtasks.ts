@@ -12,7 +12,7 @@
  * 会原样退回扁平渲染 —— 显示得不如现在好，但不会错。
  */
 
-import { SUBTASK_TOOL_NAMES } from '@core/shared/agentProgress'
+import { readSubtaskEvent, SUBTASK_TOOL_NAMES, type SubtaskEvent } from '@core/shared/agentProgress'
 import type { AgentProcessItem } from './AgentProcessLog.types'
 import {
   getToolArgs,
@@ -41,6 +41,9 @@ const TITLE_MAX_LENGTH = 90
  */
 const FRAMING_LINE = /^[【[(（「《][\s\S]*[】\])）」》]$/
 
+/** 派活单第一块的小标题（格式见主进程 `task.ts` 的 prompt 说明）。每一路都有，占着标题最前面 */
+const GOAL_LABEL = /^(目标|任务|Goal|Task)\s*[：:]\s*/i
+
 /** 行首的 Markdown 标记（`## `、`- `、`> `）。标题只要那句话，不要标记 */
 const MARKER_PREFIX = /^[#>\-*+\s]+/
 
@@ -66,8 +69,12 @@ export type SubtaskStep =
   | { kind: 'say'; text: string }
 
 export interface SubtaskLane {
-  /** 这一路的身份。主进程的 toolCallId，全局唯一 */
+  /** 派出这一路的那次工具调用的 id。模型给的，同一条对话隔几轮可能重复 */
   callId: string
+  /** 这一路在整条对话里的身份：调用 id 加派出时刻 */
+  id: string
+  /** 派出它的工具：`task`、`team_send`、`team_deliver` */
+  toolName: string
   /** 第几路，从 1 开始。并排跑的时候用户要能一眼分清哪条是哪条 */
   index: number
   /** 卡片上那一行标题：prompt 里第一句说清这一路要干什么的话 */
@@ -89,6 +96,12 @@ export interface SubtaskLane {
   steps: number
   /** 跑完之后的一句话结论 */
   summary: string
+  /** 它自己的过程时间线，和主对话同一种条目，右侧面板照主对话的样子画 */
+  items: AgentProcessItem[]
+  /** 实际回话的模型。用过不止一个时以「、」隔开 */
+  model: string
+  /** 花掉的 token，跑着的时候也在涨 */
+  tokens: number
 }
 
 export interface SubtaskView {
@@ -129,7 +142,9 @@ export function pickTitleLine(prompt: string, shared: ReadonlySet<string> = new 
 }
 
 function promptLines(prompt: string): string[] {
-  return prompt.split('\n').map((line) => line.replace(MARKER_PREFIX, '').trim())
+  return prompt
+    .split('\n')
+    .map((line) => line.replace(MARKER_PREFIX, '').replace(GOAL_LABEL, '').trim())
 }
 
 /**
@@ -212,6 +227,59 @@ export function readSubtaskStep(message: string): SubtaskStep | null {
   return { kind: 'say', text }
 }
 
+/** 子 agent 的一步翻成主对话时间线的条目 */
+function eventToItem(event: SubtaskEvent, timestamp: number): AgentProcessItem {
+  if (event.kind === 'say') return { type: 'text', data: { text: `${event.text}\n\n` }, timestamp }
+  if (event.kind === 'call') {
+    return {
+      type: 'tool-call',
+      data: {
+        id: event.id,
+        type: 'function',
+        function: { name: event.toolName, arguments: JSON.stringify(event.args ?? {}) }
+      },
+      timestamp
+    }
+  }
+  return {
+    type: 'tool-result',
+    data: {
+      toolName: event.toolName,
+      toolCallId: event.id,
+      isError: event.isError,
+      result: event.text
+    },
+    timestamp
+  }
+}
+
+/** 早先的消息只存了「调用 xxx」那行字，没有参数和返回：照样排成一步，展开是空的 */
+function legacyStepToItems(step: SubtaskStep, id: string, timestamp: number): AgentProcessItem[] {
+  if (step.kind === 'say') return [eventToItem({ kind: 'say', text: step.text }, timestamp)]
+  const { toolName, target } = step
+  return [
+    eventToItem({ kind: 'call', id, toolName, args: target ? { target } : {} }, timestamp),
+    eventToItem({ kind: 'result', id, toolName, isError: false, text: '' }, timestamp)
+  ]
+}
+
+/** 这一路已经结束、却没等到结果的调用（被停下时正在跑的那步）补一条失败，别让它一直转圈 */
+function closePendingCalls(items: AgentProcessItem[], timestamp: number): void {
+  const settled = new Set(
+    items.flatMap((item) => (item.type === 'tool-result' ? [readCallId(item)] : []))
+  )
+  for (const item of [...items]) {
+    if (item.type !== 'tool-call' || settled.has(readCallId(item))) continue
+    const toolName = getToolName((item.data ?? {}) as Record<string, unknown>)
+    items.push(
+      eventToItem(
+        { kind: 'result', id: readCallId(item), toolName, isError: true, text: '' },
+        timestamp
+      )
+    )
+  }
+}
+
 export function buildSubtaskView(items: readonly AgentProcessItem[]): SubtaskView {
   const lanes: SubtaskLane[] = []
   const laneAt = new Map<number, SubtaskLane>()
@@ -238,6 +306,8 @@ export function buildSubtaskView(items: readonly AgentProcessItem[]): SubtaskVie
       const prompt = readPrompt(toolName, args)
       const lane: SubtaskLane = {
         callId,
+        id: `${callId}@${item.timestamp}`,
+        toolName,
         index: lanes.length + 1,
         title: laneTitle(toolName, args, prompt),
         prompt,
@@ -245,7 +315,10 @@ export function buildSubtaskView(items: readonly AgentProcessItem[]): SubtaskVie
         startedAt: item.timestamp,
         history: [],
         steps: 0,
-        summary: ''
+        summary: '',
+        items: [],
+        model: '',
+        tokens: 0
       }
       lanes.push(lane)
       origins.push({ lane, toolName, args })
@@ -259,10 +332,19 @@ export function buildSubtaskView(items: readonly AgentProcessItem[]): SubtaskVie
     if (!lane) return
 
     if (item.type === 'notify-users') {
-      const step = readSubtaskStep(String((item.data as Record<string, unknown>)?.message ?? ''))
+      const data = (item.data ?? {}) as Record<string, unknown>
+      const event = readSubtaskEvent({ subtaskEvent: data.event })
+      if (event) {
+        lane.items.push(eventToItem(event, item.timestamp))
+        if (event.model) lane.model = event.model
+        if (event.tokens) lane.tokens = event.tokens
+        absorbed.add(index)
+      }
+      const step = readSubtaskStep(String(data.message ?? ''))
       if (!step) return
       lane.history.push(step)
       if (step.kind === 'tool') lane.steps += 1
+      if (!event) lane.items.push(...legacyStepToItems(step, `step-${index}`, item.timestamp))
       absorbed.add(index)
       return
     }
@@ -273,6 +355,11 @@ export function buildSubtaskView(items: readonly AgentProcessItem[]): SubtaskVie
       lane.status = data.isError === true || structured?.success === false ? 'failed' : 'success'
       lane.endedAt = item.timestamp
       lane.summary = readSummary(data.result)
+      closePendingCalls(lane.items, item.timestamp)
+      const models = structured?.models
+      if (Array.isArray(models) && models.length > 0) lane.model = models.join('、')
+      const total = (structured?.usage as { total?: unknown } | undefined)?.total
+      if (typeof total === 'number' && total > 0) lane.tokens = total
       absorbed.add(index)
     }
   })

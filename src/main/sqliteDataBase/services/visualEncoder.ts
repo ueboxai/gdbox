@@ -6,6 +6,7 @@ import { createInterface } from 'node:readline'
 import { createHash } from 'node:crypto'
 import source from './visualEncoder.py?raw'
 import { PACK_VERSION } from './visualPackFiles'
+import { visualPackReady } from './visualPackReady'
 
 // Pin model + preprocessing, not just dimensions. No network access or dynamic Python code from a vault.
 export const visualRevision = '787800c8990e6f058423089178e718139608408c'
@@ -34,7 +35,8 @@ const locations = [
 ]
 const located = (): (typeof locations)[number] | undefined =>
   locations.find(
-    ({ python, root }) =>
+    ({ python, root }, index) =>
+      (index !== 0 || visualPackReady(visualPackRoot)) &&
       existsSync(python) &&
       ['model.safetensors', 'config.json', 'tokenizer.json', 'preprocessor_config.json'].every(
         (name) => existsSync(join(root, name))
@@ -54,6 +56,7 @@ let pending:
   | undefined
 interface Waiting {
   input: Batch
+  verifyPack?: boolean
   resolve: (value: (Buffer | null)[]) => void
   reject: (error: unknown) => void
 }
@@ -67,8 +70,8 @@ function stop(child: ChildProcessWithoutNullStreams, reason: string): void {
   pending = undefined
   child.kill()
 }
-function start(): ChildProcessWithoutNullStreams {
-  const found = located()
+function start(verifyPack: boolean): ChildProcessWithoutNullStreams {
+  const found = verifyPack ? locations[0] : located()
   if (!found) throw new Error('modelMissing')
   const child = spawn(found.python, ['-I', '-u', '-c', source, found.root], {
     cwd: home,
@@ -101,11 +104,13 @@ function start(): ChildProcessWithoutNullStreams {
   return child
 }
 
-async function encode(input: Batch): Promise<(Buffer | null)[]> {
+async function encode(input: Batch, verifyPack = false): Promise<(Buffer | null)[]> {
+  // 试运行必须启动刚解压的包，不能复用旧进程或回退到手动安装的模型。
+  if (verifyPack) stopVisualEncoder()
   clearTimeout(idle)
   // A cold start includes mapping several GiB of weights from disk.
   const timeout = processHandle ? 150000 : 480000
-  const child = processHandle ?? start()
+  const child = processHandle ?? start(verifyPack)
   const timer = setTimeout(() => stop(child, 'modelTimeout'), timeout)
   try {
     const result = await new Promise<(Buffer | null)[]>((resolve, reject) => {
@@ -119,6 +124,7 @@ async function encode(input: Batch): Promise<(Buffer | null)[]> {
     clearTimeout(timer)
     idle = setTimeout(() => stop(child, 'idle'), 90000)
     idle.unref()
+    if (verifyPack) stopVisualEncoder()
   }
 }
 
@@ -126,7 +132,7 @@ async function drain(): Promise<void> {
   if (draining) return
   draining = true
   for (let job = waiting.shift(); job; job = waiting.shift()) {
-    await encode(job.input).then(job.resolve, job.reject)
+    await encode(job.input, job.verifyPack).then(job.resolve, job.reject)
   }
   draining = false
 }
@@ -139,6 +145,14 @@ export function encodeVisual(input: Batch, urgent = false): Promise<(Buffer | nu
     else waiting.push(job)
     void drain()
   })
+}
+
+export async function verifyVisualPack(): Promise<void> {
+  const [vector] = await new Promise<(Buffer | null)[]>((resolve, reject) => {
+    waiting.unshift({ input: { text: 'test' }, verifyPack: true, resolve, reject })
+    void drain()
+  })
+  if (!vector) throw new Error('modelFailed')
 }
 
 // Keep neither image bytes nor filenames for repeated queries / paging.

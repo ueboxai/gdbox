@@ -18,7 +18,8 @@ import {
   parseApiKeyInput,
   saveLiteralKey,
   saveOAuthTokens,
-  EncryptionUnavailableError
+  EncryptionUnavailableError,
+  withTrialKeys
 } from './credentials'
 import { OAuthCancelledError, runOAuthLogin, yieldsPermanentKey } from './oauth'
 import { listRemoteModels, testProvider } from './probe'
@@ -35,7 +36,7 @@ import {
   updateDisabledProvider
 } from './disabledProviders'
 import { isLocalModelConfigured } from './resolveModel'
-import type { AiProviderSettings, ProviderConfig } from './types'
+import type { AiProviderSettings, ApiKeyRef, ProviderConfig } from './types'
 import {
   applyRolePatch,
   disallowedRoles,
@@ -108,12 +109,15 @@ async function findProvider(providerId: string): Promise<ProviderConfig | undefi
  * 密钥输入框留空时的含义**取决于原来是哪一档**，见 ProviderDraft.apiKeyInput 的注释。
  *
  * 换掉的旧密文不在这里删，只回它的 id（`staleKeyId`）：保存要等配置真的落了盘再删 ——
- * 先删的话写盘一失败，来源还指着一份已经没了的密文；测试连接、拉模型列表也会走这里，
- * 它们根本不该删东西。
+ * 先删的话写盘一失败，来源还指着一份已经没了的密文。
+ *
+ * 测试连接、拉模型列表也走这里，但它们只是试一试（见 withTrialProvider），`saveKey` 换成
+ * 不落盘的：直接存的话，新密钥没测通，原来能用的那把也已经被盖掉了。
  */
 async function materialize(
   draft: ProviderDraft,
-  previous: ProviderConfig | undefined
+  previous: ProviderConfig | undefined,
+  saveKey: (id: string, apiKey: string) => ApiKeyRef | Promise<ApiKeyRef> = saveLiteralKey
 ): Promise<{ provider: ProviderConfig; staleKeyId: string | null }> {
   const { apiKeyInput, ...rest } = draft
   const parsed = parseApiKeyInput(apiKeyInput || '')
@@ -133,7 +137,7 @@ async function materialize(
   } else {
     // 密钥 id 跟着 provider id 走，改 provider 名不换 id，避免留下孤儿密文。
     const id = previous?.apiKey.kind === 'literal' ? previous.apiKey.id : `provider:${draft.id}`
-    apiKey = await saveLiteralKey(id, parsed.value)
+    apiKey = await saveKey(id, parsed.value)
   }
 
   // 从 literal / oauth 换成别的来源时，原来那份密文成了孤儿，由保存方在落盘后删掉。
@@ -151,6 +155,18 @@ async function materialize(
   // 从目录添加的，用途跟着目录走：界面上那一栏已经锁了，这里再拦一道过期界面和手改的请求
   const kind = findCatalogEntry(draft.catalogId ?? '')?.kind ?? rest.kind
   return { provider: { ...rest, kind, apiKey }, staleKeyId }
+}
+
+/** 拿草稿试一次（测试连接、拉模型列表），草稿里的密钥用完就忘 */
+async function withTrialProvider<T>(
+  draft: ProviderDraft,
+  run: (provider: ProviderConfig) => Promise<T>
+): Promise<T> {
+  const previous = await findProvider(draft.id)
+  return withTrialKeys(async (hold) => {
+    const { provider } = await materialize(draft, previous, (_id, apiKey) => hold(apiKey))
+    return run(provider)
+  })
 }
 
 /**
@@ -350,8 +366,7 @@ export function registerAiProviderIPC(): void {
 
   ipcMain.handle('ai-provider:test', async (_event, draft: ProviderDraft, modelId: string) => {
     try {
-      const previous = await findProvider(draft.id)
-      return await testProvider((await materialize(draft, previous)).provider, modelId)
+      return await withTrialProvider(draft, (provider) => testProvider(provider, modelId))
     } catch (error) {
       return failProbe(error)
     }
@@ -359,8 +374,7 @@ export function registerAiProviderIPC(): void {
 
   ipcMain.handle('ai-provider:list-models', async (_event, draft: ProviderDraft) => {
     try {
-      const previous = await findProvider(draft.id)
-      return await listRemoteModels((await materialize(draft, previous)).provider)
+      return await withTrialProvider(draft, (provider) => listRemoteModels(provider))
     } catch (error) {
       return failProbe(error)
     }

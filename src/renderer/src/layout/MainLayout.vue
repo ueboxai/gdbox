@@ -28,7 +28,9 @@ import { useSessionProjectSync } from '@renderer/views/Assistant/composables/ses
 import { useAutoReadAloud } from '@renderer/views/Assistant/composables/autoReadAloud'
 import { hasVisibleSidebarFloatingOverlay, useSidebarPeek } from './composables/sidebarPeek'
 import { useNotificationActivation } from './composables/notificationActivation'
+import { useSkyLaunch } from './composables/skyLaunch'
 import { useTrayBridge } from './composables/trayBridge'
+import { desktopVoiceAPI } from '@renderer/api/desktopVoice'
 // StatusBar 已移至 AssetManagement 专用，只在资产库页面显示
 
 const { Content } = Layout
@@ -96,10 +98,13 @@ const { sideMenuCollapseRequestVersion } = storeToRefs(layoutUiStore)
 useAppAgentRunner()
 useFollowUpDelivery()
 useRemoteCommands()
-useNotificationActivation()
-useTrayBridge()
+if (!desktopVoiceAPI.enabled()) {
+  useNotificationActivation()
+  useTrayBridge()
+  useSkyLaunch()
+}
 useSessionProjectSync()
-useAutoReadAloud()
+if (!desktopVoiceAPI.enabled()) useAutoReadAloud()
 
 // 基于路由meta控制组件显示
 const showMenu = computed(() => route.meta.showMenu !== false)

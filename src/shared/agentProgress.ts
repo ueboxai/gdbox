@@ -21,6 +21,32 @@ export const SUBTASK_TOOL_NAMES: ReadonlySet<string> = new Set([
   'team_deliver'
 ])
 
+/**
+ * 子 agent 走过的一步，原样交给界面。
+ *
+ * 光有「调用 xxx」那行文字，用户点开一路只知道它调了什么，不知道传了什么、
+ * 拿到了什么。这份跟着进度的 `details` 走，模型看不到。
+ */
+export type SubtaskEvent = (
+  | { kind: 'call'; id: string; toolName: string; args: unknown }
+  | { kind: 'result'; id: string; toolName: string; isError: boolean; text: string }
+  | { kind: 'say'; text: string }
+) & {
+  /** 到这一步为止实际回话的模型 */
+  model?: string
+  /** 到这一步为止这一路花掉的 token */
+  tokens?: number
+}
+
+/** 从进度的 `details` 里取出子 agent 的那一步。不是子任务的进度返回 undefined */
+export function readSubtaskEvent(details: unknown): SubtaskEvent | undefined {
+  const event = (details as { subtaskEvent?: unknown } | null | undefined)?.subtaskEvent
+  const kind = (event as { kind?: unknown } | null | undefined)?.kind
+  return kind === 'call' || kind === 'result' || kind === 'say'
+    ? (event as SubtaskEvent)
+    : undefined
+}
+
 interface ProcessItemLike {
   type: string
   data?: unknown

@@ -13,7 +13,7 @@ import { isPlanProvider } from '../../shared/creatorPlan'
 import { requestPlanSpeech } from './creatorPlan/speech'
 import { resolveApiKey } from './credentials'
 import { readSettings } from './store'
-import type { ProviderConfig } from './types'
+import type { ModelBinding, ProviderConfig } from './types'
 
 export interface SpeechOptions {
   /** 不用模型上填的音色，换这一个（项目角色音色表里设计出来的） */
@@ -151,10 +151,11 @@ export async function requestSpeech(
 export async function synthesizeSpeech(
   text: string,
   signal: AbortSignal,
-  onAudio: (chunk: SpeechAudio) => void
+  onAudio: (chunk: SpeechAudio) => void,
+  override?: ModelBinding
 ): Promise<void> {
   const settings = await readSettings()
-  const binding = settings.roles.tts
+  const binding = override ?? settings.roles.tts
   const provider = settings.providers.find((item) => item.id === binding?.providerId)
   if (!binding || !provider || provider.kind !== 'tts') throw new Error('TTS_NOT_CONFIGURED')
   return requestSpeech(provider, binding.modelId, text, signal, onAudio)

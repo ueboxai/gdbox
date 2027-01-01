@@ -21,6 +21,12 @@ describe('预置的 Godot 术语', () => {
     '统计一下行为数据',
     'keep singing about bananas in this area, then tween the first node',
     '把这个文件夹清空',
+    '找一张荷兰图书馆和芬兰图片',
+    '换掉投篮图标',
+    "We're tracing a line",
+    'should it act or wait',
+    'we stay three nights',
+    'the lamp casts two shadows',
     ''
   ])('正常的话一个字不动：%s', (text) => {
     expect(godot(text)).toBe(text)

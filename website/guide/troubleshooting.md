@@ -337,6 +337,6 @@ gdbox doctor
 
 ## 提问题
 
-带上日志到 [GitHub Issues](https://github.com/ueboxai/gdbox/issues)。
+带上日志到 [GitHub Issues](https://github.com/ueboxai/gdbox/issues)，或发邮件到 [admin@uebox.ai](mailto:admin@uebox.ai)。GitHub Issues 是公开的，日志里有项目资料时请发邮件。
 
 也可以在 AI 对话中说「抱怨一下」「记下来提给开发者」，Agent 会将本次遇到的问题写成一份缺陷报告文件，是否提交由你决定。

@@ -95,6 +95,22 @@ function dimensions(
   return { ratio, tier }
 }
 
+const tierPixels = (tier: string): number =>
+  /k$/i.test(tier) ? parseFloat(tier) * 1024 : Number(tier)
+
+/** 调用方不知道会用哪个型号时：没有的大小档位换成最近的，不收种子就去掉 */
+export function adaptRelayImage(input: Input, spec: RelayImageSpec): void {
+  const size = input.size?.trim().toUpperCase()
+  if (size && /^\d+K?$/.test(size) && !spec.tiers.includes(size)) {
+    const distance = (tier: string): number =>
+      Math.abs(Math.log(tierPixels(tier) / tierPixels(size)))
+    input.size = spec.tiers.length
+      ? spec.tiers.reduce((best, tier) => (distance(tier) < distance(best) ? tier : best))
+      : undefined
+  }
+  if (spec.family !== 'midjourney' && spec.family !== 'seedream') input.seed = undefined
+}
+
 /** 在上传本地素材之前先校验一次，避免无效请求产生上传或生成费用。 */
 export function validateRelayImage(
   input: Input

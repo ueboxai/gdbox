@@ -1730,14 +1730,14 @@ async function resolveModel3dBinding(request: GenerateModel3dRequest): Promise<{
 export async function generateModel3d(
   request: GenerateModel3dRequest & {
     onProgress?: (note: string) => void
-    /** 套餐和 Meshy 任务提交后立即回传令牌，供停止等待时续取。 */
+    /** 提交后立即回传令牌，供停止等待时续取。套餐任务不带 `api`：它停止时会请服务端取消 */
     onSubmitted?: (jobToken: string, api?: Model3dApi) => void
   }
 ): Promise<GeneratedModel3d> {
   const { provider, modelId } = await resolveModel3dBinding(request)
   if (provider.model3dApi === 'uebox-tasks') return runPlanModel3d(provider, modelId, request)
   const job = await submitModel3d(provider, modelId, request)
-  if (provider.model3dApi === 'meshy') request.onSubmitted?.(encodeModel3dJob(job), 'meshy')
+  request.onSubmitted?.(encodeModel3dJob(job), provider.model3dApi)
 
   /*
    * 提交之后**钱已经扣了**，任务也已经在厂商那边跑着。查询失败怎么熬、

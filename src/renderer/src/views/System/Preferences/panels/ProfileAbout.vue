@@ -118,6 +118,20 @@ function openLink(url: string): void {
   window.open(url, '_blank')
 }
 
+const CONTACT_EMAIL = 'admin@uebox.ai'
+
+/**
+ * 复制而不是 mailto：主进程只放行 http(s) 外链（见 src/main/security.ts）
+ */
+async function copyContactEmail(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(CONTACT_EMAIL)
+    message.success(t('common.copied'))
+  } catch {
+    message.error(t('common.copyFailed'))
+  }
+}
+
 /**
  * 检查更新
  */
@@ -192,10 +206,29 @@ async function checkForUpdates(): Promise<void> {
       <span>{{ $t('profile.about.contributors') }}</span>
     </div>
 
+    <div class="about-contact">
+      <span>{{ $t('profile.about.contact') }}</span>
+      <AppButton
+        variant="link"
+        size="small"
+        :aria-label="`${$t('common.copy')} ${CONTACT_EMAIL}`"
+        @click="copyContactEmail"
+      >
+        {{ CONTACT_EMAIL }}
+      </AppButton>
+    </div>
+
     <!-- 底部链接 -->
     <div class="about-links">
       <AppButton variant="soft" size="medium" @click="checkForUpdates">
         {{ $t('profile.about.checkUpdate') }}
+      </AppButton>
+      <AppButton
+        variant="soft"
+        size="medium"
+        @click="openLink('https://github.com/ueboxai/uebox/issues/new/choose')"
+      >
+        {{ $t('profile.about.reportIssue') }}
       </AppButton>
       <!--
         原来这里挂的是一块内部 Trello 看板。开源版不该把团队的内部计划板
@@ -277,6 +310,14 @@ async function checkForUpdates(): Promise<void> {
 
 .heart-icon {
   color: var(--color-danger-text);
+}
+
+.about-contact {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
 }
 
 /* 底部链接 */

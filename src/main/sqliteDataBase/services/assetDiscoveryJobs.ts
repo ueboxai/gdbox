@@ -10,7 +10,14 @@ import {
   nextFiles,
   storeEvidence
 } from '../models/assetDiscoveryIndex'
-import { encodeVisual, visualInstalled, visualRemoved, visualRevision } from './visualEncoder'
+import {
+  encodeVisual,
+  visualInstalled,
+  visualPackRoot,
+  visualRemoved,
+  visualRevision
+} from './visualEncoder'
+import { activateVisualForVault } from './visualPackReady'
 import createWorker from '../workers/assetMeasureWorker?nodeWorker'
 
 interface Job {
@@ -157,6 +164,18 @@ function pump(db: Database.Database, job: Job): void {
         job.timer.unref()
       }
     })
+}
+
+/** 打开本地库或安装完成时，优先处理该库主动发起的安装。其他库只恢复已有索引。 */
+export function resumeDiscovery(db: Database.Database, vaultId: string): void {
+  const activated = activateVisualForVault(visualPackRoot, vaultId, () =>
+    discoveryStatus(db, 'enable')
+  )
+  if (
+    !activated &&
+    db.prepare("SELECT 1 FROM sqlite_master WHERE name='assetDiscoveryConfig'").get()
+  )
+    discoveryStatus(db)
 }
 
 export function discoveryStatus(

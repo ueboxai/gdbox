@@ -1382,7 +1382,8 @@ const api = {
       sessionProject?: { projectName: string; projectPath?: string; engineVersion?: string } | null
       runningSessionId?: string
     }) => ipcRenderer.invoke('agent-v3:editor-snapshot:capture', args),
-    stop: (args: { sessionId: string }) => ipcRenderer.invoke('agent-v3:stop', args),
+    stop: (args: { sessionId: string; pendingOnly?: boolean }) =>
+      ipcRenderer.invoke('agent-v3:stop', args),
     /** 当前被 agent 独占的资产。界面上那个「AI 锁定了 N 个资产」读它 */
     locks: () => ipcRenderer.invoke('agent-v3:locks'),
     /** 目标模式（`/goal`）还没收齐的目标，输入框上方那一行 */
@@ -2245,6 +2246,28 @@ const api = {
       return () => ipcRenderer.removeListener('playtest:progress', listener)
     }
   },
+  sky: {
+    onEvent: (handler: (event: import('../shared/sky').SkyEvent) => void) => {
+      const listener = (
+        _event: Electron.IpcRendererEvent,
+        event: import('../shared/sky').SkyEvent
+      ): void => handler(event)
+      ipcRenderer.on('sky:event', listener)
+      return () => ipcRenderer.off('sky:event', listener)
+    },
+    onLaunch: (handler: () => void) => {
+      const listener = (): void => handler()
+      ipcRenderer.on('sky:launch', listener)
+      return () => ipcRenderer.off('sky:launch', listener)
+    },
+    dispatched: (id: number, ok: boolean, detail: string) =>
+      ipcRenderer.send('sky:dispatched', id, ok, detail),
+    memory: () => ipcRenderer.invoke('sky:memory'),
+    editMemory: (id: string, text: string) => ipcRenderer.invoke('sky:memory-edit', id, text),
+    clearMemory: () => ipcRenderer.invoke('sky:memory-clear'),
+    forgetRoutine: (name: string, project?: string) =>
+      ipcRenderer.invoke('sky:routine-forget', name, project)
+  },
   /**
    * 实时语音连接。
    *
@@ -2252,6 +2275,21 @@ const api = {
    * 下行和其余事件都从 `onEvent` 回来。密钥只在主进程。
    */
   realtimeVoice: {
+    desktopEnabled: process.argv.includes('--desktop-voice'),
+    openDesktop: (model?: { providerId: string; modelId: string }, projectPath?: string) =>
+      ipcRenderer.invoke('desktop-voice:open', model, projectPath),
+    desktopView: (view: import('../shared/voiceOverlay').VoiceOverlayView) =>
+      ipcRenderer.send('desktop-voice:view', view),
+    onDesktopAction: (
+      handler: (action: import('../shared/voiceOverlay').VoiceOverlayCommand) => void
+    ) => {
+      const listener = (
+        _event: Electron.IpcRendererEvent,
+        action: import('../shared/voiceOverlay').VoiceOverlayCommand
+      ): void => handler(action)
+      ipcRenderer.on('desktop-voice:action', listener)
+      return () => ipcRenderer.off('desktop-voice:action', listener)
+    },
     /**
      * 上行要多少赫兹，**在开会话之前问**。
      *
@@ -2280,12 +2318,14 @@ const api = {
      */
     startDictation: () => ipcRenderer.invoke('realtime-voice:start-dictation'),
     /** 「按住说话」松手了：别等静音判停，现在就转写。只有听写那一路用 */
-    commitAudio: () => ipcRenderer.invoke('realtime-voice:commit-audio'),
-    stop: () => ipcRenderer.invoke('realtime-voice:stop'),
+    commitAudio: (connectionId: number) =>
+      ipcRenderer.invoke('realtime-voice:commit-audio', connectionId),
+    stop: (connectionId?: number) => ipcRenderer.invoke('realtime-voice:stop', connectionId),
     playbackReady: (connectionId: number) =>
       ipcRenderer.send('realtime-voice:playback-ready', connectionId),
     /** base64 的 PCM16 单声道。采样率由 start 的返回值给出（进出可能不一样） */
-    sendAudio: (base64: string) => ipcRenderer.send('realtime-voice:audio', base64),
+    sendAudio: (base64: string, connectionId?: number) =>
+      ipcRenderer.send('realtime-voice:audio', base64, connectionId),
     /** 防冷场开关（偏好设置 → 语音助手）。改了就发一次，主进程只认最后收到的值 */
     setAntiSilence: (enabled: boolean) => ipcRenderer.send('realtime-voice:anti-silence', enabled),
     setAutoHangup: (enabled: boolean) => ipcRenderer.send('realtime-voice:auto-hangup', enabled),
@@ -2450,6 +2490,12 @@ const api = {
       const listener = (): void => handler()
       ipcRenderer.on('composer-dictation:hold', listener)
       return () => ipcRenderer.removeListener('composer-dictation:hold', listener)
+    },
+    /** 窗口藏起来或最小化了 */
+    onHidden: (handler: () => void) => {
+      const listener = (): void => handler()
+      ipcRenderer.on('composer-dictation:hidden', listener)
+      return () => ipcRenderer.removeListener('composer-dictation:hidden', listener)
     }
   },
   /**
@@ -2853,6 +2899,7 @@ const api = {
       agentToolSearchEnabled: boolean
       agentPersistentAutoResume: boolean
       agentGoalMaxRounds: number
+      agentAutoCompactTokens: number
       agentDisabledTools: string[]
       agentAlwaysAllowedTools: string[]
       agentResidentTools: Record<string, boolean>
@@ -2867,6 +2914,7 @@ const api = {
       assetCrossVaultSearch: boolean
       agentBrowserAllowLocalNetwork: boolean
       agentComputerUseEnabled: boolean
+      sky: import('../shared/sky').SkySettings
       speechTerms: SpeechTerm[]
       speechGodotTerms: boolean
     }> => ipcRenderer.invoke('app-settings:get'),
@@ -2881,6 +2929,7 @@ const api = {
       agentToolSearchEnabled?: boolean
       agentPersistentAutoResume?: boolean
       agentGoalMaxRounds?: number
+      agentAutoCompactTokens?: number
       agentDisabledTools?: string[]
       agentAlwaysAllowedTools?: string[]
       agentResidentTools?: Record<string, boolean>
@@ -2893,6 +2942,7 @@ const api = {
       assetCrossVaultSearch?: boolean
       agentBrowserAllowLocalNetwork?: boolean
       agentComputerUseEnabled?: boolean
+      sky?: Partial<import('../shared/sky').SkySettings>
       speechTerms?: SpeechTerm[]
       speechGodotTerms?: boolean
     }): Promise<{ success: boolean }> => ipcRenderer.invoke('app-settings:set', settings),

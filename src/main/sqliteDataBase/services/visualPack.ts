@@ -13,6 +13,7 @@ import {
 } from '../../utils/resumableDownload'
 import { extractZip } from '../../services/asset/zipExtract'
 import { PACK_FILES, RUNTIME_ZIP, UNPACKED_BYTES, type PackFile } from './visualPackFiles'
+import { VERIFIED, visualPackReady } from './visualPackReady'
 
 /**
  * 图像搜索的一键安装：下载模型和运行环境、校验、解压、试运行。
@@ -89,6 +90,7 @@ export class VisualPack {
   constructor(private readonly options: VisualPackOptions) {
     this.files = options.files ?? PACK_FILES
     this.total = this.files.reduce((sum, file) => sum + file.size, 0)
+    if (!this.installed() && existsSync(this.at('load-failed'))) this.error = 'load'
   }
 
   private at(path: string): string {
@@ -109,7 +111,7 @@ export class VisualPack {
   }
 
   installed(): boolean {
-    return existsSync(this.python) && this.files.every((file) => this.has(file))
+    return visualPackReady(this.options.root, this.files)
   }
 
   private async received(): Promise<Map<PackFile, number>> {
@@ -170,6 +172,7 @@ export class VisualPack {
     await this.running
     this.error = undefined
     await rm(this.pendingFile, { force: true })
+    await rm(this.at('load-failed'), { force: true })
     await this.notify()
   }
 
@@ -214,6 +217,8 @@ export class VisualPack {
       await this.notify()
 
       await mkdir(this.options.root, { recursive: true })
+      await rm(this.at(VERIFIED), { force: true })
+      await rm(this.at('load-failed'), { force: true })
       await writeFile(this.pendingFile, JSON.stringify({ vaultId: this.vaultId }), 'utf8')
       const disk = await statfs(this.options.root)
       const unpack = existsSync(this.python) ? 0 : (this.options.unpackedBytes ?? UNPACKED_BYTES)
@@ -242,10 +247,15 @@ export class VisualPack {
       await this.notify()
       await this.unpack()
       signal.throwIfAborted()
-      await this.options.verify().catch((error: unknown) => {
+      await this.options.verify().catch(async (error: unknown) => {
+        signal.throwIfAborted()
         this.error = 'load'
+        await writeFile(this.at('load-failed'), '')
         throw error
       })
+      signal.throwIfAborted()
+      // 校验标记同时记录待启用的库。下载中途切库或重启也能在原库打开时完成一次启用。
+      await writeFile(this.at(VERIFIED), this.vaultId, 'utf8')
       this.options.onInstalled?.(this.vaultId)
       await rm(this.pendingFile, { force: true })
       return true

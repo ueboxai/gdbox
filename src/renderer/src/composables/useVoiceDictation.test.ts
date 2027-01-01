@@ -145,6 +145,79 @@ afterEach(() => {
 })
 
 describe('听写', () => {
+  it('备用听写发音频、松手和关闭都带着本轮连接编号，零也有效', async () => {
+    stubApi(async () => ({ ok: true, connectionId: 0 }))
+    const api = window.api.realtimeVoice
+    const send = vi.spyOn(api, 'sendAudio')
+    const flush = vi.spyOn(api, 'commitAudio')
+    const stop = vi.spyOn(api, 'stop')
+    const dictation = useVoiceDictation({ onText: vi.fn() })
+    await dictation.start()
+    emit({ type: 'ready' })
+    feedPacket(3)
+    expect(send).toHaveBeenCalledWith(expect.any(String), 0)
+    const finishing = dictation.finish()
+    await vi.waitFor(() => expect(flush).toHaveBeenCalledWith(0))
+    emit({ type: 'closed' })
+    await finishing
+    expect(stop).toHaveBeenCalledWith(0)
+  })
+
+  it('点停止后才收到备用听写的启动回执，只关闭旧编号', async () => {
+    const started = Promise.withResolvers<void>()
+    const gate = Promise.withResolvers<unknown>()
+    stubApi(() => {
+      started.resolve()
+      return gate.promise
+    })
+    const stop = vi.spyOn(window.api.realtimeVoice, 'stop')
+    const dictation = useVoiceDictation({ onText: vi.fn() })
+    const opening = dictation.start()
+    await started.promise
+    await dictation.stop()
+    expect(stop).not.toHaveBeenCalled()
+    gate.resolve({ ok: true, connectionId: 3 })
+    await opening
+    expect(stop.mock.calls).toEqual([[3]])
+    expect(dictation.state.value).toBe('idle')
+  })
+
+  it('旧麦克风申请延迟失败，不能关掉已经开始的新一轮', async () => {
+    const requested = Promise.withResolvers<void>()
+    const permission = Promise.withResolvers<MediaStream>()
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockImplementationOnce(() => {
+      requested.resolve()
+      return permission.promise
+    })
+    const onError = vi.fn()
+    const dictation = useVoiceDictation({ onText: vi.fn(), onError })
+    const first = dictation.start()
+    await requested.promise
+    await dictation.start()
+    emit({ type: 'ready' })
+    permission.reject(new Error('old microphone request failed'))
+    expect(await first).toBeNull()
+    expect(onError).not.toHaveBeenCalled()
+    expect(dictation.state.value).toBe('listening')
+    await dictation.stop()
+  })
+
+  it('连续重开时，最先等待关闭的那轮不能在最后抢回麦克风', async () => {
+    const gate = Promise.withResolvers<{ ok: true }>()
+    vi.spyOn(window.api.realtimeVoice, 'stop').mockReturnValueOnce(gate.promise)
+    const start = vi.spyOn(window.api.realtimeVoice, 'startDictation')
+    const dictation = useVoiceDictation({ onText: vi.fn() })
+    await dictation.start()
+    const second = dictation.start()
+    await dictation.start()
+    emit({ type: 'ready' })
+    gate.resolve({ ok: true })
+    await second
+    expect(start).toHaveBeenCalledTimes(2)
+    expect(dictation.state.value).toBe('listening')
+    await dictation.stop()
+  })
+
   /**
    * 红灯用例：按下热键立刻开口，前一两个字没了。
    *

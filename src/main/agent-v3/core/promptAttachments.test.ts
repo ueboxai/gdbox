@@ -31,6 +31,80 @@ beforeEach(async () => {
 })
 
 describe('落盘', () => {
+  it('只有原会话的原图能作为附件使用，替换文件或删除会话后失效', async () => {
+    const { isSessionAttachment, forgetSessionAttachments } = await import('./promptAttachments')
+    const [image] = await savePromptAttachments([png('first')], 'a')
+    expect(await isSessionAttachment('a', image.path)).toBe(true)
+    expect(await isSessionAttachment('b', image.path)).toBe(false)
+    expect(await isSessionAttachment(undefined, image.path)).toBe(false)
+    await fs.writeFile(image.path, 'other')
+    expect(await isSessionAttachment('a', image.path)).toBe(false)
+    await fs.writeFile(image.path, 'first')
+    await forgetSessionAttachments('a')
+    expect(await isSessionAttachment('a', image.path)).toBe(false)
+  })
+
+  it('删除会话时撤销仍在写入的批次，共用同一张图的其他会话不受影响', async () => {
+    const attachments = await import('./promptAttachments')
+    const image = png('pending')
+    const entered = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    const write = fs.writeFile
+    const spy = vi.spyOn(fs, 'writeFile').mockImplementationOnce(async (...args) => {
+      await write(...args)
+      entered.resolve()
+      await resume.promise
+    })
+    try {
+      const pending = attachments.savePromptAttachments([image, png('next')], 'deleted')
+      await entered.promise
+      const [other] = await attachments.savePromptAttachments([image], 'other')
+      await attachments.forgetSessionAttachments('deleted')
+      resume.resolve()
+      expect(await pending).toEqual([])
+      expect(await attachments.isSessionAttachment('deleted', other.path)).toBe(false)
+      expect(await attachments.isSessionAttachment('other', other.path)).toBe(true)
+      vi.resetModules()
+      const reopened = await import('./promptAttachments')
+      expect(await reopened.isSessionAttachment('deleted', other.path)).toBe(false)
+      expect(await reopened.isSessionAttachment('other', other.path)).toBe(true)
+    } finally {
+      resume.resolve()
+      spy.mockRestore()
+    }
+  })
+
+  it('撤销写盘失败会报错，重试会持久化删除并保留其他会话', async () => {
+    const api = await import('./promptAttachments')
+    const [file] = await api.savePromptAttachments([png('shared')], 'removed')
+    await api.savePromptAttachments([png('shared')], 'kept')
+    const rename = vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('ENOSPC'))
+    try {
+      await expect(api.forgetSessionAttachments('removed')).rejects.toThrow('ENOSPC')
+      expect(await api.isSessionAttachment('removed', file.path)).toBe(false)
+      await api.forgetSessionAttachments('removed')
+      expect(rename).toHaveBeenCalledTimes(2)
+    } finally {
+      rename.mockRestore()
+    }
+    vi.resetModules()
+    const reopened = await import('./promptAttachments')
+    expect(await reopened.isSessionAttachment('removed', file.path)).toBe(false)
+    expect(await reopened.isSessionAttachment('kept', file.path)).toBe(true)
+  })
+
+  it('重启后仍认得原会话贴过的图，删除过的会话不会复活', async () => {
+    const [image] = await savePromptAttachments([png('kept')], 'restart')
+    vi.resetModules()
+    const restarted = await import('./promptAttachments')
+    expect(await restarted.isSessionAttachment('restart', image.path)).toBe(true)
+    expect(await restarted.isSessionAttachment('other', image.path)).toBe(false)
+    await restarted.forgetSessionAttachments('restart')
+    vi.resetModules()
+    const again = await import('./promptAttachments')
+    expect(await again.isSessionAttachment('restart', image.path)).toBe(false)
+  })
+
   it('把贴的图写到盘上并回出真实存在的路径', async () => {
     const saved = await savePromptAttachments([png('fake-image-bytes')])
 

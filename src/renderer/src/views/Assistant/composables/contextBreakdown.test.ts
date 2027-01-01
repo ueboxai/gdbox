@@ -53,9 +53,9 @@ describe('buildContextBreakdown', () => {
     expect(view.free).toBe(8_800)
   })
 
-  it('没报压缩线时按 85% 退；超过压缩线时可用空间是 0', () => {
+  it('没报压缩线时按 85%、最多 40 万退；超过压缩线时可用空间是 0', () => {
     const view = buildContextBreakdown({ tokens: 900_000, contextWindow: 1_000_000 }, undefined)
-    expect(view.buffer).toBe(150_000)
+    expect(view.buffer).toBe(600_000)
     expect(view.free).toBe(0)
   })
 

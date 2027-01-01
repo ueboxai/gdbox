@@ -10,6 +10,7 @@ import { message } from '@renderer/utils/messageManager'
 import { discoveryAPI, discoveryError } from '@renderer/api/assetDiscovery'
 import {
   parseAssetQuery,
+  removeAssetConstraint,
   type DiscoveryStatus,
   type IndexAction
 } from '@core/shared/assetDiscovery'
@@ -20,7 +21,7 @@ const emit = defineEmits<{
   clear: []
   refresh: []
   pick: [file: File]
-  remove: [raw: string]
+  remove: [keyword: string]
   installed: []
 }>()
 const { t } = useI18n()
@@ -30,7 +31,7 @@ const setup = ref(false)
 const pack = ref<VisualPackStatus>()
 const fileInput = ref<HTMLInputElement>()
 const working = ref(false)
-const conditions = computed(() => parseAssetQuery(props.keyword.normalize('NFKC')).constraints)
+const conditions = computed(() => parseAssetQuery(props.keyword).constraints)
 let timer: ReturnType<typeof setTimeout> | undefined
 let active = true
 let epoch = 0
@@ -167,7 +168,7 @@ defineExpose({ update })
       size="small"
       variant="soft"
       :title="t('assetDiscovery.remove')"
-      @click="emit('remove', c.raw)"
+      @click="emit('remove', removeAssetConstraint(keyword, i))"
     >
       {{ c.raw }}<PhX />
     </AppButton>

@@ -113,6 +113,14 @@ const compareWords = operators
   .flatMap(([, words]) => [...words])
   .sort((a, b) => b.length - a.length)
   .join('|')
+/** 「不、不能、不要」这类否定词，紧跟着比较词时把比较反过来：「不小于」就是「大于等于」 */
+const negation = String.raw`不(?:能|要|得|可以?|应该?|会|是|许|准)?|没有?|未|(?<![特级类区分])别|勿|非|排除|去掉|(?<![a-z])(?:not?|without)(?![a-z])`
+const negated: Partial<Record<AssetConstraint['op'], AssetConstraint['op']>> = {
+  '<': '>=',
+  '<=': '>',
+  '>': '<=',
+  '>=': '<'
+}
 const units = '毫米|厘米|公分|米|mm|cm|meters?|metres?|m'
 const decimal = String.raw`(?:\d+(?:\.\d+)?|[零一二两三四五六七八九十百千]+)`
 const distance = '(?:高度|宽度|长度|深度|高|宽|长|height|width|length|depth|tall|wide|long|high)'
@@ -120,12 +128,37 @@ const counts = Object.keys(fields)
   .filter((k) => !fields[k].endsWith('Cm'))
   .join('|')
 const range = String.raw`\s*(?:到|至|~|～|–|—|-|to)\s*`
+// Nanite 也能直接接在尺寸后面。删掉它之前和之后，前面的尺寸都必须是同一个条件。
 const lengthPattern = new RegExp(
-  String.raw`(${distance})?\s*(?:为|在|是|of)?\s*(${compareWords})?\s*(?:(${decimal})\s*(${units})?${range})?(${decimal})\s*(${units})(?![a-z])\s*(${compareWords})?\s*(${distance})?(?:之间)?`,
+  String.raw`(?:(${negation})\s*)?(?:(${distance})\s*)?(?:(?:为|在|是|of)\s*)?(?:(${negation})\s*)?(?:(${compareWords})\s*)?(?:(${decimal})\s*(${units})?${range})?(${decimal})\s*(${units})(?=nanite|lod|[^a-z]|$)(?:\s*(以上|以下|以内|左右|上下|(?:${compareWords})(?!\s*${decimal})))?(?:\s*之间)?`,
   'gi'
 )
+const lengthSuffix = new RegExp(String.raw`^(\s*)(${distance})(?!于|度)`, 'i')
+const lengthJoin = /^\s*(?:[,、;]\s*)?(?:(?:且|并且|和)\s*)?$/
+const nextLength = new RegExp('^\\s*' + lengthPattern.source, 'i')
+
+// 「1 米 宽 2 米 高」每个数值后都有维度。「3 米 宽 2 米 长 4 米」的末项没有，
+// 所以中间的「宽」「长」都属于后面的数值。
+function hasTrailingDimensions(rest: string): boolean {
+  while (lengthSuffix.test(rest)) {
+    const next = nextLength.exec(rest)
+    if (!next) return true
+    rest = rest.slice(next[0].length)
+  }
+  return false
+}
+
+// 「4K LOD3」「4K 材质槽2个」里的数量词有自己的数值，不是 4000 的单位。
+const followingCount = String.raw`(?:lod(?:s|数量|数)?|(?<=k\s*)(?:材质槽(?:数量|数)?|materials))\s*(?:为|在|是)?\s*(?:${compareWords})?\s*${decimal}`
+// 只在某个词确实存在时才消耗它后面的空白。编辑条件时整段尺寸被遮成空格，
+// 多个可选词之间无条件的空白匹配会在这里反复回溯。
 const numberPattern = new RegExp(
-  String.raw`(${counts})?\s*(?:为|在|是)?\s*(${compareWords})?\s*(?:(${decimal})\s*(万|k)?${range})?(${decimal})\s*(万|k)?\s*(?:个|级)?\s*(${counts})?\s*(以内|以上|以下|左右)?`,
+  String.raw`(?:(${negation})\s*)?(?:(${counts})\s*)?(?:(?:为|在|是)\s*)?(?:(${negation})\s*)?(?:(${compareWords})\s*)?(?:(${decimal})\s*(万|千|k)?${range})?(${decimal})\s*(万|千|k)?\s*(?:个|级)?\s*(?:(?!${followingCount})(${counts})\s*)?(以内|以上|以下|左右)?`,
+  'gi'
+)
+
+const pixelPattern = new RegExp(
+  String.raw`(?:(${negation})\s*)?(?:分辨率\s*)?(?:(${negation})\s*)?(?:(${compareWords})\s*)?(\d{1,2})\s*k(?=\d{1,2}\s*k|${followingCount}|贴图|纹理|的|[\s,，]|$)`,
   'gi'
 )
 
@@ -149,7 +182,7 @@ function amount(raw: string, unit = ''): number {
       ? 100
       : unit === '万'
         ? 10000
-        : unit.toLowerCase() === 'k'
+        : unit === '千' || unit.toLowerCase() === 'k'
           ? 1000
           : 1
   return Math.round(n * factor * 1e6) / 1e6
@@ -163,23 +196,86 @@ export function namesField({ field, raw }: AssetConstraint): boolean {
   return field.endsWith('Cm') ? new RegExp(distance, 'i').test(raw) : true
 }
 
+function comparison(word?: string): AssetConstraint['op'] | undefined {
+  return operators.find(([, words]) => words.some((w) => w === word?.toLowerCase()))?.[0] as
+    | AssetConstraint['op']
+    | undefined
+}
+
 /** Keep the original spans for editable filter chips. No LLM or network is needed. */
 export function parseAssetQuery(query: string): DiscoveryQuery {
+  return parseQuery(query)
+}
+
+interface FilterSpan {
+  start: number
+  end: number
+  implicit?: string
+}
+
+/** 条件可以同名。按解析时的原文位置删除，必要时把下一个条件省略的维度补回去。 */
+export function removeAssetConstraint(query: string, index: number): string {
+  const spans: FilterSpan[] = []
+  const { constraints } = parseQuery(query, spans)
+  const span = spans[index]
+  if (!span) return query
+  const input = query.normalize('NFKC')
+  let { start, end } = span
+  // 尺寸按原文顺序解析。删掉中间的面数、Nanite 等，也可能让两个尺寸相邻。
+  const left = spans.findLastIndex((s, i) => s.end <= start && constraints[i].field.endsWith('Cm'))
+  const right = spans.findIndex((s, i) => s.start >= end && constraints[i].field.endsWith('Cm'))
+  const before = spans[left]
+  const after = spans[right]
+  if (constraints[index].field.endsWith('Cm')) {
+    if (after && lengthJoin.test(input.slice(end, after.start))) end = after.start
+    else if (before && lengthJoin.test(input.slice(before.end, start))) start = before.end
+  }
+  let rest = input.slice(end)
+  if (after?.implicit) {
+    const adjacent =
+      before &&
+      lengthJoin.test(input.slice(before.end, start) + ' ' + input.slice(end, after.start))
+    const dimension = adjacent ? constraints[left].field : 'zCm'
+    if (dimension !== constraints[right].field) {
+      const label = after.implicit + (/[a-z]/i.test(after.implicit) ? ' ' : '')
+      rest = input.slice(end, after.start) + label + input.slice(after.start)
+    }
+  }
+  // 例如「三角形 宽度1米 5000」：面数匹配跨过了先识别的宽度，不能一并删除。
+  const nested = spans
+    .filter((s) => s.start > start && s.end < end)
+    .sort((a, b) => a.start - b.start)
+    .map((s) => input.slice(s.start, s.end))
+  return [input.slice(0, start), ...nested, rest].join(' ').replace(/\s+的/g, ' ').trim()
+}
+
+function parseQuery(query: string, spans?: FilterSpan[]): DiscoveryQuery {
   const constraints: AssetConstraint[] = []
   const exclude: string[] = []
+  // 编辑时以等长空格遮掉已识别的条件，后面几轮匹配的下标仍指向原句。
+  const consume = (raw: string, offset: number, implicit?: string): string => {
+    if (!spans) return ' '
+    const start = offset + raw.length - raw.trimStart().length
+    spans.push({ start, end: start + raw.trim().length, implicit })
+    return ' '.repeat(raw.length)
+  }
   const capture = (
     raw: string,
     field: string,
+    not: string | undefined,
     word: string,
     a: string,
     u: string,
     b: string,
-    v: string
+    v: string,
+    offset: number,
+    implicit?: string
   ): string => {
     const value = amount(a || b, a ? u || v : v)
-    const op = operators.find(([, words]) => words.some((w) => w === word?.toLowerCase()))?.[0] as
-      | AssetConstraint['op']
-      | undefined
+    const said = comparison(word)
+    const op = not && said ? negated[said] : said
+    // 「不等于3米」「不要3米高的」说不成一个条件，留在文字里，别反着筛
+    if (not && !op) return raw
     const end = amount(b, v || u)
     if (!Number.isFinite(value) || !Number.isFinite(end)) return raw
     // 「一面墙」「地面2」里的「面」不是面数；「5000面」「低于一万面」才是
@@ -192,33 +288,88 @@ export function parseAssetQuery(query: string): DiscoveryQuery {
       op: a || op === 'near' ? 'range' : (op ?? (key.endsWith('Cm') ? 'near' : '=')),
       ...(a ? { end } : op === 'near' ? { value: value * 0.95, end: value * 1.05 } : {})
     })
-    return ' '
+    return consume(raw, offset, implicit)
   }
-  let text = query
-    .slice(0, 1000)
-    .normalize('NFKC')
-    .replace(lengthPattern, (raw, field, pre, a, u, b, v, post, tail) =>
-      capture(raw, field || tail || '高', pre || post, a, u, b, v)
+  const input = query.slice(0, 1000).normalize('NFKC')
+  let text = ''
+  let cursor = 0
+  let previous: string | undefined
+  // 先读前置维度和数值，再决定后面的「宽」是本项的后缀还是下一项的开头。
+  // 「高3米 宽2米」不能吞掉第二项，「小于1米宽 大于2米高」则要保留两个后缀。
+  const lengths = new RegExp(lengthPattern)
+  for (let match = lengths.exec(input); match; match = lengths.exec(input)) {
+    const [, notField, field, not, pre, a, u, b, v, post] = match
+    const rest = input.slice(lengths.lastIndex)
+    const tail = lengthSuffix.exec(rest)
+    let suffix: string | undefined
+    if (tail) {
+      const next = nextLength.exec(rest)
+      const attached = !tail[1] && /^(高|宽|长)$/.test(tail[2])
+      const adjective = /^(wide|high|tall|long)$/i.test(tail[2])
+      if (
+        field
+          ? !next && field === tail[2]
+          : !next || attached || adjective || hasTrailingDimensions(rest.slice(next[0].length))
+      ) {
+        suffix = tail[2]
+        lengths.lastIndex += tail[0].length
+      }
+    }
+    const gap = input.slice(cursor, match.index)
+    const adjacent = previous && lengthJoin.test(gap)
+    const implicit = !field && !suffix && (pre || post)
+    const dimension = field || suffix || (implicit && adjacent && previous) || '高'
+    const raw = input.slice(match.index, lengths.lastIndex)
+    const label = adjacent ? previous : /[\u4e00-\u9fff]/.test(raw) ? '高度' : 'height'
+    const result = capture(
+      raw,
+      dimension,
+      notField || not,
+      pre || post,
+      a,
+      u,
+      b,
+      v,
+      match.index,
+      implicit ? label : undefined
     )
-    .replace(numberPattern, (raw, field, pre, a, u, b, v, tail, post) =>
-      field || tail ? capture(raw, field || tail, pre || post, a, u, b, v) : raw
-    )
+    text += (adjacent && result !== raw ? ' '.repeat(spans ? gap.length : 1) : gap) + result
+    previous = result !== raw ? dimension : undefined
+    cursor = lengths.lastIndex
+  }
+  text = (text + input.slice(cursor)).replace(
+    numberPattern,
+    (raw, notField, field, not, pre, a, u, b, v, tail, post, offset: number) => {
+      if (!pre && !post && !a && field) {
+        // 「墙面4K贴图」「地面2048」：前面的「面」是墙面、地面的面，数字说的是贴图大小
+        if (field === '面') return raw
+        // 「brick materials 4k」同理。材质个数不会写成几 K
+        if (/^(?:材质|materials?)/i.test(field) && /^k$/i.test(v ?? '')) return raw
+      }
+      return field || tail
+        ? capture(raw, field || tail, notField || not, pre || post, a, u, b, v, offset)
+        : raw
+    }
+  )
   text = text
     .replace(
-      /(?:开启了?|启用了?|支持|未开启|未启用|关闭了?|禁用|无|non-)?\s*nanite(?:已开启|已关闭)?/gi,
-      (raw) => {
+      /(?:(?:未|没有?|不(?:要|是|能|带|用)?|非|无|排除|去掉|(?<![a-z])(?:non-?|(?:not?|without)(?![a-z])))\s*(?:开启|启用|支持|使用|开|带|用)?了?|关闭了?|禁用了?|开启了?|启用了?|支持)?\s*nanite(?:(?:已|未|没有?)?(?:开启|启用|关闭|禁用))?/gi,
+      (raw, offset: number) => {
         constraints.push({
           field: 'nanite',
           raw: raw.trim(),
           op: '=',
-          value: /未|关闭|禁用|无|non-/i.test(raw) ? 0 : 1
+          value: /未|没|不|非|无|关闭|禁用|排除|去掉|no|without/i.test(raw) ? 0 : 1
         })
-        return ' '
+        return consume(raw, offset)
       }
     )
-    .replace(/(?:分辨率\s*)?(\d{1,2})\s*k(?=贴图|纹理|的|[\s,，]|$)/gi, (raw, k) => {
-      constraints.push({ field: 'pixels', raw: raw.trim(), op: '=', value: Number(k) * 1024 })
-      return ' '
+    .replace(pixelPattern, (raw, before, not, word, k, offset: number) => {
+      const said = comparison(word)
+      const op = before || not ? said && negated[said] : (said ?? '=')
+      if (!op) return raw
+      constraints.push({ field: 'pixels', raw: raw.trim(), op, value: Number(k) * 1024 })
+      return consume(raw, offset)
     })
     .replace(/(?:不要|排除|去掉|without\s+)(?:单独的?|独立的?)?([^,，。;；]+)/gi, (_, s) => {
       exclude.push(s.trim())

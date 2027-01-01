@@ -23,6 +23,7 @@ import { SET_SESSION_PROJECT_TOOL_NAME } from '../../tools/toolNames'
 import {
   formatWriteAudit,
   stripPendingToolCalls,
+  subtaskProgress,
   type SubAgentResult
 } from '../../tools/builtin/task'
 import { parseVerdict, type GoalVerdict } from '../goalLoop'
@@ -52,6 +53,7 @@ import {
   type TeamDismissal,
   type TeamUsage
 } from '../../../../shared/agentTeam'
+import type { SubtaskEvent } from '../../../../shared/agentProgress'
 import { dismissMember, formatDismissal } from './dismissal'
 import { getWorkingProjectPath } from '../projectTargetContext'
 import { withoutSystemMessages } from '../systemMessages'
@@ -85,7 +87,7 @@ export interface RunMemberInput {
   /** 它之前的全部对话，作为这一次的起始消息 */
   history: AgentMessage[]
   signal?: AbortSignal
-  onProgress: (text: string) => void
+  onProgress: (text: string, event?: SubtaskEvent) => void
   ledger: WriteLedger
   /**
    * 交回它的全部消息，下次派活时接着用。每说完一轮交一次，跑完（含被停下）再交一次最终版
@@ -110,7 +112,7 @@ export interface TeamToolDeps {
     projectPath?: string
     packageExe?: string
     signal?: AbortSignal
-    onProgress: (text: string) => void
+    onProgress: (text: string, event?: SubtaskEvent) => void
     /** 跑完（含被停下）时交回验收花掉的 token，记进团队的总账 */
     keepUsage: (usage: TeamUsage) => void
   }) => Promise<string>
@@ -790,9 +792,9 @@ function createSendTool(
             ...(ctx.signal ? { signal: ctx.signal } : {}),
             // 界面给这类进度统一加「团队：」前缀，这里只标是哪个队员
             // 后台派的活这次调用早就结束了，report 推不出去；动态另走一条推送
-            onProgress: (text) => {
-              ctx.report({ text: `${member.name} · ${text}` })
-              deps.live?.note(member.name, text)
+            onProgress: (text, event) => {
+              ctx.report(subtaskProgress(text && `${member.name} · ${text}`, event))
+              if (text) deps.live?.note(member.name, text)
             },
             keepMessages: memory.keep
           })
@@ -1240,7 +1242,7 @@ function createDeliverTool(deps: TeamToolDeps): UnrealAgentTool<GoalVerdict | nu
           ...(project_path ? { projectPath: project_path } : {}),
           ...(package_exe ? { packageExe: package_exe } : {}),
           ...(ctx.signal ? { signal: ctx.signal } : {}),
-          onProgress: (line) => ctx.report({ text: line }),
+          onProgress: (line, event) => ctx.report(subtaskProgress(line, event)),
           keepUsage: (usage) => (spent = usage)
         })
       } finally {

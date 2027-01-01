@@ -18,7 +18,8 @@ const mocks = vi.hoisted(() => ({
   finish: vi.fn(),
   setReady: vi.fn(),
   offer: vi.fn(),
-  hotkey: { toggle: null as null | (() => void) }
+  hotkey: { toggle: null as null | (() => void) },
+  hidden: null as null | (() => void)
 }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
 vi.mock('@/api/aiProvider', () => ({ aiProviderAPI: { getSettings: mocks.settings } }))
@@ -38,7 +39,13 @@ vi.mock('@renderer/api/composerDictation', () => ({
         mocks.hotkey.toggle = null
       }
     },
-    onHold: () => () => {}
+    onHold: () => () => {},
+    onHidden: (handler: () => void) => {
+      mocks.hidden = handler
+      return () => {
+        mocks.hidden = null
+      }
+    }
   }
 }))
 
@@ -220,6 +227,18 @@ describe('输入框听写', () => {
     await flushPromises()
     expect(mocks.start).toHaveBeenCalledTimes(2)
     expect(state.value).toBe('listening')
+  })
+
+  it('窗口藏起来就关麦克风，说完的那句照样进草稿；没在听写时不动', async () => {
+    mocks.hidden?.()
+    expect(mocks.finish).not.toHaveBeenCalled()
+    await wrapper.get('.dictate-btn').trigger('click')
+    mocks.finish.mockImplementation(async () => options.onText('打开关卡'))
+    mocks.hidden?.()
+    await flushPromises()
+    expect(mocks.finish).toHaveBeenCalledOnce()
+    expect(state.value).toBe('idle')
+    expect(text()).toBe('打开关卡')
   })
 
   it('热键走同一条路；卸载后不再占着热键', async () => {

@@ -1,6 +1,6 @@
 import { resolveApiKey } from '../credentials'
 import { readSettings } from '../store'
-import type { ProviderConfig } from '../types'
+import type { ModelBinding, ProviderConfig } from '../types'
 import { openDoubaoSttSession } from './doubaoStt'
 import { openQwenAudioSttSession } from './qwenAudioStt'
 import { openUeboxSttSession } from './ueboxStt'
@@ -96,9 +96,9 @@ export const UNSUPPORTED_STT_MESSAGE =
  * 所以这里回 `null` 而不是抛 —— 抛的话每一个调用点都要写一次 try/catch
  * 才能表达「没绑就算了」。真正的错误（绑了但 Provider 被删了）才抛。
  */
-export async function resolveSttBinding(): Promise<SttBinding | null> {
+export async function resolveSttBinding(override?: ModelBinding): Promise<SttBinding | null> {
   const settings = await readSettings()
-  const binding = settings.roles.stt
+  const binding = override ?? settings.roles.stt
   if (!binding) return null
   if (isBuiltinBinding('stt', binding.providerId)) {
     return { apiKey: '', baseUrl: BUILTIN_STT_BASE_URL, model: binding.modelId }

@@ -232,7 +232,11 @@ function clearProject(): void {
       </AppTooltip>
 
       <template #overlay>
-        <AppMenu :selected-keys="currentOptionKey ? [currentOptionKey] : []">
+        <AppMenu
+          class="project-menu"
+          :class="{ 'match-anchor': props.variant === 'row' }"
+          :selected-keys="currentOptionKey ? [currentOptionKey] : []"
+        >
           <AppMenuItemGroup :title="t('assistantTopNav.sessionProject.pick')">
             <AppMenuItem
               v-for="option in projectOptions"
@@ -240,11 +244,13 @@ function clearProject(): void {
               :item-key="option.key"
               @click="assignProject(option.project)"
             >
-              <span :class="{ 'option-connected': option.connected }">
-                {{ option.project.projectName }}
-                <template v-if="option.connected"> · {{ t('chatSidebar.connected') }} </template>
+              <span class="option-text">
+                <span class="option-name" :class="{ 'option-connected': option.connected }">
+                  {{ option.project.projectName }}
+                  <template v-if="option.connected"> · {{ t('chatSidebar.connected') }} </template>
+                </span>
+                <span v-if="option.detail" class="option-detail">{{ option.detail }}</span>
               </span>
-              <span v-if="option.detail" class="option-detail">{{ option.detail }}</span>
               <PhCheck
                 v-if="option.key === currentOptionKey"
                 class="option-check"
@@ -406,15 +412,60 @@ function clearProject(): void {
   min-width: 0;
 }
 
+// 只滚项目列表，标题和「移出项目」一直看得到
+// 带 role 是为了压过 AppMenu 自己的限高
+.app-menu.project-menu[role='menu'] {
+  display: flex;
+  flex-direction: column;
+  max-width: 320px;
+  max-height: min(360px, var(--app-dropdown-available-height, 100vh));
+  overflow: hidden;
+
+  &.match-anchor {
+    width: var(--app-dropdown-anchor-width);
+    max-width: none;
+  }
+
+  > * {
+    flex: none;
+  }
+
+  > :deep(.app-menu-item-group) {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  :deep(.app-menu-item-group__title) {
+    flex: none;
+  }
+
+  :deep(.app-menu-item-group__list) {
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+
+.option-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.option-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .option-check {
-  margin-left: var(--space-2);
-  vertical-align: middle;
+  flex: none;
   color: var(--color-accent-text);
 }
 
 .option-detail {
   display: block;
-  max-width: 320px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -154,6 +154,12 @@ onBeforeUnmount(hide)
   box-shadow: var(--shadow-menu);
 }
 
+/* 上下各留 8px，和 VIEWPORT_MARGIN 一致 */
+.app-menu-submenu__popup:not(:has(.app-menu-submenu)) {
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+}
+
 .app-menu-submenu--left > .app-menu-submenu__trigger .app-menu-submenu__arrow {
   transform: rotate(-135deg);
 }

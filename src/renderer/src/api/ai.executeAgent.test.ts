@@ -183,6 +183,14 @@ describe('aiAPI.executeAgent', () => {
     await vi.waitFor(() => expect(onError).toHaveBeenCalledWith({ message: '模型未配置' }))
   })
 
+  it('停止未确认走运行中错误事件，不再触发启动失败和提前释放', async () => {
+    install({ success: false, error: '停止未确认', pendingStop: true })
+    const onError = vi.fn()
+    await aiAPI.executeAgent(PARAMS, { onError })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(onError).not.toHaveBeenCalled()
+  })
+
   it('主进程没给原因时也要报，附带兜底文案', async () => {
     install({ success: false })
 
@@ -235,6 +243,13 @@ describe('aiAPI.executeAgent', () => {
    * 把「等超时了还没停」当成停下来了，新的一轮就会撞上还占着位置的旧内核 session，
    * 用户拿到的是一个 `SESSION_BUSY`。
    */
+  it('主进程明确拒绝停止时，即使没有 drained 也返回 false', async () => {
+    const { agentV3 } = install()
+    agentV3.stop.mockResolvedValueOnce({ success: false, error: '停止未确认' })
+    const controller = await aiAPI.executeAgent(PARAMS, {})
+    await expect(controller.stop()).resolves.toBe(false)
+  })
+
   it('主进程说没排干净时，stop() 返回 false', async () => {
     const { agentV3 } = install()
     agentV3.stop.mockResolvedValueOnce({ success: true, drained: false })

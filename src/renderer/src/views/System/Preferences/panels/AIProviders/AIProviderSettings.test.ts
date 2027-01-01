@@ -508,7 +508,7 @@ describe('实时语音没绑时的那一行', () => {
     ...loadedSettings.providers,
     {
       id: 'local-stt',
-      displayName: '本机语音识别',
+      displayName: '自建语音识别',
       kind: 'stt',
       protocol: 'openai-completions',
       baseUrl: 'http://127.0.0.1:50000/api/v1/asr',

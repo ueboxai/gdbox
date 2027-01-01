@@ -27,7 +27,7 @@ import { extname, isAbsolute } from 'path'
 import { z } from 'zod'
 
 import { assertPathAllowed } from '../builtin/pathBoundary'
-import { defineTool, type UnrealAgentTool } from '../defineTool'
+import { defineTool, failedBeforeSubmit, type UnrealAgentTool } from '../defineTool'
 import {
   decodeVideoDraft,
   encodeVideoJob,
@@ -41,6 +41,7 @@ import { readSettings, readSettingsSync } from '../../../ai/store'
 import { isPublicVideoUrl, relayOnlyOption, relayVideoProblem } from '../../../ai/relayVideo'
 import { RELAY_KLING, relayVideoSpec, SEEDANCE_DRAFT } from '../../../ai/relayVideoModels'
 import { getSharp } from '../../../utils/sharpLoader'
+import type { VideoApi } from '../../../../shared/aiProvider'
 import { isPlanProvider } from '../../../../shared/creatorPlan'
 import { downloadAndSaveAIGCAsset } from '../../../services/aigc/assetSaver'
 import { describeMissingVideoModel, listVideoModels, pickVideoModel } from './videoModels'
@@ -323,8 +324,6 @@ async function resolveReferenceLinks(
   }
 
   for (const file of local) {
-    const denied = assertPathAllowed(file)
-    if (denied) return { problem: denied }
     const stat = await fs.stat(file).catch(() => null)
     if (!stat?.isFile() || !stat.size) return { problem: `参考素材读不到或为空：${file}。` }
     if (
@@ -579,6 +578,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
 用户可以直接在对话窗口里播放。你没看过这段视频之前**不要评价画面内容** ——
 要评价就先调 \`analyze_video\`。`,
     input: GenerateVideoInput,
+    tracksSubmission: true,
     execute: async (args, ctx) => {
       // 续跑：跳过提交，直接去取那个已经付过钱的任务
       const resumeToken = String(args.resume_job_id ?? '').trim()
@@ -594,10 +594,15 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         return await saveAndReport(resumed, '续跑（本次未重新扣费）', args)
       }
 
-      const relayAbortNote = (token: string): void => {
-        ctx.setAbortNote?.(
-          () =>
-            `视频任务 ${token} 已提交。停止等待不会取消任务，请用 resume_job_id=${token} 取回结果，不要重新提交。`
+      // 用户按停止时，外层的中止处理比生成那边的错误先返回：任务号只能靠中止说明带出去
+      let accepted = false
+      const noteSubmitted = (token: string, api?: VideoApi): void => {
+        accepted = true
+        ctx.setAbortNote?.(() =>
+          api
+            ? `视频任务 ${token} 已提交。停止等待不会取消任务，请用 resume_job_id=${token} 取回结果，不要重新提交。`
+            : `套餐任务 ${token} 已经提交：停止时会请服务端取消（退不退额度以服务端为准）；` +
+              `同样的请求别处还在等的话它会继续跑 —— 要结果用 resume_job_id=${token} 接着取，不要重新提交。`
         )
       }
 
@@ -637,12 +642,13 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         const label = `${provider?.displayName ?? draft.providerId}:${draft.modelId}`
         const output = args.resolution ?? '1080p'
         ctx.report({ text: `正在用 ${label} 把样片转成 ${output} 正片，通常要几分钟…` })
+        ctx.markSubmission?.(true)
         const generated = await generateVideo({
           prompt: String(args.prompt ?? ''),
           draftId: draft.id,
           providerId: draft.providerId,
           modelId: draft.modelId,
-          ...(provider?.videoApi === 'relay-video' ? { onSubmitted: relayAbortNote } : {}),
+          onSubmitted: noteSubmitted,
           ...(args.duration !== undefined ? { duration: args.duration } : {}),
           ...(args.resolution ? { resolution: args.resolution } : {}),
           ...(args.ratio ? { ratio: args.ratio } : {}),
@@ -651,6 +657,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
           ...(ctx.signal ? { signal: ctx.signal } : {}),
           onProgress: (note) => ctx.report({ text: `正片生成中：${note}` })
         }).catch((error: unknown) => {
+          if (!accepted && failedBeforeSubmit(error)) ctx.markSubmission?.(false)
           throw new Error(describeVideoFailure(error, label))
         })
         return await saveAndReport(generated, label, {
@@ -756,6 +763,21 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         }
       }
 
+      // 整批校验后才读取或上传第一份素材。
+      for (const file of new Set([...imagePaths, ...videoPaths, ...audioPaths, ...documents])) {
+        if (!isAbsolute(file)) continue
+        const { assertInAccessScope } = await import('../builtin/accessScope')
+        const blocked = assertPathAllowed(file)
+        if (blocked) return { isError: true, text: blocked }
+        const denied = await assertInAccessScope(file)
+        if (!denied) continue
+        if (imagePaths.includes(file)) {
+          const { isSessionAttachment } = await import('../../core/promptAttachments')
+          const { getCurrentSessionId } = await import('../../core/projectTargetContext')
+          if (await isSessionAttachment(getCurrentSessionId(), file)) continue
+        }
+        return { isError: true, text: denied }
+      }
       // 其余协议保留原来的内联图片、音频处理。视频中转素材不转 base64。
       const references = relayModel
         ? imagePaths
@@ -784,6 +806,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         url: urlFor(path),
         role: orderedImages[index].role
       }))
+      ctx.markSubmission?.(true)
       const generated = await generateVideo({
         ...options,
         // 上传期间切换默认绑定也不能把素材发给另一家服务商。
@@ -794,16 +817,9 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         ...(documents.length ? { documents: documents.map(urlFor) } : {}),
         ...(ctx.signal ? { signal: ctx.signal } : {}),
         onProgress: (note) => ctx.report({ text: `视频生成中：${note}` }),
-        // 用户按停止时，外层的中止处理比这里的错误先返回：任务号只能靠中止说明带出去
-        onSubmitted: relayModel
-          ? relayAbortNote
-          : (token) =>
-              ctx.setAbortNote?.(
-                () =>
-                  `套餐任务 ${token} 已经提交：停止时会请服务端取消（退不退额度以服务端为准）；` +
-                  `同样的请求别处还在等的话它会继续跑 —— 要结果用 resume_job_id=${token} 接着取，不要重新提交。`
-              )
+        onSubmitted: noteSubmitted
       }).catch((error: unknown) => {
+        if (!accepted && failedBeforeSubmit(error)) ctx.markSubmission?.(false)
         throw new Error(describeVideoFailure(error, modelLabel))
       })
 

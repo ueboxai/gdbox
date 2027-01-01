@@ -22,6 +22,7 @@ import {
   flip,
   offset,
   shift,
+  size,
   type VirtualElement
 } from '@floating-ui/dom'
 
@@ -147,7 +148,22 @@ async function place(): Promise<void> {
   if (!props.anchorPoint && anchorLostItsBox(anchor())) return
   const { x, y } = await computePosition(reference, floating, {
     placement: floatingPlacement.value as never,
-    middleware: [offset(4), flip(), shift({ padding: 8 })]
+    middleware: [
+      offset(4),
+      flip(),
+      shift({ padding: 8 }),
+      // 菜单太长时由 AppMenu 按这个高度限高、内部滚动；要和触发器同宽的菜单用后一个
+      size({
+        padding: 8,
+        apply({ availableHeight, rects }) {
+          floating.style.setProperty(
+            '--app-dropdown-available-height',
+            `${Math.max(120, Math.floor(availableHeight))}px`
+          )
+          floating.style.setProperty('--app-dropdown-anchor-width', `${rects.reference.width}px`)
+        }
+      })
+    ]
   })
   position.value = { x, y }
 }

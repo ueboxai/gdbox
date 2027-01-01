@@ -34,6 +34,7 @@ import {
   stopProjectCoverSync
 } from './services/project/projectCoverRuntime'
 import { findMainWindow, registerMainWindow } from './appWindows'
+import { installVoiceOverlay } from './voiceOverlay'
 import { keepMainWindowInTray, showOrCreateMainWindow } from './mainWindowLifecycle'
 import { agentBrowser } from './services/agentBrowser'
 import { startAgentNotifications } from './services/agentNotifications'
@@ -106,6 +107,8 @@ function isWindows11(): boolean {
   return build >= 22000
 }
 
+const desktopVoice = process.env.GDBOX_VOICE_DESKTOP === '1'
+
 /**
  * 创建主窗口，依据操作系统版本动态开启/关闭透明窗口
  */
@@ -122,7 +125,8 @@ function createWindow(): void {
     y: windowState.y,
     minWidth: 1024, // 打开界面最小宽
     minHeight: 640, // 打开界面最小高
-    show: showAtCreation,
+    show: showAtCreation && !desktopVoice,
+    skipTaskbar: desktopVoice,
     title: MAIN_WINDOW_TITLE,
     ...mainWindowChrome(process.platform),
     ...(process.platform === 'darwin'
@@ -145,6 +149,7 @@ function createWindow(): void {
       contextIsolation: true,
       webSecurity: true,
       preload: join(__dirname, '../preload/index.js'),
+      additionalArguments: desktopVoice ? ['--desktop-voice'] : [],
       sandbox: true,
       backgroundThrottling: false // 防止窗口最小化或隐藏时停止渲染
     }
@@ -154,6 +159,8 @@ function createWindow(): void {
   keepWindowTitleFixed(mainWindow)
 
   mainWindow.on('ready-to-show', () => {
+    // 桌面助手仅在后台复用语音、Agent 和工程会话，启动时连一帧主窗口也不显示。
+    if (desktopVoice) return
     // 仅在窗口未显示时（首次启动）处理状态恢复
     if (!mainWindow.isVisible()) {
       // 检测是否为开机自启动（系统登录时以隐藏状态启动）
@@ -204,7 +211,7 @@ function createWindow(): void {
 
   try {
     // 仅创建一次托盘图标
-    if (!globalThis.__ueAgentTray__) {
+    if (!desktopVoice && !globalThis.__ueAgentTray__) {
       // 获取托盘图标路径
       // 开发环境使用 icon 变量，生产环境使用打包后的图标
       let trayIcon: string = ''
@@ -322,6 +329,7 @@ function createWindow(): void {
   )
 
   registerMainWindow(mainWindow.webContents.id)
+  installVoiceOverlay(mainWindow)
 
   // 设置主窗口到更新服务
   autoUpdaterService.setMainWindow(mainWindow)
@@ -398,6 +406,7 @@ function setupSingleInstanceLock(): boolean {
 
   // 监听第二实例启动事件，将已有窗口置前
   app.on('second-instance', (_event, argv) => {
+    if (desktopVoice) return
     // 中转站网页「聊天 → GDBox」：gdbox://add-provider?key=… 作为第二实例的参数进来
     const link = gdboxLinkFromArgv(argv)
     if (link && handleProviderDeepLink(link)) return
@@ -688,20 +697,17 @@ appReady?.then(async () => {
       })
       .catch((e) => logger.warn('[工作台 runner] 启动失败:', e))
 
-    // 初始化 Spotlight 聚焦窗口 / MiniChat 迷你对话窗口
-    // （两者各自都会打一行「初始化完成」，这里不再复述）
-    spotlightManager.initialize()
-    miniChatManager.initialize()
-    // 从标签栏拖出来的独立对话窗口（见 chatWindowManager.ts 文件头）
-    chatWindowManager.initialize()
-
-    // 初始化应用全局快捷键
-    ShortcutService.getInstance().registerGlobalShortcuts()
-    logger.info('应用全局快捷键注册完成')
-
-    // 系统通知：agent 跑完 / 卡在审批或反问上时提醒用户回来。
-    // 放在窗口创建之后 —— 它要问「盒子的窗口在不在前台」
-    startAgentNotifications(createWindow)
+    // 独立桌面助手不占用普通盒子的全局快捷键，也不通过通知唤起聊天窗口。
+    if (!desktopVoice) {
+      spotlightManager.initialize()
+      miniChatManager.initialize()
+      // 从标签栏拖出来的独立对话窗口（见 chatWindowManager.ts 文件头）
+      chatWindowManager.initialize()
+      ShortcutService.getInstance().registerGlobalShortcuts()
+      logger.info('应用全局快捷键注册完成')
+      // 放在窗口创建之后 —— 它要问「盒子的窗口在不在前台」
+      startAgentNotifications(createWindow)
+    }
 
     // 经验整理员：会话结束后从原始账里提炼经验，写进工程的 .gdbox/experience（见 agent-v3/experience/）
     startExperienceCurator()
@@ -726,6 +732,7 @@ appReady?.then(async () => {
     }
 
     app.on('activate', function () {
+      if (desktopVoice) return
       showOrCreateMainWindow(findMainWindow, createWindow)
     })
   } catch (error) {

@@ -740,7 +740,7 @@ export const CURATED = [
     // speaches 这些 OpenAI 兼容的服务填它们自己的 /v1 —— 适配器按地址认是哪一种
     baseUrl: 'http://127.0.0.1:7860',
     // 卡片放不下更长的名字；SenseVoice、Whisper 这些词靠模型名搜得到
-    displayName: '本机语音识别',
+    displayName: '自建语音识别',
     requiresApiKey: false
   },
   {
@@ -1418,7 +1418,7 @@ const MANUAL_ENTRIES = {
     }
   },
   'local-stt': {
-    name: '本机语音识别',
+    name: '自建语音识别',
     env: [],
     doc: 'https://github.com/FunAudioLLM/SenseVoice',
     models: {

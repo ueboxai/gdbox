@@ -7,6 +7,8 @@ import { useChatSidebarStore } from './chatSidebarStore'
 import { applySessionPatch } from '../../utils/chatWindowSyncCore'
 import type { ChatSyncPatch } from '@core/shared/chatWindowSync'
 import type { ContextComposition } from '@core/shared/contextComposition'
+import { isCodexHarness } from '@core/shared/codexHarness'
+import { autoCompactThreshold, type AutoCompactTokens } from '@core/shared/autoCompact'
 
 export interface SessionModel {
   providerId: string
@@ -583,6 +585,18 @@ export const useChatSessionsStore = defineStore(
       session.contextUsage = usage
     }
 
+    /** 改了自动压缩阈值：各对话的压缩线当场重算，不等下一次请求。Codex 自己决定何时压缩 */
+    function applyAutoCompactSetting(setting: AutoCompactTokens): void {
+      for (const session of sessions.value) {
+        const usage = session.contextUsage
+        if (!usage || isCodexHarness(session.model)) continue
+        session.contextUsage = {
+          ...usage,
+          compactAt: autoCompactThreshold(usage.contextWindow, setting)
+        }
+      }
+    }
+
     function clearContextUsage(id: string): void {
       const session = sessions.value.find((item) => item.id === id)
       if (!session) return
@@ -759,6 +773,7 @@ export const useChatSessionsStore = defineStore(
       setAgentSessionId,
       getContextUsage,
       setContextUsage,
+      applyAutoCompactSetting,
       clearContextUsage,
       getContextComposition,
       setContextComposition,

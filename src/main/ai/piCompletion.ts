@@ -8,6 +8,7 @@ import {
   type Tool
 } from '@earendil-works/pi-ai'
 import { thinkingOffFields, toPiProvider } from '../agent-v3/core/piModel'
+import { ModelRefusedError } from './refusalFallback'
 import {
   ModelNotConfiguredError,
   describeMissingRole,
@@ -66,6 +67,9 @@ export function resolveModel(
  */
 function throwIfFailed(message: AssistantMessage): void {
   if (message.stopReason !== 'error' && message.stopReason !== 'aborted') return
+  if (message.rawStopReason === 'refusal') {
+    throw new ModelRefusedError(message.errorMessage || '模型拒绝了这次请求')
+  }
   throw new Error(message.errorMessage || `模型调用失败（${message.stopReason}）`)
 }
 
@@ -191,11 +195,18 @@ export async function complete(
   // 下面那个 as 只为 `off`；具体档位本来就是 ThinkingLevel
   // 有几家光靠 `off` 关不掉，得在请求体里补自家字段（见 piModel 的 thinkingOffFields）
   const offFields = request.reasoning === 'off' ? thinkingOffFields(provider.baseUrl) : undefined
+  // Claude 那条路收到 `off` 反而按最高档思考，不传才是关；关不掉的型号用最低档
+  const reasoning =
+    request.reasoning === 'off' && provider.protocol === 'anthropic-messages'
+      ? model.thinkingLevelMap?.off === null
+        ? 'low'
+        : undefined
+      : request.reasoning
   const message = request.reasoning
     ? await models.completeSimple(model, context, {
         ...options,
         ...(offFields ? { samplingParams: { ...options.samplingParams, ...offFields } } : {}),
-        reasoning: request.reasoning as unknown as ThinkingLevel
+        ...(reasoning ? { reasoning: reasoning as unknown as ThinkingLevel } : {})
       })
     : await models.complete(model, context, options)
   throwIfFailed(message)

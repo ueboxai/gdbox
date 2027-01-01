@@ -377,6 +377,10 @@ ${reason}`,
     }
 
     const errorInfo = getErrorInfo(data)
+    const stopPending = data.code === 'CODEX_STOP_UNCONFIRMED'
+    if (stopPending && data.sessionId && isCurrentRun(data.sessionId, data.runId)) {
+      agentStreamStore.markStopPending(data.sessionId)
+    }
 
     if (errorInfo.type === 'error') {
       message.error(errorInfo.toast)
@@ -398,7 +402,8 @@ ${reason}`,
       //
       // 余额不足 / 认证失败这类**不修就一定再失败**的错不挂 ——
       // 给一个点了必然再报一次的按钮，比不给更让人火大。
-      const resumable = !errorInfo.fatal && data.statusCode !== 401 && !!data.sessionId
+      const resumable =
+        !stopPending && !errorInfo.fatal && data.statusCode !== 401 && !!data.sessionId
       const resumeButtons = resumable
         ? [
             {

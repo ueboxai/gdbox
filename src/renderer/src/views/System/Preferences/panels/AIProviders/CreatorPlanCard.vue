@@ -25,6 +25,7 @@ import type { ModelRole } from '@core/shared/aiProvider'
 import {
   formatPlanResetTime,
   planHasQuota,
+  planQuotaEnd,
   planUsage,
   type CreatorPlanDeprecationHit,
   type CreatorPlanDevicePrompt,
@@ -207,10 +208,14 @@ const usage = computed(() => (summary.value ? planUsage(summary.value.quotas) : 
 const usedText = computed(() => {
   if (!usage.value) return ''
   const used = t('aiProvider.creatorPlan.used', { percent: usage.value.usedPercent })
-  const resetsAt = summary.value?.quotaResetsAt
-  return resetsAt
-    ? `${used} · ${t('aiProvider.creatorPlan.resetsOn', { date: formatDate(resetsAt) })}`
-    : used
+  const end = summary.value && planQuotaEnd(summary.value)
+  if (!end) return used
+  const date = formatDate(end.at)
+  return `${used} · ${
+    end.kind === 'expires'
+      ? t('aiProvider.creatorPlan.expiresOn', { date })
+      : t('aiProvider.creatorPlan.resetsOn', { date })
+  }`
 })
 const dailyDoneText = computed(() => {
   const until = usage.value?.dailyExhaustedUntil

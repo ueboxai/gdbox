@@ -108,10 +108,13 @@
           :key="item.projectKey || item.id"
           class="project-card mixed-card draggable"
           :class="{ opening: openingProjects.has(item.projectKey) }"
+          tabindex="0"
+          aria-haspopup="menu"
           draggable="true"
           @dragstart="(e) => handleDragStartProject(e, item)"
           @dragend="handleDragEndProject"
           @dblclick="() => handleOpenProject(item)"
+          @keydown.enter.prevent="handleOpenProject(item)"
           @contextmenu.prevent="(e) => handleProjectContextMenu(e, item)"
         >
           <template #cover>

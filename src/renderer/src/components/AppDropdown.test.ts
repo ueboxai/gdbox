@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { autoUpdate, computePosition, type ComputePositionReturn } from '@floating-ui/dom'
+import { autoUpdate, computePosition, size, type ComputePositionReturn } from '@floating-ui/dom'
 
 import AppDropdown from './AppDropdown.vue'
 import AppMenu from './AppMenu.vue'
@@ -12,7 +12,8 @@ vi.mock('@floating-ui/dom', () => ({
   autoUpdate: vi.fn(() => vi.fn()),
   offset: vi.fn(),
   flip: vi.fn(),
-  shift: vi.fn()
+  shift: vi.fn(),
+  size: vi.fn()
 }))
 
 /**
@@ -61,6 +62,24 @@ describe('AppDropdown', () => {
         'translate(320px, 72px)'
       )
     })
+  })
+
+  it('把可用高度和触发器宽度交给菜单，长菜单不会伸出窗口', async () => {
+    vi.mocked(size).mockClear()
+    const wrapper = mountDropdown()
+    await wrapper.get('.app-dropdown-trigger').trigger('click')
+    await vi.waitFor(() => expect(size).toHaveBeenCalled())
+
+    const options = vi.mocked(size).mock.calls[0]![0] as unknown as {
+      apply: (state: unknown) => void
+    }
+    const style = document.querySelector<HTMLElement>('.app-dropdown')!.style
+    options.apply({ availableHeight: 412.6, rects: { reference: { width: 280 } } })
+    expect(style.getPropertyValue('--app-dropdown-available-height')).toBe('412px')
+    expect(style.getPropertyValue('--app-dropdown-anchor-width')).toBe('280px')
+    // 窗口几乎没地方时也留出能滚的高度
+    options.apply({ availableHeight: 10, rects: { reference: { width: 280 } } })
+    expect(style.getPropertyValue('--app-dropdown-available-height')).toBe('120px')
   })
 
   it('触发器外面套着 Tooltip 时，定位到真正按钮而不是透明壳', async () => {

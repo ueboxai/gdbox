@@ -1,5 +1,7 @@
 import { unwrapResult } from '@renderer/common/utils'
 import type { SpeechTerm } from '@core/shared/speechTerms'
+import type { SkySettings } from '@core/shared/sky'
+import { normalizeAutoCompactTokens, type AutoCompactTokens } from '@core/shared/autoCompact'
 
 export type AppIconTheme = 'light' | 'dark'
 
@@ -72,6 +74,21 @@ export const appSettingsAPI = {
   },
   async setSpeechGodotTerms(enabled: boolean): Promise<void> {
     const result = await window.api.appSettings.set({ speechGodotTerms: enabled })
+    unwrapResult({ ...result, data: undefined })
+  },
+  /** 上下文到多少 token 自动压缩，0 是「自动」 */
+  async getAutoCompactTokens(): Promise<AutoCompactTokens> {
+    return normalizeAutoCompactTokens((await window.api.appSettings.get()).agentAutoCompactTokens)
+  },
+  async setAutoCompactTokens(tokens: AutoCompactTokens): Promise<void> {
+    const result = await window.api.appSettings.set({ agentAutoCompactTokens: tokens })
+    unwrapResult({ ...result, data: undefined })
+  },
+  async getSky(): Promise<SkySettings> {
+    return (await window.api.appSettings.get()).sky
+  },
+  async setSky(change: Partial<SkySettings>): Promise<void> {
+    const result = await window.api.appSettings.set({ sky: change })
     unwrapResult({ ...result, data: undefined })
   },
   async setThemeIcon(theme: AppIconTheme): Promise<boolean> {

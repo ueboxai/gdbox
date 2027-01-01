@@ -28,6 +28,7 @@ import { app } from 'electron'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { trimDanglingToolCalls } from './resume'
 import { writeSessionFile } from './atomicSessionFile'
+import { startsUserTurn } from './midRunMessage'
 import { withoutSystemMessages } from './systemMessages'
 
 const DIR = 'agent-v3-sessions'
@@ -400,7 +401,7 @@ export function sliceToUserTurns(messages: AgentMessage[], keepUserTurns: number
 
   let seen = 0
   for (let i = 0; i < messages.length; i++) {
-    if ((messages[i] as { role?: string }).role !== 'user') continue
+    if (!startsUserTurn(messages[i])) continue
     seen++
     // 第 keepUserTurns + 1 条用户消息是下一轮的开头，从它这里断开
     if (seen > keepUserTurns) return trimDanglingToolCalls(messages.slice(0, i))

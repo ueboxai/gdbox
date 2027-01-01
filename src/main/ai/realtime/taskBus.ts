@@ -98,6 +98,7 @@ export type VoiceDispatchOutcome =
   | { action: 'queued'; task: VoiceTask; position: number }
 
 export interface VoiceTaskBusDeps {
+  captionsOnly?: () => boolean
   /**
    * 播报一条。`speech` 是说给用户听的原话，`context` 进模型上下文。
    * `kind`/`taskId` 让宿主认得出「这条是在替 Agent 问用户」—— 渲染层据此
@@ -342,16 +343,17 @@ export function createVoiceTaskBus(deps: VoiceTaskBusDeps): VoiceTaskBus {
    */
   function flush(): void {
     const at = now()
-    if (at < busyUntil) return
+    const silent = deps.captionsOnly?.()
+    if (!silent && at < busyUntil) return
     if (!deps.floor().active) {
       stashQueueWhileOff()
       return
     }
-    const [ready, rest] = drainNotices(queue, deps.floor(), lastSpokenAt, at)
+    const [ready, rest] = drainNotices(queue, deps.floor(), silent ? -Infinity : lastSpokenAt, at)
     queue = rest
     if (!ready) return
     lastSpokenAt = at
-    busyUntil = at + estimateSpeechMs(ready.speech)
+    busyUntil = silent ? at : at + estimateSpeechMs(ready.speech)
     // 记下刚念的是谁的哪一类 —— 用户接下来的回答该交给它，见 `findPending`
     if (ready.kind && ready.taskId) lastAnnounced = { taskId: ready.taskId, kind: ready.kind }
     // 这一层出问题的样子是「安静」：该念的没念出来。留一行，排查时才知道到底放没放
@@ -994,7 +996,7 @@ export function createVoiceTaskBus(deps: VoiceTaskBusDeps): VoiceTaskBus {
               priority: 'high'
             })
           }
-          if (!deps.summarize || !raw.trim()) {
+          if (deps.captionsOnly?.() || !deps.summarize || !raw.trim()) {
             speakFinal(byRules)
             break
           }

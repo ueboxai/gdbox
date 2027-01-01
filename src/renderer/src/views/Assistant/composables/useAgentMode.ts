@@ -588,7 +588,8 @@ export function useAgentMode(params: UseAgentModeParams) {
           ? { sessionModel: { providerId: boundModel.providerId, modelId: boundModel.modelId } }
           : {})
       })
-      if (result?.success) return
+      // 停止未确认时已收到运行中错误，不能把它当成启动失败，提前摘掉等释放标记。
+      if (result?.success || result?.pendingStop) return
 
       // 失败走的是返回值不是异常（同 execute）。不看它的话界面会一直转圈。
       const reason = describeStartupError(
@@ -976,6 +977,17 @@ export function useAgentMode(params: UseAgentModeParams) {
    * （编辑消息、重新生成）必须看 —— 没停干净就发，新一轮会被旧的顶掉。
    */
   async function stopAgent(): Promise<boolean> {
+    const pending = agentStreamStore.pendingStopFor(sid.value)
+    if (pending) {
+      try {
+        const result = await agentV3API.stop(pending, true)
+        if (result.success && result.drained !== false) return true
+        if (result.error) message.warning(result.error)
+      } catch (error) {
+        message.warning(error instanceof Error ? error.message : String(error))
+      }
+      return false
+    }
     if (currentAgentController.value) {
       try {
         return await currentAgentController.value.stop()
@@ -996,7 +1008,7 @@ export function useAgentMode(params: UseAgentModeParams) {
       if (elsewhereSessionId) {
         try {
           const result = await window.api.agentV3.stop({ sessionId: elsewhereSessionId })
-          return result?.drained !== false
+          return result?.success !== false && result?.drained !== false
         } catch (error) {
           console.error('[Agent模式] 停止别的窗口里的内核 session 失败:', error)
           return false
@@ -1008,9 +1020,15 @@ export function useAgentMode(params: UseAgentModeParams) {
     try {
       // 走 window.api.agentV3 而不是原始 invoke：agent-v3:* 不在
       // RAW_REQUEST_CHANNELS 白名单里，直接 invoke 会被 preload 挡下
-      const result = await window.api.agentV3.stop({ sessionId: currentSessionId.value })
-      handleAgentStopped(null, { sessionId: currentSessionId.value })
-      return result?.drained !== false
+      const sessionId = currentSessionId.value
+      const stream = agentStreamStore.getStreamByAgentSession(sessionId)
+      const result = await window.api.agentV3.stop({ sessionId })
+      if (result?.success === false || result?.drained === false) return false
+      // 等停止回执时，原轮可能已经自行收尾，同一会话甚至已经开始下一轮。
+      if (stream && stream === agentStreamStore.getStreamByAgentSession(sessionId)) {
+        handleAgentStopped(null, { sessionId })
+      }
+      return true
     } catch (error) {
       console.error('[Agent模式] IPC 停止失败:', error)
       return false

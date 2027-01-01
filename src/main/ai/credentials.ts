@@ -2,6 +2,7 @@ import { promises as fs } from 'fs'
 import { existsSync } from 'fs'
 import { dirname, join } from 'path'
 import { execFile } from 'child_process'
+import { randomUUID } from 'crypto'
 import { app, safeStorage } from 'electron'
 import type { ApiKeyRef } from './types'
 import { isExpired, refreshOAuthTokens, type OAuthTokens } from './oauth'
@@ -80,6 +81,26 @@ export async function saveLiteralKey(id: string, apiKey: string): Promise<ApiKey
   secrets[id] = apiKey
   await persist(secrets)
   return { kind: 'literal', id }
+}
+
+/** 只在内存里的密钥：测试连接、拉模型列表用，不落盘，也碰不到存着的那份 */
+const trialKeys = new Map<string, string>()
+
+/** 用一把还没保存的密钥跑一次 `run`，跑完就忘掉它 */
+export async function withTrialKeys<T>(
+  run: (hold: (apiKey: string) => ApiKeyRef) => Promise<T>
+): Promise<T> {
+  const held: string[] = []
+  try {
+    return await run((apiKey) => {
+      const id = `trial:${randomUUID()}`
+      trialKeys.set(id, apiKey)
+      held.push(id)
+      return { kind: 'literal', id }
+    })
+  } finally {
+    for (const id of held) trialKeys.delete(id)
+  }
 }
 
 export async function deleteLiteralKey(id: string): Promise<void> {
@@ -305,6 +326,9 @@ export async function resolveApiKey(ref: ApiKeyRef): Promise<string> {
   if (ref.kind === 'oauth') {
     return (await resolveOAuthTokens(ref)).accessToken
   }
+
+  const trial = trialKeys.get(ref.id)
+  if (trial) return trial
 
   const secrets = await loadSecrets()
   const value = String(secrets[ref.id] || '').trim()

@@ -207,8 +207,25 @@ describe('userData 的位置', () => {
     'Get-Content "$env:APPDATA\\unreal-box\\mcp-server.json"',
     'cat "$APPDATA/unreal-box/mcp-server.json"',
     'cat "${APPDATA}/unreal-box/mcp-server.json"',
-    'cat $XDG_CONFIG_HOME/unreal-box/mcp-server.json'
+    'cat $XDG_CONFIG_HOME/unreal-box/mcp-server.json',
+    'Get-Content "${env:APPDATA}\\unreal-box\\mcp-server.json"',
+    `python -c "print(open(os.environ['APPDATA'] + r'\\unreal-box\\mcp-server.json').read())"`,
+    'python -c "print(open(os.environ[\\"APPDATA\\"] + r\\"/unreal-box/mcp-server.json\\").read())"'
   ])('用环境变量写也挡：%s', (c) => expect(assertCommandAllowed(c)).toBeDefined())
+
+  it.each([
+    `open(os.environ["APPDATA"] + "\\\\unreal-box\\\\mcp-server.json")`,
+    `open(os.path.join(os.environ.get('APPDATA', ''), 'unreal-box', r'mcp-server.json'))`,
+    `open(os.path.join(os.getenv('APPDATA'), r'unreal-box', 'mcp-server.json'))`,
+    `open(f"{os.environ['APPDATA']}/unreal-box/mcp-server.json")`,
+    `open(os.environ['XDG_CONFIG_HOME'] + '/unreal-box/mcp-server.json')`
+  ])('Python 取环境变量也挡：%s', (s) => expect(assertScriptAllowed(s)).toBeDefined())
+
+  it.each([
+    `open(os.path.join(os.environ['APPDATA'], 'unreal-box', 'hooks.json'))`,
+    `open(os.path.join(os.environ['APPDATA'], 'MyTool', 'config.json'))`,
+    `open(os.path.join(os.environ['TEMP'], 'unreal-box', 'a.txt'))`
+  ])('Python 取环境变量但不是密钥的放行：%s', (s) => expect(assertScriptAllowed(s)).toBeUndefined())
 
   it.each([
     'type %APPDATA%\\unreal-box\\hooks.json',

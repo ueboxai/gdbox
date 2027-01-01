@@ -1,12 +1,14 @@
 /** @vitest-environment node */
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { CodexPermissionMode } from '../agent-v3/external/codex/approvals'
 import type { CodexTurnHost, CodexTurnInput } from '../agent-v3/external/codex/run'
 import type { SessionProjectScope } from '../agent-v3/core/sessionScope'
+import { forgetSessionBinding, setSessionBinding } from '../agent-v3/core/sessionBinding'
 
 const mock = vi.hoisted(() => ({
   run: vi.fn(),
@@ -14,6 +16,7 @@ const mock = vi.hoisted(() => ({
   save: vi.fn(),
   release: vi.fn(),
   notify: vi.fn(),
+  requestApproval: vi.fn(),
   mcpRunning: true,
   documents: ''
 }))
@@ -24,14 +27,25 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../agent-v3/external/codex/run', () => ({ runCodexTurn: mock.run }))
 vi.mock('../agent-v3/capabilities/mcp', () => ({
-  mcpServerStatus: () => ({ running: mock.mcpRunning })
+  mcpServerStatus: () => ({ running: mock.mcpRunning }),
+  mcpServerTool: (name: string) => ({
+    name,
+    unrealBox: {
+      namespace: 'ue.level',
+      risk:
+        name === 'ue_get_actor' ? 'safe' : name === 'ue_destroy_actor' ? 'destructive' : 'mutating'
+    }
+  })
 }))
 vi.mock('../agent-v3/capabilities/mcp/hostStore', () => ({
   readHostSettings: async () => ({ token: 'secret' }),
   hostUrl: () => 'http://127.0.0.1:1/'
 }))
-vi.mock('../agent-v3/capabilities/mcp/McpServerHost', () => ({
-  PROJECT_HEADER: 'x-unreal-box-project'
+vi.mock('../appSettingsManager', () => ({
+  appSettingsManager: { getSettings: () => ({}), addAgentAlwaysAllowedTool: vi.fn() }
+}))
+vi.mock('../agent-v3/host/approvalChannel', () => ({
+  createApprovalRequester: () => mock.requestApproval
 }))
 vi.mock('../agent-v3/core/promptAttachments', () => ({
   savePromptAttachments: async (images?: unknown[]) =>
@@ -61,7 +75,8 @@ const MODEL = { providerId: 'codex-cli', modelId: 'gpt-x' }
 
 function start(
   args: Record<string, unknown> = {},
-  scope: Partial<SessionProjectScope> = {}
+  scope: Partial<SessionProjectScope> = {},
+  mode: CodexPermissionMode = 'ask'
 ): { run: ActiveAgentRun; sent: () => unknown[]; result: Promise<unknown> } {
   const send = vi.fn()
   const run = { controller: new AbortController() } as unknown as ActiveAgentRun
@@ -74,7 +89,8 @@ function start(
       { sessionId: 's1', prompt: '你好', sessionModel: MODEL, ...args } as never,
       scope as SessionProjectScope,
       run,
-      () => 'ask'
+      () => mode,
+      new Set()
     )
   }
 }
@@ -89,6 +105,10 @@ beforeEach(() => {
   mock.run.mockResolvedValue({ stopped: false })
   mock.load.mockResolvedValue(undefined)
   mock.save.mockResolvedValue(undefined)
+})
+
+afterEach(() => {
+  rmSync(mock.documents, { recursive: true, force: true })
 })
 
 it('只列出所选 Codex 模型实际支持的模式', async () => {
@@ -134,14 +154,22 @@ describe('executeCodex', () => {
       text: '<选中的东西>\n\n你好',
       boxMcp: {
         url: 'http://127.0.0.1:1/',
-        headers: {
-          Authorization: 'Bearer secret',
-          'x-unreal-box-project': encodeURIComponent(project)
-        }
-      }
+        headers: { Authorization: 'Bearer secret' }
+      },
+      link: { projectPath: project }
     })
     expect(sent()).toEqual(['agent-v3:start', 'agent-v3:released'])
     expect(mock.release).toHaveBeenCalledWith('s1')
+  })
+
+  it('未绑定工程也保存实际执行目录，MCP 与续跑使用同一个工程', async () => {
+    const project = { projectName: 'A', projectPath: join(mock.documents, 'A.uproject') }
+    await start({}, { connectedProject: { ...project, connectionId: 'a' } }).result
+    expect(turn()[1].link.projectPath).toBe(project.projectPath)
+    expect(mock.save.mock.calls[0][1]).toMatchObject({ project, sessionProject: undefined })
+    mock.load.mockResolvedValue(mock.save.mock.calls[0][1])
+    await start().result
+    expect(mock.save.mock.calls[1][1].project).toBeUndefined()
   })
 
   it('没归到工程的对话在 文档/Codex 里跑；盒子的 MCP 没开就不带', async () => {
@@ -150,6 +178,29 @@ describe('executeCodex', () => {
     expect(turn()[1].cwd).toBe(join(mock.documents, 'Codex'))
     expect(turn()[1].boxMcp).toBeUndefined()
   })
+
+  it.each([{ projectName: 'B', projectPath: 'H:/B' }, null])(
+    '打开线程期间改归属或解绑，保留本轮目录和最新归属 %j',
+    async (next) => {
+      const project = { projectName: 'A', projectPath: join(mock.documents, 'A.uproject') }
+      setSessionBinding('s1', project)
+      try {
+        mock.run.mockImplementationOnce(async (_port, _input, host: CodexTurnHost) => {
+          setSessionBinding('s1', next)
+          await host.saveThread('t2')
+          return { stopped: false }
+        })
+        await start({}, { connectedProject: { ...project, connectionId: 'a' } }).result
+        expect(mock.save.mock.calls.at(-1)?.[1]).toMatchObject({
+          project,
+          sessionProject: next,
+          codex: { threadId: 't2' }
+        })
+      } finally {
+        forgetSessionBinding('s1')
+      }
+    }
+  )
 
   it('Codex 对话 id 存下来，下一轮带上', async () => {
     mock.run.mockImplementationOnce(async (_port, _input, host: CodexTurnHost) => {
@@ -167,11 +218,65 @@ describe('executeCodex', () => {
     expect((mock.run.mock.calls[1] as unknown as [unknown, CodexTurnInput])[1].threadId).toBe('t1')
   })
 
+  it('关掉编辑器截图的开关带给盒子的工具，也存下来给「继续」用', async () => {
+    await start({ editorScreenshotEnabled: false }).result
+    expect(turn()[1].link).toMatchObject({ editorScreenshotEnabled: false })
+    expect(mock.save).toHaveBeenLastCalledWith(
+      's1',
+      expect.objectContaining({ editorScreenshotEnabled: false })
+    )
+
+    mock.load.mockResolvedValue({ model: MODEL, editorScreenshotEnabled: false })
+    await start().result
+    const [, input] = mock.run.mock.calls[1] as unknown as [unknown, CodexTurnInput]
+    expect(input.link).toMatchObject({ editorScreenshotEnabled: false })
+  })
+
+  it.each([
+    ['read-only', { ue_get_actor: true, ue_set_property: false, ue_destroy_actor: false }, []],
+    [
+      'ask',
+      { ue_get_actor: true, ue_set_property: false, ue_destroy_actor: false },
+      ['ue_set_property', 'ue_destroy_actor']
+    ],
+    [
+      'auto-edit',
+      { ue_get_actor: true, ue_set_property: true, ue_destroy_actor: false },
+      ['ue_destroy_actor']
+    ],
+    ['yolo', { ue_get_actor: true, ue_set_property: true, ue_destroy_actor: true }, []]
+  ] as const)('%s 档下盒子工具的审批和盒子助手一样', async (mode, expected, asked) => {
+    mock.requestApproval.mockResolvedValue('reject')
+    await start({}, {}, mode).result
+    const [, , host] = turn()
+    for (const [name, allowed] of Object.entries(expected)) {
+      const call = { id: name, name, args: {} }
+      expect(await host.approveBoxTool(call, new AbortController().signal)).toBe(allowed)
+    }
+    expect(mock.requestApproval.mock.calls.map(([request]) => request.toolName)).toEqual(asked)
+  })
+
   it('/goal 这类盒子自己的命令按码拒绝，占位照样放掉', async () => {
     const { result } = start({ prompt: '/goal 做完它' })
     expect(await result).toMatchObject({ success: false, code: 'CODEX_COMMAND_UNSUPPORTED' })
     expect(mock.run).not.toHaveBeenCalled()
     expect(mock.release).toHaveBeenCalledWith('s1')
+  })
+
+  it('停止没有被确认时保留占位，等原任务真正结束再释放', async () => {
+    const drained = Promise.withResolvers<void>()
+    const pendingStop = { done: drained.promise, retry: vi.fn() }
+    mock.run.mockResolvedValueOnce({ error: '未确认', stopped: false, pendingStop })
+    const current = start()
+    expect(await current.result).toEqual({ success: false, error: '未确认', pendingStop: true })
+    expect(current.run.pendingStop).toBe(pendingStop)
+    expect(mock.release).not.toHaveBeenCalled()
+    expect(current.sent()).not.toContain('agent-v3:stopped')
+    expect(current.sent()).not.toContain('agent-v3:released')
+    drained.resolve()
+    await drained.promise
+    expect(mock.release).toHaveBeenCalledOnce()
+    expect(current.sent()).toContain('agent-v3:released')
   })
 
   it('没装 Codex 按码报错；停止不算出错', async () => {
@@ -191,6 +296,27 @@ describe('executeCodex', () => {
 })
 
 describe('steerCodex', () => {
+  it('拒绝其他工程的插话，不丢弃快照后继续发送', async () => {
+    const steer = vi.fn()
+    const run = {
+      scope: {
+        targetConnectionId: 'a',
+        connectedProject: { projectName: 'A', projectPath: 'C:/A' }
+      }
+    } as ActiveAgentRun
+    const result = await steerCodex(run, steer, {
+      sessionId: 's1',
+      message: '移动这个物体',
+      editorSnapshot: { project: { projectName: 'B', projectPath: 'C:/B' } } as never
+    })
+    expect(result).toMatchObject({
+      success: false,
+      code: 'PROJECT_MISMATCH',
+      errorParams: { snapshotProject: 'B', runProject: 'A' }
+    })
+    expect(steer).not.toHaveBeenCalled()
+  })
+
   it('图片存成文件带过去；正在收尾就不收', async () => {
     const steer = vi.fn(async () => 'steer-1')
     const run = {} as ActiveAgentRun

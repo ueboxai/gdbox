@@ -24,7 +24,7 @@
 
 import { z } from 'zod'
 
-import { defineTool, type UnrealAgentTool } from '../defineTool'
+import { defineTool, failedBeforeSubmit, type UnrealAgentTool } from '../defineTool'
 import { compressForContext } from '../contextImage'
 import { generateImages } from '../../../ai/imageGeneration'
 import { readSettings } from '../../../ai/store'
@@ -210,6 +210,7 @@ export function createGenerateImageTool(): UnrealAgentTool<GeneratedImageDetails
 交付时给出图片路径、实际模型和最终提示词；需要项目素材时按用户指定位置交付，保留原图。
 要用进 Godot 工程，把文件交给 import_to_project（如放到 \`res://art/\`）；游戏内的精灵和瓦片优先用 gen_sprite / gen_tileset。`,
     input: GenerateImageInput,
+    tracksSubmission: true,
     execute: async (args, ctx) => {
       // 遮罩依赖原图尺寸，局部编辑依赖透明通道，不能提前缩小或转成 JPEG。
       const preserveOriginal = args.midjourney_action === 'edits' || !!args.mask_url
@@ -235,9 +236,20 @@ export function createGenerateImageTool(): UnrealAgentTool<GeneratedImageDetails
       })
 
       const failures: unknown[] = []
+      const submitted: string[] = []
+      ctx.markSubmission?.(true)
       const generated = await generateImages({
         prompt: args.prompt,
         count,
+        // 用户按停止时，外层的中止处理比这里的错误先返回：任务号只能靠中止说明带出去
+        onSubmitted: (taskId) => {
+          submitted.push(taskId)
+          ctx.setAbortNote?.(
+            () =>
+              `生图任务已经提交（任务号 ${submitted.join('、')}），停止只是不再等结果，厂商可能照常扣费。` +
+              '图可以凭任务号在服务商处取回，不要自动重新提交。'
+          )
+        },
         onPartialFailure: (reasons) => failures.push(...reasons),
         ...(chosen ? { providerId: chosen.providerId, modelId: chosen.modelId } : {}),
         ...(args.size ? { size: args.size } : {}),
@@ -251,6 +263,7 @@ export function createGenerateImageTool(): UnrealAgentTool<GeneratedImageDetails
         ...(references.length > 0 ? { referenceImages: references } : {}),
         ...(ctx.signal ? { signal: ctx.signal } : {})
       }).catch((error: unknown) => {
+        if (!submitted.length && failedBeforeSubmit(error)) ctx.markSubmission?.(false)
         throw new Error(describeFailure(error, describeBoundModel(settings, chosen), references))
       })
 

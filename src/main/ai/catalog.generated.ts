@@ -2181,7 +2181,7 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
   },
   {
     "id": "local-stt",
-    "displayName": "本机语音识别",
+    "displayName": "自建语音识别",
     "group": "stt",
     "kind": "stt",
     "protocol": "openai-completions",

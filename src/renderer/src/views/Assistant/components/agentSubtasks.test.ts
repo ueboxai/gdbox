@@ -63,6 +63,11 @@ describe('pickTitleLine', () => {
     expect(pickTitleLine('- 盘点材质球里的重复贴图')).toBe('盘点材质球里的重复贴图')
   })
 
+  it('去掉派活单固定的「目标：」，写在下一行也认', () => {
+    expect(pickTitleLine('目标：检查点光源\n约束：只读')).toBe('检查点光源')
+    expect(pickTitleLine('目标：\n检查点光源')).toBe('检查点光源')
+  })
+
   it('整段都是框架说明时退回首行，不留空', () => {
     expect(pickTitleLine('【只读评审，不要改场景】')).toBe('【只读评审，不要改场景】')
   })

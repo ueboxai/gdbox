@@ -21,6 +21,7 @@ const mock = vi.hoisted(() => ({
   audit: vi.fn(),
   codex: vi.fn(),
   attachments: vi.fn(),
+  forgetAttachments: vi.fn(),
   /** 最近一次建事件桥时宿主挂上的回调：插话回执从这里进 */
   bridgeHooks: undefined as { onUserMessage?: (text: string, steerId?: string) => void } | undefined
 }))
@@ -38,6 +39,7 @@ vi.mock('electron', () => ({
 vi.mock('../services/agentBrowser', () => ({ deleteSessionBrowser: mock.deleteBrowser }))
 vi.mock('../agent-v3/core/promptAttachments', () => ({
   savePromptAttachments: mock.attachments,
+  forgetSessionAttachments: mock.forgetAttachments,
   formatAttachmentBlock: () => ''
 }))
 vi.mock('../agent-v3/smoke', () => ({}))
@@ -152,6 +154,7 @@ import {
   setSessionBinding
 } from '../agent-v3/core/sessionBinding'
 import { registerAgentV3IPC } from './agentV3'
+import { activeAgents, reserveRun } from './agentV3Runs'
 
 const event = { sender: { id: 1, isDestroyed: () => false, send: vi.fn() } }
 const manager = { getTools: () => [], getStatuses: () => [] }
@@ -600,6 +603,32 @@ describe('Agent V3 真实 IPC 生命周期', () => {
     expect(agent.prompt).toHaveBeenCalledTimes(1)
   })
 
+  it('Codex 中断未确认时停止不会返回成功、禁止重入，收到终态后恢复', async () => {
+    vi.useFakeTimers()
+    const sessionId = 'unconfirmed-stop'
+    try {
+      const entry = reserveRun(sessionId, event.sender.id)!
+      const done = deferred<void>()
+      entry.pendingStop = { done: done.promise, retry: vi.fn() }
+      const stopping = invoke('stop', { sessionId, pendingOnly: true })
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(await stopping).toMatchObject({ success: false, drained: false })
+      expect(entry.pendingStop.retry).toHaveBeenCalledOnce()
+      expect(reserveRun(sessionId, event.sender.id)).toBeUndefined()
+      done.resolve()
+      activeAgents.release(sessionId)
+      const next = reserveRun(sessionId, event.sender.id)!
+      expect(next).toBeDefined()
+      expect(await invoke('stop', { sessionId, pendingOnly: true })).toMatchObject({
+        success: true
+      })
+      expect(next.controller.signal.aborted).toBe(false)
+    } finally {
+      activeAgents.release(sessionId)
+      vi.useRealTimers()
+    }
+  })
+
   it('附件准备期间停止也不能进入 prompt', async () => {
     const attachment = deferred<unknown[]>()
     const entered = deferred<void>()
@@ -646,6 +675,16 @@ describe('Agent V3 真实 IPC 生命周期', () => {
     })
 
     expect(getSessionBinding('binding-delete')).toBeUndefined()
+    expect(mock.forgetAttachments).toHaveBeenCalledWith('binding-delete')
+  })
+
+  it('撤销附件权限失败时保留会话，允许重新删除', async () => {
+    mock.forgetAttachments.mockRejectedValueOnce(new Error('ENOSPC'))
+    const args = { sessionId: 'delete-index-failure' }
+    expect(await invoke('delete-session', args)).toMatchObject({ success: false, error: 'ENOSPC' })
+    expect(mock.deleteTranscript).not.toHaveBeenCalled()
+    expect(await invoke('delete-session', args)).toMatchObject({ success: true })
+    expect(mock.deleteTranscript).toHaveBeenCalledWith(args.sessionId)
   })
 
   it('模型初始化失败释放占位，可以再次执行', async () => {
@@ -726,6 +765,27 @@ describe('Agent V3 真实 IPC 生命周期', () => {
     expect(String(result.error)).toContain('尚无可用的 AI 模型')
   })
 
+  it('插话等钩子时会话已经删除，不再登记图片附件', async () => {
+    const sessionId = 'steer-deleted-during-hook'
+    const entry = reserveRun(sessionId, event.sender.id)!
+    const check = deferred<{ contexts: string[] }>()
+    const userPromptSubmit = vi.fn(() => check.promise)
+    Object.assign(entry, { agent, hooks: { userPromptSubmit } })
+    const steering = invoke('steer', {
+      sessionId,
+      message: '加上这张图',
+      images: [{ type: 'image', data: 'AQ==', mimeType: 'image/png' }]
+    })
+    const deleting = invoke('delete-session', { sessionId })
+    activeAgents.release(sessionId)
+    expect(await deleting).toMatchObject({ success: true })
+    expect(mock.forgetAttachments).toHaveBeenCalledWith(sessionId)
+    check.resolve({ contexts: [] })
+    expect(await steering).toMatchObject({ success: false, code: 'NOT_RUNNING' })
+    expect(userPromptSubmit).toHaveBeenCalledOnce()
+    expect(mock.attachments).not.toHaveBeenCalled()
+  })
+
   /**
    * steer 的第二道闸：进队之前要等附件落盘、媒体处理，这几秒里这一轮可能
    * 刚好跑完。那时内核的插话队列已经没人读了 —— 原来照样回「成功」，
@@ -773,6 +833,36 @@ describe('用 Codex 跑的对话', () => {
       prompt: expect.stringContaining('ontinue')
     })
     expect(mock.create).not.toHaveBeenCalled()
+  })
+
+  it('续跑使用新选的 Codex 模型，不跨到其他来源', async () => {
+    mock.loadOptions.mockResolvedValue({ mode: 'agent', model })
+    const selected = { ...model, modelId: 'gpt-y' }
+    await invoke('continue', { sessionId: 'codex-change', sessionModel: selected })
+    expect(mock.codex.mock.lastCall![1]).toMatchObject({ sessionModel: selected })
+    await invoke('continue', {
+      sessionId: 'codex-other',
+      sessionModel: { providerId: 'unrelated', modelId: 'other' }
+    })
+    expect(mock.codex.mock.lastCall![1].sessionModel).toBeUndefined()
+  })
+
+  it('续跑听用户改过的归属，从没定过才回上次执行的工程', async () => {
+    const a = { projectName: 'A', projectPath: 'D:/A' }
+    const b = { projectName: 'B', projectPath: 'D:/B' }
+    const resume = async (sessionId: string, saved: object): Promise<string | undefined> => {
+      mock.loadOptions.mockResolvedValue({ mode: 'agent', model, project: a, ...saved })
+      await invoke('continue', { sessionId, mode: 'agent' })
+      const scope = mock.codex.mock.lastCall![2] as { sessionProject?: { name: string } }
+      return scope.sessionProject?.name
+    }
+    setSessionBinding('codex-moved', b)
+    expect(await resume('codex-moved', { sessionProject: a })).toBe('B')
+    setSessionBinding('codex-unbound', null)
+    expect(await resume('codex-unbound', {})).toBeUndefined()
+    // 重启后归属表是空的，执行记录里的归属仍然有效
+    expect(await resume('codex-restarted', { sessionProject: b })).toBe('B')
+    expect(await resume('codex-never', {})).toBe('A')
   })
 
   it('压缩由 Codex 自己管，盒子不动它的记录', async () => {

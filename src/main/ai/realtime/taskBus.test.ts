@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AgentQuestion } from '../../../shared/agentQuestion'
 import { APPROVE_TASK } from '../../../shared/voiceFrontDesk'
@@ -166,6 +166,28 @@ describe('createVoiceTaskBus', () => {
     if (result.action !== 'start') throw new Error(`本以为会直接开跑，实际是 ${result.action}`)
     return result.task.id
   }
+
+  it('桌面静音字幕直接显示 Agent 答案，不改写也不等待上句的朗读时长', () => {
+    const summarize = vi.fn()
+    bus = createVoiceTaskBus({
+      announce: ({ speech }) => spoken.push(speech),
+      startRun: () => true,
+      floor: () => floor,
+      toolRisk,
+      now: () => clock,
+      captionsOnly: () => true,
+      summarize
+    })
+    for (const text of ['听得见，请说。', '我在查当前关卡。']) {
+      register(text)
+      bus.onSignal({ type: 'started', sessionId: SESSION })
+      bus.onSignal({ type: 'text', sessionId: SESSION, text })
+      bus.onSignal({ type: 'done', sessionId: SESSION })
+      bus.onSignal({ type: 'released', sessionId: SESSION })
+      expect(spoken.at(-1)).toContain(text)
+    }
+    expect(summarize).not.toHaveBeenCalled()
+  })
 
   it('用 Agent 自己说的话当结果，而不是一句界面文案', () => {
     const id = register()

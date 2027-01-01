@@ -122,4 +122,10 @@ defineExpose({ focusFirst })
   box-shadow: var(--shadow-menu);
   outline: none;
 }
+
+/* 带子菜单的不能裁：子菜单是绝对定位伸到外面去的 */
+.app-menu:not(:has(.app-menu-submenu)) {
+  max-height: var(--app-dropdown-available-height, 100vh);
+  overflow-y: auto;
+}
 </style>

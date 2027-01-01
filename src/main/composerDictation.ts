@@ -28,7 +28,28 @@ function setReady(sender: WebContents, isReady: boolean): void {
   }
   if (ready.has(id)) return
   ready.add(id)
+  watchHidden(sender)
   sender.once('destroyed', () => ready.delete(id))
+}
+
+/** 已经盯着的窗口。输入框来来去去，同一个窗口只挂一次 */
+const watched = new WeakSet<WebContents>()
+
+/**
+ * 窗口藏起来时让它收掉麦克风。
+ *
+ * 关主窗口、按显示/隐藏热键都只是藏起来，页面照常在跑，而且这几个窗口关了后台节流，
+ * 渲染层收不到「看不见了」的通知。不管的话用户以为关掉了，麦克风还在收音、转写还在发。
+ */
+function watchHidden(sender: WebContents): void {
+  const window = BrowserWindow.fromWebContents(sender)
+  if (!window || watched.has(sender)) return
+  watched.add(sender)
+  const notify = (): void => {
+    if (!sender.isDestroyed()) sender.send('composer-dictation:hidden')
+  }
+  window.on('hide', notify)
+  window.on('minimize', notify)
 }
 
 /** 前台窗口接得住就把这次热键交给它，回 true；接不住回 false，由调用方弹 Spotlight */

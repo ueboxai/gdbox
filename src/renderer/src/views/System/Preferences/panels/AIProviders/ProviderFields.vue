@@ -156,10 +156,9 @@ defineEmits<{ import: [] }>()
           {{ $t(`aiProvider.field.videoApis.${item}`) }}
         </a-select-option>
       </a-select>
-      <p v-if="draft.videoApi === 'relay-video'" class="hint">
-        {{ $t('aiProvider.field.relayVideoHint') }}
+      <p v-if="draft.videoApi !== 'relay-video'" class="hint">
+        {{ $t('aiProvider.field.vendorApiDesc') }}
       </p>
-      <p v-else class="hint">{{ $t('aiProvider.field.vendorApiDesc') }}</p>
     </label>
 
     <label v-if="draft.kind === 'music'" class="field">

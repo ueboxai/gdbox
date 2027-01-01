@@ -32,6 +32,7 @@ export interface TrayMenuState {
 export interface TrayMenuHandlers {
   openMainWindow: () => void
   newSession: () => void
+  openSky: () => void
   openSession: (sessionId: string) => void
   openProject: (project: TrayRecentProject) => void
   quit: () => void
@@ -81,7 +82,8 @@ export function buildTrayMenuTemplate(
   t: MainTranslator
 ): MenuItemConstructorOptions[] {
   const items: MenuItemConstructorOptions[] = [
-    { label: t('tray.newChat'), click: () => handlers.newSession() }
+    { label: t('tray.newChat'), click: () => handlers.newSession() },
+    { label: 'Sky', click: () => handlers.openSky() }
   ]
 
   if (state.recentSessions.length > 0) {

@@ -124,6 +124,18 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
    * 键是 agentSessionId（`released` 带的是它），值是 chatSid（判忙要按它）。
    */
   const awaitingRelease = reactive(new Map<string, string>())
+  const unconfirmedStops = reactive(new Set<string>())
+
+  function markStopPending(agentSessionId: string): void {
+    if (awaitingRelease.has(agentSessionId)) unconfirmedStops.add(agentSessionId)
+  }
+
+  function pendingStopFor(chatSid: string): string | undefined {
+    for (const id of unconfirmedStops) {
+      if (awaitingRelease.get(id) === chatSid) return id
+    }
+    return undefined
+  }
 
   /**
    * 界面停了 ≠ 后台空出来了。
@@ -175,6 +187,7 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
    * 不清的话这条对话会永远显示「忙」，后面排的话一条都发不出去。
    */
   function clearAwaitingRelease(agentSessionId: string): void {
+    unconfirmedStops.delete(agentSessionId)
     awaitingRelease.delete(agentSessionId)
   }
 
@@ -757,6 +770,8 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
     isBusyElsewhere,
     setBusyElsewhere,
     markAwaitingRelease,
+    markStopPending,
+    pendingStopFor,
     clearAwaitingRelease,
     getChatSidByAgentSession,
     getStreamByAgentSession,

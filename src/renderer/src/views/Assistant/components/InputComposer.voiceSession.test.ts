@@ -116,9 +116,11 @@ describe('realtime voice session ownership', () => {
     expect(composer).not.toContain(':loading="props.voice.connecting.value"')
   })
 
-  it('欢迎球体只触发语音，并完整移除每日灵感链路', () => {
+  it('欢迎球体启动 Sky，普通通话重试仍走原入口，完整移除每日灵感链路', () => {
     expect(welcome).toContain('class="hero-sphere-button"')
-    expect(welcome).toContain('@click="toggleVoice"')
+    expect(welcome).toMatch(/class="hero-sphere-button"[^>]*@click="openSky"/)
+    expect(welcome).toContain('launchSky(sid.value')
+    expect(welcome).toContain('@retry="toggleVoice"')
 
     const removedDailyInspirationCode = [welcome, zhLocale, enLocale, localStorageBaseline].join(
       '\n'

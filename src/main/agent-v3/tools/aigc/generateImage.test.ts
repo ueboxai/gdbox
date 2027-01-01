@@ -31,6 +31,7 @@ vi.mock('../contextImage', async (importOriginal) => ({
   compressForContext: async () => ({ data: 'compressed', mimeType: 'image/jpeg' })
 }))
 
+import { isNotSubmitted } from '../defineTool'
 import { createGenerateImageTool } from './generateImage'
 
 const tool = createGenerateImageTool()
@@ -199,6 +200,21 @@ describe('出图', () => {
     const [first, second] = textOf(result).split('\n')
     expect(first).toContain('2 张成功 / 1 张失败')
     expect(second).toContain('429 限流')
+  })
+
+  it('异步任务提交后按停止，带回全部任务号', async () => {
+    generateImages.mockImplementationOnce(
+      async (request: { onSubmitted: (taskId: string) => void }) => {
+        request.onSubmitted('tsk_1')
+        request.onSubmitted('tsk_2')
+        return new Promise(() => {})
+      }
+    )
+    const controller = new AbortController()
+    const pending = tool.execute('c1', { prompt: '一把椅子', count: 2 }, controller.signal)
+    await vi.waitFor(() => expect(generateImages).toHaveBeenCalled())
+    controller.abort()
+    await expect(pending).rejects.toThrow(/tsk_1、tsk_2.*不要自动重新提交/)
   })
 
   it('张数对得上时不多那句话', async () => {
@@ -389,5 +405,23 @@ describe('进上下文的图', () => {
     expect(imagesOf(result)).toHaveLength(4)
     expect(detailsOf(result).image_paths).toHaveLength(8)
     expect(textOf(result)).toContain('前 4 张')
+  })
+})
+
+describe('失败后能不能用相同参数重试', () => {
+  const failWith = async (error: Error, taskId?: string): Promise<boolean> => {
+    generateImages.mockImplementation(async (request: { onSubmitted: (id: string) => void }) => {
+      if (taskId) request.onSubmitted(taskId)
+      throw error
+    })
+    const reason = await tool.execute('id', { prompt: '猫' }).catch((failure: unknown) => failure)
+    return isNotSubmitted(reason)
+  }
+  const missingKey = Object.assign(new Error('没有密钥'), { name: 'MissingApiKeyError' })
+
+  it('密钥未配置可以重试，超时或已有任务号的不行', async () => {
+    expect(await failWith(missingKey)).toBe(true)
+    expect(await failWith(new Error('请求超时'))).toBe(false)
+    expect(await failWith(missingKey, 'task-1')).toBe(false)
   })
 })

@@ -1,12 +1,15 @@
 /**
  * Codex 停下来问人的几种请求 → 盒子的审批卡片、提问卡片，再把答复翻回去。
  *
- * 能不能做由 Codex 自己的审批策略和沙盒判断（见 `permissionsFor`），这里不另加一套规则，
- * 只处理它决定要问的那些。用户中途换了档位则当场生效：切到只读一律拒，切到全部放行一律批。
+ * 命令和改文件能不能做由 Codex 自己的审批策略和沙盒判断（见 `permissionsFor`），这里只处理它
+ * 决定要问的那些。用户中途换了档位则当场生效：切到只读一律拒，切到全部放行一律批。
+ *
+ * 盒子的工具例外：Codex 只认 MCP 注解里「不可撤销」那一项，可撤销的改动在只读对话里也直接做。
+ * 所以让它每次都来问（`run.ts` 的 `default_tools_approval_mode`），由盒子的审批门回答。
  */
 
 import type { AgentQuestion } from '../../../../shared/agentQuestion'
-import { DELEGATED_ANSWER } from '../../../../shared/agentQuestion'
+import { DELEGATED_ANSWER, splitAnswer } from '../../../../shared/agentQuestion'
 import type { ApprovalRequest, ApprovalVerdict } from '../../core/approval'
 import type { QuestionOutcome, QuestionRequest } from '../../host/questionChannel'
 
@@ -65,6 +68,11 @@ export interface CodexApprovalDeps {
   itemById: (id: string) => CodexItem | undefined
   requestApproval: (req: ApprovalRequest, signal?: AbortSignal) => Promise<ApprovalVerdict>
   requestQuestion: (req: QuestionRequest, signal?: AbortSignal) => Promise<QuestionOutcome>
+  /** 盒子自己的工具能不能做，由盒子的审批门决定（档位、名单、弹卡片都在里面） */
+  approveBoxTool: (
+    call: { id: string; name: string; args: unknown },
+    signal: AbortSignal
+  ) => Promise<boolean>
   signal: AbortSignal
 }
 
@@ -255,9 +263,16 @@ async function answerElicitation(
     const persist = [meta.persist].flat()
     const server = String(params.serverName ?? '')
     const tool = typeof meta.tool_name === 'string' ? meta.tool_name : ''
+    if (server === BOX_MCP_SERVER && tool) {
+      const allowed = await deps.approveBoxTool(
+        { id: toolCallId, name: tool, args: record(meta.tool_params) },
+        deps.signal
+      )
+      return { action: allowed ? 'accept' : 'decline', content: allowed ? {} : null, _meta: null }
+    }
     const verdict = await ask(deps, {
       toolCallId,
-      toolName: server === BOX_MCP_SERVER && tool ? tool : `mcp_${server}_${tool}`,
+      toolName: `mcp_${server}_${tool}`,
       args: tool ? record(meta.tool_params) : { message: params.message },
       allowAlways: persist.includes('session')
     })
@@ -290,8 +305,10 @@ async function answerElicitation(
     const choices = fieldChoices(field)
     const valueOf = (label: string): unknown =>
       choices.find((choice) => choice.label === label)?.value ?? label
-    if (field.type === 'array') content[name] = answer.split(', ').map(valueOf)
-    else if (field.type === 'number' || field.type === 'integer') content[name] = Number(answer)
+    if (field.type === 'array') {
+      const labels = choices.map((choice) => choice.label)
+      content[name] = splitAnswer(answer, labels).map(valueOf)
+    } else if (field.type === 'number' || field.type === 'integer') content[name] = Number(answer)
     else content[name] = valueOf(answer)
   })
   return { action: 'accept', content, _meta: null }

@@ -3477,12 +3477,8 @@ function toggleSmart(): void {
   void expandSearch()
   void handleSearchImmediate()
 }
-function removeConstraint(raw: string): void {
-  filterForm.keyword = filterForm.keyword
-    .normalize('NFKC')
-    .replace(raw, ' ')
-    .replace(/\s+的/g, ' ')
-    .trim()
+function removeConstraint(keyword: string): void {
+  filterForm.keyword = keyword
   void handleSearchImmediate()
 }
 function clearReference(): void {

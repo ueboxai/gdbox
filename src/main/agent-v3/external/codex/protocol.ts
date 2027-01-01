@@ -82,6 +82,10 @@ export interface CodexTokenBreakdown {
 export interface CodexNotification {
   method: string
   params: Record<string, unknown>
+  /** 本地标记。线程内有不止一笔启动尚未拿到回执，通知不能代替回执。 */
+  ambiguousStart?: boolean
+  /** 收到消息前已知结束或已确认中断。迟到的数据不能参与下一轮的归属判断。 */
+  retiredTurn?: boolean
 }
 
 export interface CodexServerRequest extends CodexNotification {

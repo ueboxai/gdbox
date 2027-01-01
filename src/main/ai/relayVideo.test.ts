@@ -28,8 +28,8 @@ function request(modelId: string, options: Options = {}): Record<string, unknown
 describe('视频中转目录与提交参数', () => {
   it('每个型号一条记录，查找忽略大小写，目录外型号不能直接透传', () => {
     const ids = RELAY_VIDEO_MODELS.map((s) => s.id.toLowerCase())
-    expect(new Set(ids).size).toBe(60)
-    expect(ids).toHaveLength(60)
+    expect(new Set(ids).size).toBe(64)
+    expect(ids).toHaveLength(64)
     expect(relayVideoSpec('VEO3.1-FAST-OFFICIAL')?.id).toBe('Veo3.1-fast-official')
     expect(relayVideoProblem({ modelId: 'unknown', prompt: 'a' })).toBeTruthy()
   })
@@ -128,6 +128,23 @@ describe('视频中转目录与提交参数', () => {
       seconds: 8,
       size: '16:9',
       reference_images: [ref.url]
+    })
+    expect(
+      request('seedance-2.6-ext', {
+        duration: 15,
+        resolution: '4k',
+        ratio: '21:9',
+        images: [ref],
+        videos: [video]
+      })
+    ).toEqual({
+      model: 'seedance-2.6-ext',
+      prompt: '追踪镜头',
+      seconds: 15,
+      resolution: '4K',
+      size: '21:9',
+      reference_images: [ref.url],
+      video_with_roles: [{ url: video, role: 'reference_video' }]
     })
     expect(request('seedance-2-5', { draft: true })).toMatchObject({
       draft: true,
@@ -256,6 +273,15 @@ describe('视频中转目录与提交参数', () => {
       audio_urls: [audio],
       seed: 0
     })
+    expect(request('magi-2.5', { images: [first, last], ratio: '16:9', audio: false })).toEqual({
+      model: 'magi-2.5',
+      prompt: '追踪镜头',
+      aspect_ratio: '16:9',
+      video_generation_mode: 'first_frame_image_to_video',
+      image_urls: [first.url],
+      last_frame_url: last.url,
+      generate_audio: false
+    })
     expect(
       request('pixverse-v7', { images: [ref], audios: [audio], videos: [video], ratio: 'adaptive' })
     ).toMatchObject({
@@ -296,6 +322,12 @@ describe('视频中转目录与提交参数', () => {
     ['grok-video-1.0', { videoMode: 'extend', sourceJobId: '../bad' }],
     ['grok-imagine-video-official', { videoMode: 'extend', videos: [video], duration: 12 }],
     ['magi-2', { seed: -1 }],
+    ['magi-2.5', { images: [first], ratio: '21:9' }],
+    ['magi-2.5', { resolution: '720p' }],
+    ['seedance-2.6-ext', { images: [first] }],
+    ['seedance-2.6-ext', { resolution: '480p' }],
+    ['seedance-2.5-flash-ext', { resolution: '1080p' }],
+    ['seedance-2.6-flash-ext', { images: Array(11).fill(ref) }],
     ['pixverse-v7', { images: [first], ratio: '16:9' }],
     ['pixverse-v7', { audios: [audio] }]
   ]

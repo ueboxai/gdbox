@@ -37,9 +37,9 @@ const connected: CreatorPlanState = {
     tierName: 'Pro',
     status: 'active',
     interval: 'month',
-    currentPeriodEnd: '2026-10-01T00:00:00Z',
+    currentPeriodEnd: '2099-10-01T00:00:00Z',
     cancelAtPeriodEnd: false,
-    quotaResetsAt: '2026-10-01T00:00:00Z',
+    quotaResetsAt: '2099-10-01T00:00:00Z',
     cooldownEndsAt: null,
     manageUrl: 'https://plan.example/account/billing',
     quotas: [{ key: 'credits', limit: 3_000_000_000, used: 690_000_000 }]
@@ -111,7 +111,7 @@ describe('CreatorPlanCard', () => {
     const text = wrapper.text()
     expect(text).toContain('Pro · 月付')
     expect(text).toContain('生效中')
-    expect(wrapper.find('.plan-used').text()).toMatch(/^本月已用 23% · .*2026.*重置$/)
+    expect(wrapper.find('.plan-used').text()).toMatch(/^本月已用 23% · .*2099.*重置$/)
     expect(wrapper.find('[role="progressbar"]').attributes('aria-valuenow')).toBe('23')
     expect(text).not.toMatch(/690|3,000|Credits/)
     expect(wrapper.find('.plan-daily-done').exists()).toBe(false)
@@ -257,6 +257,23 @@ describe('CreatorPlanCard', () => {
     await flushPromises()
     expect(wrapper.find('.plan-used').text()).toBe('本月已用 100%')
     expect(wrapper.findAll('[role="progressbar"]')).toHaveLength(1)
+  })
+
+  it('不续费的套餐写到期，不写重置', async () => {
+    const end = new Date(Date.now() + 10 * 24 * 60 * 60_000).toISOString()
+    const data: CreatorPlanState = {
+      ...connected,
+      summary: {
+        ...connected.summary!,
+        currentPeriodEnd: end,
+        quotaResetsAt: end,
+        cancelAtPeriodEnd: true
+      }
+    }
+    stubApi({ state: vi.fn(async () => ({ ok: true, data })) })
+    const wrapper = mount(CreatorPlanCard, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.find('.plan-used').text()).toMatch(/^本月已用 23% · .+ 到期$/)
   })
 
   it('生效中不显示续费提醒', async () => {

@@ -5,10 +5,19 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { mt } from '../../../i18n'
 
 import type { CodexHarnessModel } from '../../../../shared/codexHarness'
 import { isCodexMode, STANDARD_EFFORTS } from '../../../../shared/thinkingLevels'
+import {
+  CLIENT_LINK_HEADER,
+  closeClientLink,
+  openClientLink,
+  updateClientLink,
+  type ClientLinkState
+} from '../../capabilities/mcp/clientLinks'
 import type { AgentV3Event } from '../../host/eventBridge'
+import { runAbortable } from '../../tools/abortable'
 
 import {
   answerCodexRequest,
@@ -16,7 +25,7 @@ import {
   type CodexApprovalDeps,
   type CodexPermissionMode
 } from './approvals'
-import type { CodexExitedError } from './client'
+import type { CodexExitedError, CodexStartObserver } from './client'
 import {
   isActiveWriterError,
   isMissingThreadError,
@@ -26,18 +35,22 @@ import {
 import type { CodexService, CodexThreadHandler } from './service'
 import { BOX_MCP_SERVER, CodexTranslator } from './translate'
 
-/** 停止之后等 Codex 收尾的上限。过了就当它停了，不让界面一直转 */
+/** 停止之后等 Codex 收尾的上限。到点仍未确认中断时保留占位，界面提示用户。 */
 const INTERRUPT_GRACE_MS = 5000
+
+/** Codex 等盒子工具的上限，默认只有 5 分钟。出安装包、渲染、子任务都会超过，超时后它会重做一遍 */
+const BOX_TOOL_TIMEOUT_SEC = 4 * 60 * 60
 
 /** 跑一轮要用到的那部分 `CodexService`，测试里换成假的 */
 export interface CodexSessionPort {
-  request: <T>(method: string, params: unknown) => Promise<T>
+  request: <T>(method: string, params: unknown, observer?: CodexStartObserver) => Promise<T>
   attach: (threadId: string, handler: CodexThreadHandler) => () => void
-  isLoaded: (threadId: string) => boolean
-  markLoaded: (threadId: string) => void
+  /** 已经打开的对话带给盒子 MCP 的编号。没打开过返回 undefined */
+  loadedLink: (threadId: string) => string | undefined
+  markLoaded: (threadId: string, link: string) => void
   listModels: () => Promise<CodexHarnessModel[]>
   /** 提前开好的对话，拿走就归调用方。没有对得上的返回 null */
-  takePrepared: (key: string) => Promise<string | null>
+  takePrepared: (key: string) => Promise<{ threadId: string; link: string } | null>
 }
 
 /** 开一条 Codex 对话要用到的那几项。提前开着的那条能不能用，看的也是这几项对不对得上 */
@@ -55,6 +68,8 @@ export interface CodexTurnInput extends CodexThreadInput {
   images: string[]
   /** 上一轮存下的 Codex 对话 id。没有就新开 */
   threadId?: string
+  /** 这条对话此刻归属的工程、准不准截编辑器。对话已经开着也要跟着变，见 `clientLinks.ts` */
+  link: ClientLinkState
   mode: () => CodexPermissionMode
   /** 盒子的思考档位 */
   thinkingLevel: string
@@ -65,6 +80,7 @@ export interface CodexTurnHost {
   emit: (event: AgentV3Event) => void
   requestApproval: CodexApprovalDeps['requestApproval']
   requestQuestion: CodexApprovalDeps['requestQuestion']
+  approveBoxTool: CodexApprovalDeps['approveBoxTool']
   /** Codex 对话 id 定下来（或者换了）就存，盒子重启后靠它续上 */
   saveThread: (threadId: string) => Promise<void>
   /** 可以插话了 */
@@ -81,6 +97,7 @@ export type CodexSteer = (message: string, text: string, images: string[]) => Pr
 export interface CodexTurnResult {
   stopped: boolean
   error?: string
+  pendingStop?: { done: Promise<void>; retry: () => void }
 }
 
 export function toCodexInput(text: string, images: string[]): CodexUserInput[] {
@@ -103,7 +120,8 @@ export function effortFor(level: string, model: CodexHarnessModel | undefined): 
 
 function threadSettings(
   { model, cwd, boxMcp }: CodexThreadInput,
-  mode: CodexPermissionMode
+  mode: CodexPermissionMode,
+  link: string
 ): Record<string, unknown> {
   const { approvalPolicy, sandbox } = permissionsFor(mode)
   return {
@@ -114,7 +132,15 @@ function threadSettings(
     ...(boxMcp
       ? {
           config: {
-            mcp_servers: { [BOX_MCP_SERVER]: { url: boxMcp.url, http_headers: boxMcp.headers } }
+            mcp_servers: {
+              [BOX_MCP_SERVER]: {
+                url: boxMcp.url,
+                http_headers: { ...boxMcp.headers, [CLIENT_LINK_HEADER]: link },
+                // 每次都来问，由盒子的审批门决定（见 `approvals.ts`）。`writes` 更省，但老版 Codex 不认识
+                default_tools_approval_mode: 'prompt',
+                tool_timeout_sec: BOX_TOOL_TIMEOUT_SEC
+              }
+            }
           }
         }
       : {})
@@ -136,7 +162,8 @@ export async function prepareCodexThread(
   service: Pick<CodexService, 'prepare'>,
   input: CodexThreadInput
 ): Promise<void> {
-  await service.prepare(preparedKey(input), threadSettings(input, 'ask'))
+  const link = openClientLink()
+  await service.prepare(preparedKey(input), link, threadSettings(input, 'ask', link))
 }
 
 async function openThread(
@@ -144,34 +171,53 @@ async function openThread(
   input: CodexTurnInput,
   host: Pick<CodexTurnHost, 'saveThread' | 'onHistoryLost'>
 ): Promise<string> {
-  const settings = threadSettings(input, input.mode())
-  const opened = async (threadId: string): Promise<string> => {
-    port.markLoaded(threadId)
-    if (threadId !== input.threadId) await host.saveThread(threadId)
-    return threadId
+  const loaded = input.threadId ? port.loadedLink(input.threadId) : undefined
+  if (input.threadId && loaded) {
+    updateClientLink(loaded, input.link)
+    return input.threadId
   }
 
-  if (input.threadId) {
-    if (port.isLoaded(input.threadId)) return input.threadId
-    const existing = { ...settings, threadId: input.threadId, excludeTurns: true }
-    try {
-      await port.request('thread/resume', existing)
-      return await opened(input.threadId)
-    } catch (error) {
-      if (isActiveWriterError(error)) {
-        // 正被 Codex 桌面版打开着，只有它能往那条里写。复制一条出来接着聊，之前的内容都带着
-        const { thread } = await port.request<{ thread: { id: string } }>('thread/fork', existing)
-        return opened(thread.id)
+  const ownLink = openClientLink()
+  let retained = false
+  try {
+    const settings = threadSettings(input, input.mode(), ownLink)
+    const opened = async (threadId: string, link = ownLink): Promise<string> => {
+      if (input.signal.aborted) {
+        closeClientLink(link)
+        input.signal.throwIfAborted()
       }
-      if (!isMissingThreadError(error)) throw error
-      host.onHistoryLost()
+      updateClientLink(link, input.link)
+      port.markLoaded(threadId, link)
+      retained = link === ownLink
+      if (threadId !== input.threadId) await host.saveThread(threadId)
+      return threadId
     }
-  }
 
-  const prepared = await port.takePrepared(preparedKey(input))
-  if (prepared) return opened(prepared)
-  const { thread } = await port.request<{ thread: { id: string } }>('thread/start', settings)
-  return opened(thread.id)
+    if (input.threadId) {
+      const existing = { ...settings, threadId: input.threadId, excludeTurns: true }
+      try {
+        await port.request('thread/resume', existing)
+        return await opened(input.threadId)
+      } catch (error) {
+        input.signal.throwIfAborted()
+        if (isActiveWriterError(error)) {
+          // 正被 Codex 桌面版打开着，只有它能往那条里写。复制一条出来接着聊，之前的内容都带着
+          const { thread } = await port.request<{ thread: { id: string } }>('thread/fork', existing)
+          return opened(thread.id)
+        }
+        if (!isMissingThreadError(error)) throw error
+        host.onHistoryLost()
+      }
+    }
+
+    const prepared = await port.takePrepared(preparedKey(input))
+    if (prepared) return opened(prepared.threadId, prepared.link)
+    input.signal.throwIfAborted()
+    const { thread } = await port.request<{ thread: { id: string } }>('thread/start', settings)
+    return opened(thread.id)
+  } finally {
+    if (!retained) closeClientLink(ownLink)
+  }
 }
 
 export async function runCodexTurn(
@@ -180,9 +226,9 @@ export async function runCodexTurn(
   host: CodexTurnHost
 ): Promise<CodexTurnResult> {
   const { signal, sessionId } = input
-  const model = (await port.listModels()).find((item) => item.id === input.model)
-  signal.throwIfAborted()
-  const threadId = await openThread(port, input, host)
+  const models = await runAbortable('Codex', signal, () => port.listModels())
+  const model = models.find((item) => item.id === input.model)
+  const threadId = await runAbortable('Codex', signal, () => openThread(port, input, host))
   signal.throwIfAborted()
 
   const translator = new CodexTranslator(sessionId)
@@ -214,30 +260,150 @@ export async function runCodexTurn(
     itemById: (id) => translator.itemById(id),
     requestApproval: host.requestApproval,
     requestQuestion: host.requestQuestion,
+    approveBoxTool: host.approveBoxTool,
     signal
   }
 
-  const detach = port.attach(threadId, {
-    onNotification: (message) => {
-      if (settled) return
-      const turn = message.params.turn as CodexTurn | undefined
-      if (message.method === 'turn/started') turnId ??= turn?.id
-      const from = turn?.id ?? (message.params.turnId as string | undefined)
-      // 续上旧对话时 Codex 会补发上一轮的用量，那不是这一轮的
-      if (from !== turnId) return
-      if (message.method === 'turn/completed') host.onEnding()
-      emitAll(translator.translate(message))
-      if (message.method === 'turn/completed') {
-        settle({
-          stopped: turn?.status === 'interrupted',
-          ...(turn?.status === 'failed'
-            ? { error: turn.error?.message ?? 'Codex turn failed' }
-            : {})
-        })
+  let graceTimer: ReturnType<typeof setTimeout> | undefined
+  // 通知和审批都可能先于启动回执到达。审批等到归属确定再交给用户。
+  const ready = Promise.withResolvers<void>()
+  const early: Parameters<CodexThreadHandler['onNotification']>[0][] = []
+  const started = new Set<string>()
+  const observed = new Set<string>()
+  let ambiguousStart = false
+  let completed: string | undefined
+  let completionTimer: ReturnType<typeof setTimeout> | undefined
+  const interrupted = new Map<string, Promise<void>>()
+  // 只跟踪已经明确发出的中断。RPC 成功、收到终态、原进程退出都能结束等待。
+  const outstanding = new Set<string>()
+  const drained = Promise.withResolvers<void>()
+  let waitingForStop = false
+  // 没拿到编号时还没有中断可发。空的 outstanding 不能证明任务已经停了。
+  let launchUnresolved = true
+  const checkDrained = (): void => {
+    if (waitingForStop && !launchUnresolved && !outstanding.size) drained.resolve()
+  }
+  const confirmStop = (id: string): void => {
+    outstanding.delete(id)
+    checkDrained()
+  }
+  const interruptTurn = (id: string): void => {
+    if (interrupted.has(id)) return
+    outstanding.add(id)
+    const request = port.request('turn/interrupt', { threadId, turnId: id }).then(
+      () => confirmStop(id),
+      (error: unknown) => console.warn('[Codex] 中断任务失败', error)
+    )
+    interrupted.set(id, request)
+  }
+  const sendInterrupt = (): void => {
+    if (turnId) interruptTurn(turnId)
+    else for (const id of started) interruptTurn(id)
+  }
+  const lateStart = (turn?: CodexTurn): void => {
+    launchUnresolved = false
+    if (turn?.id) {
+      turnId = turn.id
+      if (!turn.status || turn.status === 'inProgress') interruptTurn(turn.id)
+      else confirmStop(turn.id)
+    }
+    checkDrained()
+  }
+
+  const onNotification: CodexThreadHandler['onNotification'] = (message) => {
+    const turn = message.params.turn as CodexTurn | undefined
+    const from = turn?.id ?? (message.params.turnId as string | undefined)
+    if (from && message.method === 'turn/completed') confirmStop(from)
+    if (waitingForStop && !turnId && from && !message.retiredTurn && !message.ambiguousStart) {
+      if (message.method === 'turn/started') lateStart(turn)
+      else if (message.method.startsWith('item/')) observed.add(from)
+      else if (message.method === 'turn/completed' && observed.has(from) && observed.size === 1)
+        lateStart(turn)
+    }
+    if (settled) return
+    if (!turnId) {
+      if (!from || (message.retiredTurn && !started.has(from))) return
+      if (message.ambiguousStart) ambiguousStart = true
+      if (
+        signal.aborted &&
+        message.method === 'turn/completed' &&
+        observed.has(from) &&
+        observed.size === 1 &&
+        !ambiguousStart
+      ) {
+        launchUnresolved = false
       }
+      if (message.method !== 'thread/tokenUsage/updated') observed.add(from)
+      if (message.method === 'turn/started') {
+        started.add(from)
+        if (!message.ambiguousStart) launchUnresolved = false
+      }
+      if (message.method === 'turn/completed') {
+        // 只有成对出现且归属唯一的终态才能兜底。旧轮次单独补发的完成不能结束当前任务。
+        if (started.delete(from) && (turn?.status === 'completed' || turn?.status === 'failed')) {
+          completed = from
+          clearTimeout(completionTimer)
+          completionTimer = setTimeout(recoverCompletion, 1000)
+        }
+      }
+      if (signal.aborted) sendInterrupt()
+      early.push(message)
+      return
+    }
+    // 续上旧对话时 Codex 会补发上一轮的用量，那不是这一轮的
+    if (from !== turnId) {
+      // 重试的回执已确认为另一轮，前一次超时的任务才启动。
+      if (from && message.ambiguousStart && message.method === 'turn/started') interruptTurn(from)
+      return
+    }
+    if (message.method === 'turn/completed') host.onEnding()
+    emitAll(translator.translate(message))
+    if (message.method === 'turn/completed') {
+      settle({
+        stopped: turn?.status === 'interrupted',
+        ...(turn?.status === 'failed' ? { error: turn.error?.message ?? 'Codex turn failed' } : {})
+      })
+    }
+  }
+
+  function confirm(id: string): void {
+    launchUnresolved = false
+    turnId = id
+    clearTimeout(completionTimer)
+    if (ambiguousStart) {
+      for (const other of started) if (other !== id) interruptTurn(other)
+    }
+    for (const message of early) onNotification(message)
+    early.length = 0
+    ready.resolve()
+  }
+
+  function recoverCompletion(): void {
+    if (
+      !turnId &&
+      !settled &&
+      !signal.aborted &&
+      !ambiguousStart &&
+      completed &&
+      observed.size === 1
+    )
+      confirm(completed)
+  }
+
+  const detach = port.attach(threadId, {
+    onNotification,
+    onRequest: async (message) => {
+      const { turnId: from, threadId: source } = message.params
+      if (source === threadId && from && !turnId && !signal.aborted && !settled) {
+        observed.add(String(from))
+        await ready.promise
+      }
+      if (signal.aborted || settled || (source === threadId && from && from !== turnId))
+        throw new Error('Inactive Codex turn')
+      return answerCodexRequest(message, approvals)
     },
-    onRequest: (message) => answerCodexRequest(message, approvals),
     onExit: (error: CodexExitedError) => {
+      drained.resolve()
       if (settled) return
       host.onEnding()
       emitAll([
@@ -253,12 +419,33 @@ export async function runCodexTurn(
     }
   })
 
-  let graceTimer: ReturnType<typeof setTimeout> | undefined
+  function reportUnconfirmedStop(): void {
+    waitingForStop = true
+    const error = mt('codex.stopUnconfirmed')
+    host.onEnding()
+    emitAll([
+      ...translator.settleOpenTools(),
+      {
+        channel: 'agent-v3:error',
+        payload: { sessionId, message: error, detail: error, code: 'CODEX_STOP_UNCONFIRMED' }
+      }
+    ])
+    const retry = (): void => {
+      for (const id of outstanding) {
+        interrupted.delete(id)
+        interruptTurn(id)
+      }
+    }
+    settle({ stopped: false, error, pendingStop: { done: drained.promise, retry } })
+  }
+
   const interrupt = (): void => {
-    if (settled || !turnId || graceTimer) return
-    void port.request('turn/interrupt', { threadId, turnId }).catch(() => undefined)
+    if (settled || graceTimer) return
+    ready.resolve()
+    sendInterrupt()
     graceTimer = setTimeout(() => {
       if (settled) return
+      if (launchUnresolved || outstanding.size) return reportUnconfirmedStop()
       emitAll([
         ...translator.settleOpenTools(),
         { channel: 'agent-v3:stopped', payload: { sessionId } }
@@ -271,18 +458,65 @@ export async function runCodexTurn(
   try {
     const permissions = permissionsFor(input.mode())
     const effort = effortFor(input.thinkingLevel, model)
-    const { turn } = await port.request<{ turn: CodexTurn }>('turn/start', {
-      threadId,
-      input: toCodexInput(input.text, input.images),
-      cwd: input.cwd,
-      model: input.model,
-      approvalPolicy: permissions.approvalPolicy,
-      sandboxPolicy: permissions.sandboxPolicy,
-      summary: 'auto',
-      ...(effort ? { effort } : {})
-    })
-    turnId ??= turn.id
-    if (signal.aborted) interrupt()
+    const starting = port
+      .request<{ turn: CodexTurn }>(
+        'turn/start',
+        {
+          threadId,
+          input: toCodexInput(input.text, input.images),
+          cwd: input.cwd,
+          model: input.model,
+          approvalPolicy: permissions.approvalPolicy,
+          sandboxPolicy: permissions.sandboxPolicy,
+          summary: 'auto',
+          ...(effort ? { effort } : {})
+        },
+        { onLateStart: lateStart, done: drained.promise }
+      )
+      .then(({ turn }) => {
+        // 如果已经靠终态收尾，迟到的回执不能重复回放或启动插话。
+        if (settled) {
+          if (turnId !== turn.id) lateStart(turn)
+          return
+        }
+        confirm(turn.id)
+        if (signal.aborted) sendInterrupt()
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof Error && error.name === 'TimeoutError')) {
+          launchUnresolved = false
+          checkDrained()
+        }
+        throw error
+      })
+    try {
+      await Promise.race([starting, ended])
+    } catch (error) {
+      recoverCompletion()
+      if (settled || signal.aborted) return await ended
+      // 回执超时不代表任务没启动。不要让已启动的任务在失去监听后继续执行。
+      sendInterrupt()
+      if (launchUnresolved) {
+        reportUnconfirmedStop()
+        return await ended
+      }
+      if (outstanding.size) {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try {
+          await Promise.race([
+            Promise.all(interrupted.values()),
+            ended,
+            new Promise<void>((resolve) => (timer = setTimeout(resolve, INTERRUPT_GRACE_MS)))
+          ])
+        } finally {
+          clearTimeout(timer)
+        }
+        if (!settled && outstanding.size) reportUnconfirmedStop()
+        if (settled) return await ended
+      }
+      throw error
+    }
+    if (settled || signal.aborted) return await ended
 
     host.onSteerable(async (message, text, images) => {
       if (settled || signal.aborted) return null
@@ -305,8 +539,15 @@ export async function runCodexTurn(
     })
     return await ended
   } finally {
+    ready.resolve()
+    clearTimeout(completionTimer)
     clearTimeout(graceTimer)
     signal.removeEventListener('abort', interrupt)
-    detach()
+    // 停止未确认时只等原任务的终态，不再转发内容、审批，或把它们交给新的任务。
+    if (waitingForStop) void drained.promise.then(detach)
+    else {
+      drained.resolve()
+      detach()
+    }
   }
 }

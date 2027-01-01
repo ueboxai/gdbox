@@ -147,6 +147,7 @@ export function relayVideoRequest(input: GenerateVideoRequest): { path: string; 
       Object.assign(body, {
         duration: undefined,
         aspect_ratio: undefined,
+        resolution: resolution === '4k' ? '4K' : resolution,
         seconds: duration,
         size: ratio,
         reference_images: references,

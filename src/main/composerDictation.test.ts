@@ -6,30 +6,43 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const handlers = new Map<string, (event: unknown, ...args: unknown[]) => void>()
 const broadcast = vi.hoisted(() => vi.fn())
 let focused: ReturnType<typeof fakeWindow> | null = null
+const windows: Array<ReturnType<typeof fakeWindow>> = []
 
 function fakeWindow(id: number): {
   isDestroyed: () => boolean
+  on: (e: string, cb: () => void) => void
+  emit: (e: string) => void
   webContents: {
     id: number
     send: ReturnType<typeof vi.fn>
+    isDestroyed: () => boolean
     once: (e: string, cb: () => void) => void
     destroy: () => void
   }
 } {
   const destroyed: Array<() => void> = []
-  return {
+  const listeners: Array<[string, () => void]> = []
+  const window = {
     isDestroyed: () => false,
+    on: (event: string, cb: () => void) => void listeners.push([event, cb]),
+    emit: (event: string) => listeners.forEach(([name, cb]) => name === event && cb()),
     webContents: {
       id,
       send: vi.fn(),
-      once: (_event, cb) => void destroyed.push(cb),
+      isDestroyed: () => false,
+      once: (_event: string, cb: () => void) => void destroyed.push(cb),
       destroy: () => destroyed.forEach((cb) => cb())
     }
   }
+  windows.push(window)
+  return window
 }
 
 vi.mock('electron', () => ({
-  BrowserWindow: { getFocusedWindow: () => focused },
+  BrowserWindow: {
+    getFocusedWindow: () => focused,
+    fromWebContents: (sender: unknown) => windows.find((item) => item.webContents === sender)
+  },
   ipcMain: {
     on: (channel: string, handler: (event: unknown, ...args: unknown[]) => void) =>
       handlers.set(channel, handler)
@@ -73,6 +86,17 @@ describe('dictateInComposer', () => {
     ready(window, true)
     window.webContents.destroy()
     expect(dictateInComposer()).toBe(false)
+  })
+
+  it('窗口藏起来、最小化都通知它收麦克风，输入框来来去去也只通知一次', () => {
+    const window = fakeWindow(1)
+    ready(window, true)
+    ready(window, false)
+    ready(window, true)
+    window.emit('hide')
+    expect(window.webContents.send.mock.calls).toEqual([['composer-dictation:hidden']])
+    window.emit('minimize')
+    expect(window.webContents.send).toHaveBeenCalledTimes(2)
   })
 
   it('按住不放只切换一次，后面的都报「还按着」；松手后马上再按算新的一次', () => {

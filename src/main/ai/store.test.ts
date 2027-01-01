@@ -8,6 +8,24 @@ import { PROVIDER_CATALOG } from './catalog'
  * 好配置还在」。
  */
 describe('models.json 解析', () => {
+  it('已添加的「本机语音识别」跟着改名，用户自己起的名字不动', () => {
+    const provider = {
+      id: 'local-stt',
+      kind: 'stt',
+      displayName: '本机语音识别',
+      protocol: 'openai-completions',
+      baseUrl: 'http://127.0.0.1:7860',
+      apiKey: { kind: 'none' },
+      models: [{ id: 'SenseVoiceSmall' }]
+    }
+    const { providers } = normalizeSettings({
+      version: 3,
+      providers: [provider, { ...provider, id: 'local-stt-2', displayName: '书房的识别服务' }],
+      roles: {}
+    })
+    expect(providers.map((item) => item.displayName)).toEqual(['自建语音识别', '书房的识别服务'])
+  })
+
   it('旧中转生图和直连同名时仅升级中转来源，持久化非标准档位及原有绑定', () => {
     const image = { providerId: 'relay-image', modelId: 'gpt-image-2' }
     const provider = {

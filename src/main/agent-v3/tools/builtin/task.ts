@@ -18,6 +18,7 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { z } from 'zod'
 
 import type { TeamModel, TeamUsage } from '../../../../shared/agentTeam'
+import type { SubtaskEvent } from '../../../../shared/agentProgress'
 import type { FileChange } from '../../../../shared/fileChange'
 import {
   formatInterruptedWrites,
@@ -91,6 +92,14 @@ export interface SubtaskChange {
   fileChange?: FileChange
   /** 工具返回的 details（去掉 fileChange）。界面靠它读 `undoable`、一次动了哪几样 */
   result?: unknown
+}
+
+/** 把子 agent 的一步包成进度。`event` 给界面画那一路的运行内容，文字给进度条和语音 */
+export function subtaskProgress(
+  text: string,
+  event?: SubtaskEvent
+): { text: string; details?: never } {
+  return { text, ...(event ? { details: { subtaskEvent: event } as never } : {}) }
 }
 
 /** 从 `TaskToolDeps.failedChanges` 里取走一次失败调用的改动，取一次就没了 */
@@ -186,7 +195,7 @@ export interface TaskToolDeps {
     readOnly?: boolean
     seedMessages: AgentMessage[]
     signal?: AbortSignal
-    onProgress?: (text: string) => void
+    onProgress?: (text: string, event?: SubtaskEvent) => void
     /** 写操作台账，被停下时由 task 自己读出来交给父 agent */
     ledger?: WriteLedger
     /** 每次写工具调用的原样记录，边跑边记（见 `SubAgentResult.changes`）。被停下时由 task 交给界面 */
@@ -357,7 +366,7 @@ export function createTaskTool(deps: TaskToolDeps): UnrealAgentTool<SubAgentResu
         seedMessages,
         ...(ctx.signal ? { signal: ctx.signal } : {}),
         // 子 agent 的进度实时冒泡到界面，用户能看到它在干什么
-        onProgress: (text) => ctx.report({ text })
+        onProgress: (text, event) => ctx.report(subtaskProgress(text, event))
       })
       deps.failedChanges?.delete(ctx.toolCallId)
 

@@ -3,10 +3,29 @@ import {
   __resetSessionBindingsForTest,
   adoptSessionBinding,
   getSessionBinding,
-  setSessionBinding
+  hasSessionBinding,
+  setSessionBinding,
+  withBindingWrite
 } from './sessionBinding'
 import { resolveSessionScope } from './sessionScope'
 import { formatRuntimeEnvelope } from './runtimeEnvelope'
+
+it('同会话写入按顺序完成，其他会话独立，前一次失败也不会堵住下一次', async () => {
+  const gate = Promise.withResolvers<void>()
+  const order: string[] = []
+  const first = withBindingWrite('s', () => gate.promise)
+  const second = withBindingWrite('s', async () => {
+    order.push('s')
+  })
+  await withBindingWrite('other', async () => {
+    order.push('other')
+  })
+  expect(order).toEqual(['other'])
+  gate.reject(new Error('write failed'))
+  await expect(first).rejects.toThrow('write failed')
+  await second
+  expect(order).toEqual(['other', 's'])
+})
 
 describe('legacy session project paths', () => {
   beforeEach(__resetSessionBindingsForTest)
@@ -103,5 +122,24 @@ describe('legacy session project paths', () => {
     setSessionBinding('s', saved)
     expect(adoptSessionBinding('s', saved)).toEqual(saved)
     expect(adoptSessionBinding('s', null)).toEqual(saved)
+  })
+})
+
+describe('归属有没有真正定过', () => {
+  beforeEach(__resetSessionBindingsForTest)
+
+  it('首轮初始化出来的空值不算，选过工程或明确解除才算', () => {
+    adoptSessionBinding('s', null)
+    expect(getSessionBinding('s')).toBeNull()
+    expect(hasSessionBinding('s')).toBe(false)
+    setSessionBinding('s', null)
+    expect(hasSessionBinding('s')).toBe(true)
+    adoptSessionBinding('b', { projectName: 'B' })
+    expect(hasSessionBinding('b')).toBe(true)
+  })
+
+  it('重启后看执行记录，记着解除也算', () => {
+    expect(hasSessionBinding('s')).toBe(false)
+    expect(hasSessionBinding('s', null)).toBe(true)
   })
 })

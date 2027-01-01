@@ -41,6 +41,32 @@ export type AgentQuestionAction = 'accept' | 'decline' | 'cancel'
  */
 export const DELEGATED_ANSWER = '\u0000delegate'
 
+/** 卡片把一问里选的几项拼成一句话（`A、B、自己填的`）；MCP 客户端回来的用逗号 */
+const ANSWER_SEPARATOR = /^(?:、|\s*[,，]\s*)/
+
+/**
+ * 把多选题的回答拆回一项一项。
+ *
+ * 照着选项名一个个认，不按分隔符切：选项名、「其他」里填的字都可能带顿号和逗号。
+ * 认不出来的那一截是用户自己填的，整段算一项。
+ */
+export function splitAnswer(answer: string, labels: readonly string[]): string[] {
+  const known = labels.filter(Boolean).sort((a, b) => b.length - a.length)
+  const parts: string[] = []
+  let rest = answer.trim()
+  while (rest) {
+    const label = known.find((item) => {
+      if (!rest.startsWith(item)) return false
+      const after = rest.slice(item.length)
+      return !after || ANSWER_SEPARATOR.test(after)
+    })
+    if (!label) return [...parts, rest]
+    parts.push(label)
+    rest = rest.slice(label.length).replace(ANSWER_SEPARATOR, '')
+  }
+  return parts
+}
+
 /** 时间线上那张卡片的完整状态 */
 export interface AgentQuestionItem {
   toolCallId: string

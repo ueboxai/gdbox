@@ -722,6 +722,24 @@ describe('合成失败', () => {
     expect(types(h.events)).not.toContain('error')
   })
 
+  it('渲染层自己念的：这边不知道念完没有，用户又说话、叫停时都让它停', async () => {
+    const h = harness([{ text: ['一。', '二。'] }, { text: ['三。'] }])
+    h.setSpeak(async () => 'local')
+    const turns = (): number => types(h.events).filter((type) => type === 'turn-done').length
+    const stops = (): number => types(h.events).filter((type) => type === 'speak-stop').length
+    h.stt.onEvent({ type: 'user-text', text: '你好', final: true })
+    await vi.waitFor(() => expect(turns()).toBe(1))
+    expect(stops()).toBe(0)
+
+    h.session.sendText('换一个')
+    expect(stops()).toBe(1)
+    await vi.waitFor(() => expect(turns()).toBe(2))
+    h.session.cancelResponse()
+    expect(stops()).toBe(2)
+    h.session.cancelResponse()
+    expect(stops()).toBe(2)
+  })
+
   it('连着几句都念不出来：是配置坏了，说清楚再挂', async () => {
     const h = harness([{ text: ['一。', '二。', '三。'] }])
     h.setSpeak(async () => {

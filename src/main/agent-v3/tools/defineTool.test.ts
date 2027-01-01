@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
-import { defineTool, effectiveRisk, toToolSchema, type UnrealAgentTool } from './defineTool'
+import {
+  defineTool,
+  effectiveRisk,
+  isNotSubmitted,
+  toToolSchema,
+  type UnrealAgentTool
+} from './defineTool'
 
 describe('toToolSchema', () => {
   it('把 Zod schema 转成 JSON Schema', () => {
@@ -223,5 +229,47 @@ describe('defineTool', () => {
       const result = await tool.execute('call-1', {}, controller.signal)
       expect(result.content).toEqual([{ type: 'text', text: '完成' }])
     })
+  })
+})
+
+describe('提交前失败的标记', () => {
+  const failsUnsubmitted = async (
+    execute: Parameters<typeof defineTool<z.ZodObject<Record<string, never>>>>[0]['execute'],
+    tracksSubmission = true,
+    signal?: AbortSignal
+  ): Promise<boolean> => {
+    const tool = defineTool({
+      name: 'paid',
+      namespace: 'test',
+      description: 'paid',
+      input: z.object({}),
+      tracksSubmission,
+      execute
+    })
+    const error = await tool.execute('id', {}, signal).catch((reason: unknown) => reason)
+    expect(error).toBeInstanceOf(Error)
+    return isNotSubmitted(error)
+  }
+
+  it('只有声明过的工具、在提交之前失败才算', async () => {
+    const unreadable = async (): Promise<never> => {
+      throw new Error('参考图读不到')
+    }
+    expect(await failsUnsubmitted(async () => ({ isError: true, text: '没有模型' }))).toBe(true)
+    expect(await failsUnsubmitted(unreadable)).toBe(true)
+    expect(await failsUnsubmitted(unreadable, false)).toBe(false)
+    expect(
+      await failsUnsubmitted(async (_, ctx) => {
+        ctx.markSubmission?.(true)
+        throw new Error('超时')
+      })
+    ).toBe(false)
+  })
+
+  it('按了停止不算：工具体之后仍可能提交', async () => {
+    const stop = new AbortController()
+    const result = failsUnsubmitted(() => new Promise(() => {}), true, stop.signal)
+    stop.abort()
+    expect(await result).toBe(false)
   })
 })

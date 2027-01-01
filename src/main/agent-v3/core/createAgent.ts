@@ -67,6 +67,7 @@ import {
 } from '../tools/builtin/task'
 import { createResultQueryTool } from '../tools/builtin/resultQuery'
 import { RESULT_QUERY_TOOL_NAME, createResultArchiver } from './resultArchive'
+import type { SubtaskEvent } from '../../../shared/agentProgress'
 import { oneLine, pickStepTarget } from '../../../shared/stepTarget'
 import { readFileChange } from '../../../shared/fileChange'
 import {
@@ -122,6 +123,7 @@ import {
   withRuntimeEnvelope,
   type RuntimeEnvelope
 } from './runtimeEnvelope'
+import { dedupeToolCallIds } from './toolCallIds'
 import { EDITOR_SNAPSHOT_RULES } from './editorSnapshot'
 import {
   resolveAgentModel,
@@ -131,6 +133,7 @@ import {
 } from './streamFn'
 import { currentTurnHasImages } from './visionRouting'
 import { readSubtaskModel } from './subtaskModel'
+import { SubtaskTrace } from './subtaskTrace'
 import { WriteLedger } from './writeLedger'
 import {
   getTargetConnectionId,
@@ -1432,10 +1435,11 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
     steeringMode: 'all',
     followUpMode: 'one-at-a-time',
     // UI-only 消息（进度、通知）不该进模型上下文。目前还没有这类消息，
-    // 这里唯一做的事是给本次改动**之前**留下的会话体检结果补一个「这是历史观测」
+    // 这里先给本次改动**之前**留下的会话体检结果补一个「这是历史观测」
     // 的标记 —— 确定性改写，盘上的 JSONL 一个字节都不动，缓存前缀也不受影响。
+    // 再把重复的工具调用 ID 换掉，否则供应商会拒收整段历史。
     convertToLlm: (messages: AgentMessage[]) =>
-      markLegacyHealthResults(messages) as unknown as Message[]
+      dedupeToolCallIds(markLegacyHealthResults(messages)) as unknown as Message[]
   })
 
   if (search) restoreSearchBeforeFirstRun(agent, search)
@@ -1557,7 +1561,8 @@ export async function runSubAgent(
     readOnly?: boolean
     seedMessages: AgentMessage[]
     signal?: AbortSignal
-    onProgress?: (text: string) => void
+    /** `event` 是这一步的细节，给界面看运行内容；只有它没有文字时 `text` 是空串 */
+    onProgress?: (text: string, event?: SubtaskEvent) => void
     /**
      * 写操作台账，由调用方持有。
      *
@@ -1707,6 +1712,15 @@ export async function runSubAgent(
   let spent: TeamUsage = EMPTY_TEAM_USAGE
   // 实际回话的模型。按回复记，不按钉的那个报：带图的那一轮会换成视觉模型
   const answeredBy = new Set<string>()
+  const trace = new SubtaskTrace()
+  let currentModel: string | undefined
+  /** 每一步都带上此刻的模型和用量：这一路没跑完，界面也要说得出来 */
+  const report = (text: string, event: SubtaskEvent): void =>
+    input.onProgress?.(text, {
+      ...event,
+      ...(currentModel ? { model: currentModel } : {}),
+      ...(spent.total > 0 ? { tokens: spent.total } : {})
+    })
   // 按这次的参数算（dry_run 预演不算写）
   const metaByName = new Map(allTools.map((tool) => [tool.name, tool.unrealBox]))
 
@@ -1732,7 +1746,10 @@ export async function runSubAgent(
       }
       // 带上对象，界面点开这一路时每一步才说得清「对什么做的」（格式见渲染层 agentSubtasks.ts）
       const target = isRecord(event.args) ? pickStepTarget(event.args) : ''
-      input.onProgress?.(target ? `调用 ${event.toolName} ${target}` : `调用 ${event.toolName}`)
+      report(
+        target ? `调用 ${event.toolName} ${target}` : `调用 ${event.toolName}`,
+        trace.call(event.toolCallId, event.toolName, event.args)
+      )
       return
     }
     // 子 agent 两步之间说的话（「先看车辆结构」）也冒泡上去：只有工具名的话，
@@ -1748,10 +1765,14 @@ export async function runSubAgent(
         const usage = teamUsageOf(message.usage)
         spent = addTeamUsage(spent, usage)
         if (hasTurnUsage(usage)) parent.onSubAgentUsage?.(usage)
-        if (message.model) answeredBy.add(message.model)
+        if (message.model) {
+          answeredBy.add(message.model)
+          currentModel = message.model
+        }
       }
       const narration = readNarration(event.message)
-      if (narration) input.onProgress?.(narration)
+      const said = narration ? trace.say(event.message) : undefined
+      if (said) report(narration, said)
       return
     }
     if (event.type === 'turn_end') {
@@ -1760,6 +1781,7 @@ export async function runSubAgent(
     }
     if (event.type !== 'tool_execution_end') return
     ledger.end(event.toolCallId, !event.isError)
+    report('', trace.result(event.toolCallId, event.toolName, event.isError, event.result))
     const details = (event.result as { details?: unknown } | undefined)?.details as
       | { fileChange?: unknown; changes?: unknown }
       | undefined

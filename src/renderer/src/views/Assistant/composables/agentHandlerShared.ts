@@ -3,6 +3,7 @@ import type { AgentRunController } from '../../../api/ai'
 import type { ChatMessage } from '../../../store/modules/chatMessages'
 import type { AgentProcessItem } from '../components/AgentProcessLog.types'
 import type { NotebookRagCitation } from './notebookRagContext'
+import type { SubtaskEvent } from '@core/shared/agentProgress'
 
 export interface ToolCallEvent {
   toolCalls?: Array<{ name?: string; function?: { name?: string; arguments?: string } }>
@@ -39,6 +40,8 @@ export interface NotifyUsersEvent {
    */
   toolCallId?: string
   toolName?: string
+  /** 子任务走过的一步（参数、返回、说的话），右侧面板画它的运行内容 */
+  event?: SubtaskEvent
 }
 
 export interface StepEvent {

@@ -8,6 +8,7 @@ import AdmZip from 'adm-zip'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { VisualPackStatus } from '../../../shared/visualPack'
 import { VisualPack } from './visualPack'
+import { activateVisualForVault } from './visualPackReady'
 import { PACK_FILES, RUNTIME_ZIP, type PackFile } from './visualPackFiles'
 
 let root: string
@@ -190,6 +191,29 @@ describe('安装', () => {
     expect(await pack.install()).toBe(false)
     expect((await pack.status()).error).toBe('load')
     expect(onInstalled).not.toHaveBeenCalled()
+    expect(pack.installed()).toBe(false)
+    const fetch = server()
+    const retry = create(fetch)
+    expect(await retry.pack.status()).toMatchObject({ state: 'missing', error: 'load' })
+    expect(await retry.pack.install()).toBe(true)
+    expect(retry.verify).toHaveBeenCalledOnce()
+    expect(fetch).not.toHaveBeenCalled()
+    expect((await create(fetch).pack.status()).state).toBe('ready')
+  })
+
+  it('试运行尚未结束时取消，迟到的成功不能启用索引', async () => {
+    const gate = Promise.withResolvers<void>()
+    const onInstalled = vi.fn()
+    const verify = vi.fn(() => gate.promise)
+    const { pack } = create(server(), { verify, onInstalled })
+    const result = pack.install()
+    await vi.waitFor(() => expect(verify).toHaveBeenCalledOnce())
+    const cancelling = pack.cancel()
+    gate.resolve()
+    await cancelling
+    expect(await result).toBe(false)
+    expect(onInstalled).not.toHaveBeenCalled()
+    expect(create(server()).pack.installed()).toBe(false)
   })
 
   it('没配下载地址就不提供安装，也不联网', async () => {
@@ -235,6 +259,22 @@ describe('安装', () => {
     expect(new Headers(init.headers).get('range')).toBe('bytes=700-')
     expect(onInstalled).toHaveBeenCalledExactlyOnceWith('v')
     await first.pack.cancel()
+  })
+
+  it('下载时切到别的库不会误启用，回到原库启用成功后才消费记录', async () => {
+    const { pack } = create(server())
+    expect(await pack.install('A')).toBe(true)
+    const enable = vi.fn()
+    expect(activateVisualForVault(root, 'B', enable)).toBe(false)
+    expect(enable).not.toHaveBeenCalled()
+    enable.mockImplementationOnce(() => {
+      throw new Error('busy')
+    })
+    expect(() => activateVisualForVault(root, 'A', enable)).toThrow('busy')
+    expect(activateVisualForVault(root, 'A', enable)).toBe(true)
+    expect(activateVisualForVault(root, 'A', enable)).toBe(false)
+    expect(enable).toHaveBeenCalledTimes(2)
+    expect(pack.installed()).toBe(true)
   })
 
   it('没点过安装、取消过、装好了，启动时都不联网', async () => {

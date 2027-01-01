@@ -39,6 +39,7 @@ vi.mock('vue-router', () => ({
 
 const InputComposerStub = defineComponent({
   name: 'InputComposer',
+  props: { followUpSuggestion: String },
   setup(_props, { expose }) {
     expose({
       submitText: mocks.submitText,
@@ -199,8 +200,39 @@ describe('Welcome 没配模型时重新生成 / 编辑', () => {
   })
 })
 
-describe('Welcome 回复下的跟进建议', () => {
-  it('走输入框的发送路径', async () => {
+describe('Welcome 追问建议和收尾提问', () => {
+  it('旧记录的超长、多行建议也不能撑开输入框，仍能选用后续的短句', async () => {
+    const wrapper = mountChat()
+    const store = useChatMessagesStore()
+    const composer = wrapper.findComponent({ name: 'InputComposer' })
+    const bad = ['more '.repeat(240), Array.from({ length: 26 }, () => '步骤').join('\n')]
+    store.setSuggestions('chat-1', 'a2', bad)
+    await flushPromises()
+    expect(composer.props('followUpSuggestion')).toBe('')
+    store.setSuggestions('chat-1', 'a2', [...bad, '继续'])
+    await flushPromises()
+    expect(composer.props('followUpSuggestion')).toBe('继续')
+    wrapper.unmount()
+  })
+
+  it('只把末条回复的一条建议交给输入框，下一轮开始就不再显示', async () => {
+    const wrapper = mountChat()
+    const store = useChatMessagesStore()
+    const composer = wrapper.findComponent({ name: 'InputComposer' })
+    store.setSuggestions('chat-1', 'a1', ['过期建议'])
+    await flushPromises()
+    expect(composer.props('followUpSuggestion')).toBe('')
+    store.setSuggestions('chat-1', 'a2', ['打开文件', '再写一首', '修改文件'])
+    await flushPromises()
+    expect(composer.props('followUpSuggestion')).toBe('打开文件')
+    expect(mocks.submitText).not.toHaveBeenCalled()
+    store.pushUser('chat-1', '换个标题')
+    await flushPromises()
+    expect(composer.props('followUpSuggestion')).toBe('')
+    wrapper.unmount()
+  })
+
+  it('明确的收尾选项仍走输入框的发送路径', async () => {
     const chatLog = mountChat().findComponent({ name: 'ChatLog' })
     ;(chatLog.vm.$attrs.onSuggest as (p: unknown) => void)({ id: 'a2', text: ' 再来一个 ' })
     await flushPromises()

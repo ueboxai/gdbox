@@ -39,7 +39,12 @@ if (!existsSync(dest) || hash(dest) !== pin.sha256) {
       writeFileSync(archive, new Uint8Array(await res.arrayBuffer()))
     }
     if (hash(archive) !== pin.archiveSha256) throw new Error('Sculta archive SHA-256 mismatch')
-    execFileSync('tar', ['-xf', archive, '-C', scratch, name], { windowsHide: true })
+    // Git Bash 的 GNU tar 解不了 zip，Windows 上固定用系统自带的
+    const tar =
+      process.platform === 'win32'
+        ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
+        : 'tar'
+    execFileSync(tar, ['-xf', archive, '-C', scratch, name], { windowsHide: true })
     const binary = join(scratch, name)
     if (hash(binary) !== pin.sha256) throw new Error('Sculta executable SHA-256 mismatch')
     mkdirSync(join(root, target), { recursive: true })

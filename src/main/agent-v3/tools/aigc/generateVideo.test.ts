@@ -38,6 +38,14 @@ vi.mock('../../../services/aigc/assetSaver', () => ({
   downloadAndSaveAIGCAsset: (...args: unknown[]) => downloadAndSaveAIGCAsset(...args)
 }))
 
+const checkScope = vi.fn()
+const sessionAttachment = vi.fn()
+vi.mock('../../core/promptAttachments', () => ({ isSessionAttachment: sessionAttachment }))
+vi.mock('../../core/projectTargetContext', () => ({ getCurrentSessionId: () => 'chat' }))
+vi.mock('../builtin/accessScope', () => ({
+  assertInAccessScope: (path: string) => checkScope(path)
+}))
+
 const isObjectStorageReady = vi.fn()
 const uploadMediaFile = vi.fn()
 const mediaUrlFor = vi.fn()
@@ -84,6 +92,7 @@ const VIDEO_PROVIDER = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  checkScope.mockResolvedValue(undefined)
   readSettings.mockResolvedValue({
     version: 3,
     providers: [VIDEO_PROVIDER],
@@ -377,6 +386,41 @@ describe('ToAPIs Muse Video 2', () => {
     })
   })
 
+  it('访问范围收窄时只放行本会话的附件，仍然走对象存储', async ({ onTestFinished }) => {
+    const dir = await mkdtemp(join(tmpdir(), 'uebox-muse-attachment-'))
+    onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    const image = join(dir, 'attached.png')
+    await writeFile(image, 'attached')
+    checkScope.mockResolvedValue('outside UE scope')
+    sessionAttachment.mockResolvedValueOnce(true).mockResolvedValue(false)
+    isObjectStorageReady.mockResolvedValue(true)
+    readObjectStorageConfig.mockResolvedValue({ endpoint: 'https://storage.example' })
+    uploadMediaFile.mockResolvedValue({ key: 'image' })
+    mediaUrlFor.mockResolvedValue('https://cdn.example/image.png')
+    await run({ prompt: '图生视频', reference_images: [image] })
+    expect(sessionAttachment).toHaveBeenCalledWith('chat', image)
+    await expect(
+      run({ prompt: '图生视频', reference_images: [join(tmpdir(), 'other.png')] })
+    ).rejects.toThrow('outside UE scope')
+    expect(uploadMediaFile).toHaveBeenCalledOnce()
+    expect(generateVideo).toHaveBeenCalledOnce()
+  })
+
+  it('最后一份 PDF 越界时，整批不上传、不发起生成', async () => {
+    const image = join(tmpdir(), 'allowed.webp')
+    const pdf = join(tmpdir(), 'outside.pdf')
+    checkScope.mockImplementation(async (path: string) =>
+      path === pdf ? 'outside UE scope' : undefined
+    )
+    isObjectStorageReady.mockResolvedValue(true)
+    await expect(
+      run({ prompt: '参考文件', reference_images: [image], reference_documents: [pdf] })
+    ).rejects.toThrow('outside UE scope')
+    expect(checkScope).toHaveBeenCalledWith(pdf)
+    expect(uploadMediaFile).not.toHaveBeenCalled()
+    expect(generateVideo).not.toHaveBeenCalled()
+  })
+
   it('通过已有对象存储上传本地图片、音视频、PDF，复用同一文件并保留引用顺序', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'uebox-muse-'))
     try {
@@ -455,8 +499,8 @@ describe('ToAPIs Muse Video 2', () => {
     const active = createGenerateVideoTool()
     expect(active.description).toContain('按输出视频与所有参考视频的总秒数计费')
     generateVideo.mockImplementationOnce(
-      async (request: { onSubmitted: (token: string) => void }) => {
-        request.onSubmitted('relay-api-example-video:tsk_vid_1')
+      async (request: { onSubmitted: (token: string, api: string) => void }) => {
+        request.onSubmitted('relay-api-example-video:tsk_vid_1', 'relay-video')
         return new Promise(() => {})
       }
     )
@@ -599,7 +643,21 @@ describe('套餐任务提交之后按停止', () => {
     const pending = tool.execute('c1', { prompt: '猫' }, controller.signal)
     await vi.waitFor(() => expect(generateVideo).toHaveBeenCalled())
     controller.abort()
-    await expect(pending).rejects.toThrow(/resume_job_id=creator-plan-video:task_1/)
+    await expect(pending).rejects.toThrow(/套餐任务.*resume_job_id=creator-plan-video:task_1/)
+  })
+
+  it('直连厂商不说成套餐任务，也不承诺会取消', async () => {
+    generateVideo.mockImplementationOnce(
+      async (request: { onSubmitted: (token: string, api: string) => void }) => {
+        request.onSubmitted('kling:task_2', 'kling-video')
+        return new Promise(() => {})
+      }
+    )
+    const controller = new AbortController()
+    const pending = tool.execute('c1', { prompt: '猫' }, controller.signal)
+    await vi.waitFor(() => expect(generateVideo).toHaveBeenCalled())
+    controller.abort()
+    await expect(pending).rejects.toThrow(/^(?!.*套餐).*不会取消任务.*resume_job_id=kling:task_2/s)
   })
 })
 

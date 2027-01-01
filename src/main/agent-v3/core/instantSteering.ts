@@ -9,7 +9,7 @@ import type {
 import type { ToolResultMessage } from '@earendil-works/pi-ai'
 
 import { userSteerSignal } from '../host/steerQueue'
-import { effectiveRisk, type UnrealAgentTool } from '../tools/defineTool'
+import { effectiveRisk, isNotSubmitted, type UnrealAgentTool } from '../tools/defineTool'
 import { needsEditor } from '../tools/toolNames'
 import { steerStream } from './steerStream'
 
@@ -135,9 +135,14 @@ export class InstantSteering {
         )
       }
       // 包括「刚拿到结果，模型总结时才插话」的窗口。编译等可重复操作不沿用计费限制。
-      if (media) this.paid.push({ name, args, input })
+      const entry = { name, args, input }
+      if (media) this.paid.push(entry)
       const started = performance.now()
-      const work = run(signal).catch(failure)
+      const work = run(signal).catch((error: unknown) => {
+        // 只放行明确没提交的失败。结果不明的继续拦，避免重复扣费。
+        if (media && isNotSubmitted(error)) this.paid.splice(this.paid.indexOf(entry), 1)
+        return failure(error)
+      })
       const result = await untilInput(work, input)
       if (result) return result
       // 不重新调用工具，不在插话时触发取消或生成第二个服务端任务。

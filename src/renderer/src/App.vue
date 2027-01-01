@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router'
 import { ConfigProvider } from 'ant-design-vue'
 
 import { useTheme } from '@renderer/hooks/useTheme'
+import { desktopVoiceAPI } from '@renderer/api/desktopVoice'
 import { useSpotlightAction } from '@renderer/hooks/useSpotlightAction'
 import { useLocalShortcuts } from '@renderer/hooks/useLocalShortcuts'
 import {
@@ -81,8 +82,14 @@ let cleanupScreenshotListener: (() => void) | null = null
 let cleanupScreenshotShortcutListener: (() => void) | null = null
 
 // 初始化主题和价格
+let detachDesktopVoice: (() => void) | undefined
 onMounted(async () => {
   initTheme()
+  if (desktopVoiceAPI.enabled()) {
+    void import('@renderer/views/Assistant/composables/voiceAssistant').then((module) => {
+      detachDesktopVoice = module.mountDesktopVoice()
+    })
+  }
 
   // 添加主进程日志监听器（用于调试）
   window.api.on('main-log', (...args: unknown[]) => {
@@ -142,6 +149,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  detachDesktopVoice?.()
   cleanupScreenshotListener?.()
   cleanupScreenshotShortcutListener?.()
   if (!isStandaloneWindow.value) {
