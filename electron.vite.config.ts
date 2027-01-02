@@ -33,6 +33,16 @@ export default defineConfig({
         input: {
           index: resolve(coreSourceRoot, 'main/index.ts')
         },
+        output: {
+          /**
+           * 不能删。Rollup 默认给 `import * as X from '外部包'` 生成的代码，碰到 `ws`、
+           * `stream` 这种从 EventEmitter 继承了静态成员的模块会直接抛
+           * 「Cannot read properties of undefined (reading 'get')」。开发和单测不经过
+           * 打包，看不出来；装好的版本里 Gemini 一连就报错。
+           * 检查：tests/unit/main-bundle-interop.test.ts
+           */
+          externalLiveBindings: false
+        },
         /**
          * 过滤混合导入警告
          * 这些警告是因为同一模块被同时静态和动态导入

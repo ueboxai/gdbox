@@ -127,6 +127,20 @@ it.each(['openai-completions', 'google-generative-ai'] as const)(
   }
 )
 
+it('请求头里留着旧的 Google 密钥时，发出去的是 API Key 栏里的新密钥', async () => {
+  const config = settings()
+  Object.assign(config.providers[0], {
+    protocol: 'google-generative-ai',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    headers: { 'X-Goog-Api-Key': 'old-key' }
+  })
+  mocks.readSettings.mockResolvedValue(config)
+  const fetchMock = vi.fn().mockResolvedValue(new Response('{}'))
+  vi.stubGlobal('fetch', fetchMock)
+  await analyzeVideoWithConfiguredModel({ data: 'BBBB', mimeType: 'video/mp4' })
+  expect(new Headers(fetchMock.mock.calls[0][1].headers).get('x-goog-api-key')).toBe('test-key')
+})
+
 /**
  * 远端地址不能转手给厂商去 fetch：B 站直链要 Referer，Gemini 的 fileUri 只认
  * Files API 和 YouTube。所以这里只收字节，拿不到内容就当场说清楚。

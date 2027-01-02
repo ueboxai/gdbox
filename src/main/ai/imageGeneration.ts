@@ -1,4 +1,5 @@
 import { resolveApiKey } from './credentials'
+import { withoutStaleGoogleKey } from './googleEndpoint'
 import { ModelNotConfiguredError } from './resolveModel'
 import { migrateRetiredModel } from './retiredModels'
 import { readSettings } from './store'
@@ -1858,7 +1859,7 @@ function authHeaders(
         : { Authorization: `Bearer ${apiKey}` }
       : {}),
     ...adapter.extraHeaders?.(apiKey),
-    ...provider.headers
+    ...(apiKey ? withoutStaleGoogleKey(provider.baseUrl, provider.headers) : provider.headers)
   }
 }
 

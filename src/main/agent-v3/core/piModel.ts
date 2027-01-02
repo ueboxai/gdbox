@@ -26,6 +26,7 @@ import { findCatalogEntry } from '../../ai/catalog'
 import { resolveModelLimits } from '../../ai/modelLimits'
 import { resolveRequestAuth } from '../../ai/credentials'
 import { readSettings } from '../../ai/store'
+import { withoutStaleGoogleKey } from '../../ai/googleEndpoint'
 import { isOpenCodeEndpoint, openCodeHeaders } from '../../ai/opencode'
 import { isZCodeEndpoint, withZCodeTransport } from '../../ai/zcode'
 import type { ProviderConfig } from '../../ai/types'
@@ -408,6 +409,8 @@ export function toPiModel(provider: ProviderConfig, model: ModelConfig): Model<A
   const limits = limitsFor(provider, model)
   const thinkingLevelMap = thinkingLevelMapFor(provider, model)
   const compat = compatFor(provider, model)
+  // 模型上的头最后合并，密钥只能由 toPiProvider 里的 resolve 给
+  const headers = withoutStaleGoogleKey(provider.baseUrl, provider.headers)
 
   return {
     id: model.id,
@@ -428,7 +431,7 @@ export function toPiModel(provider: ProviderConfig, model: ModelConfig): Model<A
     contextWindow: limits.contextWindow,
     maxTokens: limits.maxTokens,
     ...(compat ? { compat } : {}),
-    ...(provider.headers ? { headers: provider.headers } : {})
+    ...(headers ? { headers } : {})
   }
 }
 
@@ -441,6 +444,7 @@ export function toPiModel(provider: ProviderConfig, model: ModelConfig): Model<A
 export function toPiProvider(config: ProviderConfig): Provider<Api> {
   const models = config.models.map((model) => toPiModel(config, model))
   const streams = API_IMPL[config.protocol]()
+  const providerHeaders = withoutStaleGoogleKey(config.baseUrl, config.headers)
   const api =
     config.protocol === 'anthropic-messages' && isZCodeEndpoint(config.baseUrl)
       ? withZCodeTransport(streams)
@@ -450,7 +454,7 @@ export function toPiProvider(config: ProviderConfig): Provider<Api> {
     id: config.id,
     name: config.displayName,
     baseUrl: piBaseUrl(config),
-    ...(config.headers ? { headers: config.headers } : {}),
+    ...(providerHeaders ? { headers: providerHeaders } : {}),
     models,
     auth: {
       apiKey: {
@@ -474,9 +478,8 @@ export function toPiProvider(config: ProviderConfig): Provider<Api> {
           const endpointHeaders = isOpenCodeEndpoint(config.baseUrl)
             ? { ...openCodeHeaders(), ...authHeaders }
             : authHeaders
-          const headers = endpointHeaders
-            ? { ...endpointHeaders, ...config.headers }
-            : config.headers
+          const customHeaders = apiKey ? providerHeaders : config.headers
+          const headers = endpointHeaders ? { ...endpointHeaders, ...customHeaders } : customHeaders
           return {
             auth: {
               // 本机推理（Ollama / LM Studio）不校验密钥，但有些客户端要求非空。

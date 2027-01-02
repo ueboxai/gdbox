@@ -1,4 +1,5 @@
 import { resolveApiKey } from '../../ai/credentials'
+import { withoutStaleGoogleKey } from '../../ai/googleEndpoint'
 import { isOpenCodeEndpoint, openCodeHeaders } from '../../ai/opencode'
 import { readSettings } from '../../ai/store'
 import type { AiProviderSettings, ProviderConfig } from '../../ai/types'
@@ -217,7 +218,7 @@ async function analyzeGoogle(
     headers: {
       'Content-Type': 'application/json',
       ...(apiKey ? { 'x-goog-api-key': apiKey } : {}),
-      ...provider.headers
+      ...(apiKey ? withoutStaleGoogleKey(provider.baseUrl, provider.headers) : provider.headers)
     },
     body: JSON.stringify({
       contents: [

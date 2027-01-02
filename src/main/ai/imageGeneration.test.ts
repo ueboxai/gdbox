@@ -873,6 +873,25 @@ describe('各家的官方适配器', () => {
     expect(lastRequest().headers).not.toHaveProperty('Authorization')
   })
 
+  it('gemini-images：请求头里留着旧的 Google 密钥时，发出去的是 API Key 栏里的新密钥', async () => {
+    useModel('gemini-images', 'gemini-3.1-flash-image')
+    process.env.GEMINI_TEST_KEY = 'AIza-test'
+    const provider = settings.providers[0] as { headers?: Record<string, string> }
+    const original = provider.headers
+    Object.assign(provider, {
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      apiKey: { kind: 'env', name: 'GEMINI_TEST_KEY' },
+      headers: { 'X-Goog-Api-Key': 'old-key' }
+    })
+    stubFetch(geminiResponse)
+    try {
+      await generateImages({ prompt: 'x' })
+      expect(new Headers(lastRequest().headers).get('x-goog-api-key')).toBe('AIza-test')
+    } finally {
+      provider.headers = original
+    }
+  })
+
   /** 参考图要裸 base64：带着 data URI 前缀发过去，Google 当成图片数据去解，直接失败 */
   it('gemini-images：参考图剥掉 data URI 前缀，跟提示词并列在 input 里', async () => {
     useModel('gemini-images', 'gemini-3.1-flash-image')

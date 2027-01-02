@@ -271,7 +271,9 @@ export function describeProbeError(error: unknown): ProbeFailure {
   const raw = error instanceof Error ? error.message : String(error)
 
   if (/timeout|aborted/i.test(raw)) return { code: 'timeout' }
-  if (/\b401\b|unauthorized|invalid api key/i.test(raw)) return { code: 'unauthorized' }
+  // Google 的密钥不对回的是 400，只能认错误码和原话
+  if (/\b401\b|unauthorized|invalid api key|API_KEY_INVALID|api key not valid/i.test(raw))
+    return { code: 'unauthorized' }
   // 403 不一定是密钥没权限：中转站的客户端校验、地区限制也回 403，理由只在原话里
   if (/\b403\b|forbidden/i.test(raw)) return { code: 'forbidden', raw: raw.slice(0, 300) }
 

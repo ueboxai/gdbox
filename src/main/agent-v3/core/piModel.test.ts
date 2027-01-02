@@ -752,6 +752,57 @@ describe('toPiProvider', () => {
     expect(result?.auth.headers).toEqual({ 'X-User-Id': 'u1', 'User-Agent': 'Mine' })
   })
 
+  /** 走完整的发送路径：模型、服务商、鉴权三处都会带上自定义头，漏掉一处旧密钥就又盖回来了 */
+  describe('Google 官方接口的自定义请求头里留着旧密钥', () => {
+    async function sentKey(apiKey: string, baseUrl: string): Promise<string | null> {
+      const { resolveRequestAuth } = await import('../../ai/credentials')
+      vi.mocked(resolveRequestAuth).mockResolvedValueOnce({ apiKey })
+      const models = createModels()
+      models.setProvider(
+        toPiProvider({
+          id: 'google',
+          displayName: 'Google',
+          kind: 'chat',
+          protocol: 'google-generative-ai',
+          baseUrl,
+          apiKey: { kind: 'literal', id: 'google' },
+          headers: { 'X-Goog-Api-Key': 'old-key' },
+          models: [{ id: 'gemini-flash-latest', supportsTools: true, supportsReasoning: false }]
+        })
+      )
+      const capture = vi
+        .fn<typeof fetch>()
+        .mockImplementation(async () => new Response('{}', { status: 400 }))
+      vi.stubGlobal('fetch', capture)
+      try {
+        const stream = models.streamSimple(
+          models.getModel('google', 'gemini-flash-latest')!,
+          normalizeContext({ messages: [{ role: 'user', content: 'hi', timestamp: 0 }] }),
+          { maxRetries: 0 }
+        )
+        await stream.result()
+        expect(capture).toHaveBeenCalled()
+        return new Headers(capture.mock.calls[0][1]?.headers).get('x-goog-api-key')
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+
+    const GOOGLE = 'https://generativelanguage.googleapis.com/v1beta'
+
+    it('API Key 栏填了新密钥，发新密钥', async () => {
+      expect(await sentKey('new-key', GOOGLE)).toBe('new-key')
+    })
+
+    it('API Key 栏没填，仍用请求头里的', async () => {
+      expect(await sentKey('', GOOGLE)).toBe('old-key')
+    })
+
+    it('中转站不动用户手配的头', async () => {
+      expect(await sentKey('new-key', 'https://relay.example.com/v1beta')).toBe('old-key')
+    })
+  })
+
   it('本地推理拿不到密钥时给占位值，不让请求因为空 key 被拒', async () => {
     const { resolveRequestAuth } = await import('../../ai/credentials')
     vi.mocked(resolveRequestAuth).mockResolvedValueOnce({ apiKey: '' })

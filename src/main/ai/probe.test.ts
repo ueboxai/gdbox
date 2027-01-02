@@ -15,6 +15,10 @@ import type { ProviderConfig } from './types'
 describe('describeProbeError', () => {
   it.each([
     ['401 Unauthorized', 'unauthorized'],
+    [
+      '400 API key not valid. Please pass a valid API key. {"reason":"API_KEY_INVALID"}',
+      'unauthorized'
+    ],
     ['Request failed with status 403 forbidden', 'forbidden'],
     ['404 model not found', 'modelNotFound'],
     ['429 rate limit exceeded', 'rateLimited'],
