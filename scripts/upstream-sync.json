@@ -3363,6 +3363,89 @@
       "snapshot": "196150f8b74f538bec0dae7c2c4bb75e6c3f05ac",
       "note": "原样迁入，品牌和引擎相关部分保留 GDBox 版本",
       "verification": "全量单测 12440 条、类型检查、改动行 lint、文档、技能、颜色、密钥扫描和生产构建通过；隔离数据启动应用，六个主要页面正常打开、无报错。参考板搜索、生图和生视频未用真实服务验收"
+    },
+    "4d45ef5be724a88aa38fee0936af1f7f50e1b76b": {
+      "status": "ported",
+      "local": "a3bea7417e1d6c1762cacd816ab7fa9b05fed7e7",
+      "snapshot": "3854a2e909908820d0f11b061b35a049542bc86c",
+      "note": "迁入参考板画布及后续修复。存盘跳过坏项、独立窗口选稿和停止后锁定保留 GDBox 做法；参考板接手文档不搬",
+      "verification": "类型检查、lint 棘轮、生产构建通过；全量单测首轮有失败，都是并发跑太忙超时或副本缺 git，逐个重跑后通过；隔离数据启动应用，参考板导入两张图、排版、存盘正常。网页采集、自动收集、生图和生视频未用真实服务验收"
+    },
+    "3ea40f8f5ad5c0997c2361ea55f6ab87ffb54f30": {
+      "status": "ported",
+      "local": "a3bea7417e1d6c1762cacd816ab7fa9b05fed7e7",
+      "snapshot": "3854a2e909908820d0f11b061b35a049542bc86c",
+      "note": "迁入参考板画布及后续修复。存盘跳过坏项、独立窗口选稿和停止后锁定保留 GDBox 做法；参考板接手文档不搬",
+      "verification": "类型检查、lint 棘轮、生产构建通过；全量单测首轮有失败，都是并发跑太忙超时或副本缺 git，逐个重跑后通过；隔离数据启动应用，参考板导入两张图、排版、存盘正常。网页采集、自动收集、生图和生视频未用真实服务验收"
+    },
+    "f5001e906899e80089ee2ad6fd44b4e1fb321c4f": {
+      "status": "ported",
+      "local": "a3bea7417e1d6c1762cacd816ab7fa9b05fed7e7",
+      "snapshot": "3854a2e909908820d0f11b061b35a049542bc86c",
+      "note": "迁入参考板画布及后续修复。存盘跳过坏项、独立窗口选稿和停止后锁定保留 GDBox 做法；参考板接手文档不搬",
+      "verification": "类型检查、lint 棘轮、生产构建通过；全量单测首轮有失败，都是并发跑太忙超时或副本缺 git，逐个重跑后通过；隔离数据启动应用，参考板导入两张图、排版、存盘正常。网页采集、自动收集、生图和生视频未用真实服务验收"
+    },
+    "19136757d92f2001f3d4ab2061830074fc440d83": {
+      "status": "ported",
+      "local": "a3bea7417e1d6c1762cacd816ab7fa9b05fed7e7",
+      "snapshot": "3854a2e909908820d0f11b061b35a049542bc86c",
+      "note": "迁入参考板画布及后续修复。存盘跳过坏项、独立窗口选稿和停止后锁定保留 GDBox 做法；参考板接手文档不搬",
+      "verification": "类型检查、lint 棘轮、生产构建通过；全量单测首轮有失败，都是并发跑太忙超时或副本缺 git，逐个重跑后通过；隔离数据启动应用，参考板导入两张图、排版、存盘正常。网页采集、自动收集、生图和生视频未用真实服务验收"
+    },
+    "6b254d216af92a2edf47bb17b485570d0c4fbdc1": {
+      "status": "ported",
+      "local": "a3bea7417e1d6c1762cacd816ab7fa9b05fed7e7",
+      "snapshot": "3854a2e909908820d0f11b061b35a049542bc86c",
+      "note": "迁入参考板画布及后续修复。存盘跳过坏项、独立窗口选稿和停止后锁定保留 GDBox 做法；参考板接手文档不搬",
+      "verification": "类型检查、lint 棘轮、生产构建通过；全量单测首轮有失败，都是并发跑太忙超时或副本缺 git，逐个重跑后通过；隔离数据启动应用，参考板导入两张图、排版、存盘正常。网页采集、自动收集、生图和生视频未用真实服务验收"
+    },
+    "8a8512622afe3550591b5bf9baf324d95232be3a": {
+      "status": "skip",
+      "snapshot": "3854a2e909908820d0f11b061b35a049542bc86c",
+      "note": "Unreal AngelScript 开发，Godot 不适用",
+      "verification": "not-run"
+    },
+    "ce6e0917bc42414d3b2bbf060840b83d9394eceb": {
+      "status": "ported",
+      "local": "1619494a035cf7c081d11a95e104e43de166f501",
+      "snapshot": "3854a2e909908820d0f11b061b35a049542bc86c",
+      "note": "内容原本就来自 GDBox，PBR 材质部分 GDBox 没有",
+      "verification": "逐行对比，没有遗漏"
+    },
+    "ceec09cbfcde6e14beef3718d29a5f6f51e1a906": {
+      "status": "ported",
+      "local": "c0433ae88576d92ef017cc1e5187baf9772bf930",
+      "snapshot": "3854a2e909908820d0f11b061b35a049542bc86c",
+      "note": "内容原本就来自 GDBox",
+      "verification": "逐行对比，没有遗漏"
+    },
+    "e4cd8bcf0a47c92e8b42c2edcf3e314aade5ace3": {
+      "status": "ported",
+      "local": "4f37bf0b92e7da8e40a101fb29e3f9f3c09be1ad",
+      "snapshot": "3854a2e909908820d0f11b061b35a049542bc86c",
+      "note": "内容原本就来自 GDBox，UE 撤销相关不适用",
+      "verification": "逐行对比，没有遗漏"
+    },
+    "ec7797703207b713fa2e77ba6dd83da7c2b04003": {
+      "status": "ported",
+      "local": "9a4691a1ba87dc434afab59f98ec712fd626be23",
+      "snapshot": "3854a2e909908820d0f11b061b35a049542bc86c",
+      "note": "内容原本就来自 GDBox",
+      "verification": "逐行对比，没有遗漏"
+    },
+    "d768dc12bd314a14b8d416571e71074e822f4594": {
+      "status": "ported",
+      "local": "047213580c7c9e33bd1cb1606969cbc3db1cf64b",
+      "snapshot": "3854a2e909908820d0f11b061b35a049542bc86c",
+      "note": "GDBox 用统一真实路径的写法修，同时覆盖生成记录",
+      "verification": "参考板相关测试通过"
+    },
+    "3854a2e909908820d0f11b061b35a049542bc86c": {
+      "status": "ported",
+      "local": "827b4283dfb66ce7b76e3a0cd11423c3f23a0521",
+      "snapshot": "3854a2e909908820d0f11b061b35a049542bc86c",
+      "note": "GDBox 已有同一修复",
+      "verification": "逐行对比，没有遗漏"
     }
   }
 }
