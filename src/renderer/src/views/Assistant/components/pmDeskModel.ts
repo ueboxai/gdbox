@@ -16,6 +16,7 @@ import {
   type PmContract,
   type PmDecision,
   type PmReport,
+  type PmResponse,
   type PmStage
 } from '@core/shared/pmContract'
 
@@ -25,10 +26,21 @@ export type PmDeskCard =
   | { kind: 'report'; key: string; report: PmReport; stage: PmStage | undefined; signoff: boolean }
   | { kind: 'delivery'; key: string; report: PmReport; stage: PmStage | undefined }
 
+const briefKey = (version: number): string => `brief-${version}`
+const decisionKey = (version: number, id: string): string => `decision-${version}-${id}`
+const reportKey = (id: string): string => `report-${id}`
+
+/** 这个回应对应的是哪张卡片 */
+export function respondedCardKey(response: PmResponse): string {
+  if (response.kind === 'confirmBrief') return briefKey(response.version)
+  if (response.kind === 'answer') return decisionKey(response.version, response.decisionId)
+  return reportKey(response.reportId)
+}
+
 export function pmDeskCards(contract: PmContract): PmDeskCard[] {
   const cards: PmDeskCard[] = []
   const pending = pendingBrief(contract)
-  if (pending) cards.push({ kind: 'brief', key: `brief-${pending.version}`, brief: pending })
+  if (pending) cards.push({ kind: 'brief', key: briefKey(pending.version), brief: pending })
 
   const brief = effectiveBrief(contract)
   // 待确认的新版里自带「需要你决定」，确认单卡片里一起答；这里只列生效那份里没答的
@@ -37,7 +49,7 @@ export function pmDeskCards(contract: PmContract): PmDeskCard[] {
       if (decision.answer) continue
       cards.push({
         kind: 'decision',
-        key: `decision-${brief.version}-${decision.id}`,
+        key: decisionKey(brief.version, decision.id),
         brief,
         decision
       })
@@ -53,10 +65,10 @@ export function pmDeskCards(contract: PmContract): PmDeskCard[] {
     const stage = stageOf(index)
     cards.push(
       report.final
-        ? { kind: 'delivery', key: `report-${report.id}`, report, stage }
+        ? { kind: 'delivery', key: reportKey(report.id), report, stage }
         : {
             kind: 'report',
-            key: `report-${report.id}`,
+            key: reportKey(report.id),
             report,
             stage,
             signoff: stage?.signoff ?? false

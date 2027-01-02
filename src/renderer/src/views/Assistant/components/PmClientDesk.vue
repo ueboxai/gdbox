@@ -238,7 +238,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { PhCaretRight, PhCheck, PhX } from '@phosphor-icons/vue'
 
@@ -264,7 +264,7 @@ import {
   pickedOption,
   readPmBriefDraft
 } from './pmBriefDraft'
-import { orderedOptions, pmDeskCards } from './pmDeskModel'
+import { orderedOptions, pmDeskCards, respondedCardKey } from './pmDeskModel'
 
 const props = defineProps<{
   contract: PmContract
@@ -282,7 +282,18 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const busy = ref(false)
-const cards = computed(() => pmDeskCards(props.contract))
+/**
+ * 已经回应成功、合同还没重新读回来的卡片：先收起来。
+ * 留着的话草稿已清，再点一次会把推荐项当成回答发给项目经理。
+ */
+const responded = ref(new Set<string>())
+watch(
+  () => props.contract,
+  () => responded.value.clear()
+)
+const cards = computed(() =>
+  pmDeskCards(props.contract).filter((card) => !responded.value.has(card.key))
+)
 /** 还没开过工：按钮叫「开工」；开工后的改版叫「确认第 N 版」 */
 const startsWork = computed(() => !effectiveBrief(props.contract))
 
@@ -295,6 +306,7 @@ async function respond(response: PmResponse): Promise<boolean> {
       message.error(result.error || t('assistant.pmDesk.failed'))
       return false
     }
+    responded.value.add(respondedCardKey(response))
     return true
   } finally {
     busy.value = false

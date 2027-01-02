@@ -114,9 +114,9 @@ describe('PmClientDesk 决定卡的自由文本出口', () => {
     await wrapper.find('input.pm-custom-input').setValue('旧回答')
     await wrapper.find('input.pm-custom-input').trigger('keydown.enter')
     await vi.waitFor(() => expect(wrapper.emitted('send')).toHaveLength(1))
-    await wrapper.vm.$nextTick()
     const value = (): string =>
       wrapper.find<HTMLInputElement>('input.pm-custom-input').element.value
+    await wrapper.setProps({ contract: contract() })
     expect(value()).toBe('')
 
     await wrapper.find('input.pm-custom-input').setValue('没发出去的字')
@@ -149,6 +149,32 @@ describe('PmClientDesk 决定卡的自由文本出口', () => {
         version: 1,
         answers: { d1: '修好 69 的出口' }
       })
+    )
+  })
+
+  it.each([
+    ['开工', { status: 'pending', confirmedAt: undefined }, '.pm-actions button:last-child'],
+    ['回答', {}, '.pm-actions button']
+  ] as const)('%s成功后卡片立刻收起，不等合同读回来', async (_name, overrides, button) => {
+    const wrapper = render(overrides)
+    await wrapper.find(button).trigger('click')
+    await vi.waitFor(() => expect(wrapper.emitted('send')).toHaveLength(1))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.pm-card').exists()).toBe(false)
+
+    await wrapper.setProps({ contract: contract({ version: 2 }) })
+    expect(wrapper.find('.pm-card').exists()).toBe(true)
+  })
+
+  it('开工没成功时卡片和写的字都还在', async () => {
+    vi.mocked(agentV3API.pmRespond).mockResolvedValue({ success: false, error: '已作废' })
+    const wrapper = render({ status: 'pending', confirmedAt: undefined })
+    await wrapper.find('input.pm-custom-input').setValue('修好 69 的出口')
+    await wrapper.find('.pm-actions button:last-child').trigger('click')
+    await vi.waitFor(() => expect(agentV3API.pmRespond).toHaveBeenCalled())
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find<HTMLInputElement>('input.pm-custom-input').element.value).toBe(
+      '修好 69 的出口'
     )
   })
 

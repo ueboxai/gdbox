@@ -126,6 +126,7 @@ export function applyPmResponse(
   }
   const decision = brief.decisions.find((d) => d.id === response.decisionId)
   if (!decision) throw new Error('找不到这个待决定事项')
+  if (decision.answer) throw new Error('这个问题已经回答过了')
   const answer = response.answer.trim()
   if (!answer) throw new Error('回答不能为空')
   decision.answer = answer

@@ -282,6 +282,10 @@ describe('pm_ask', () => {
 
     await respond({ kind: 'answer', version: 1, decisionId: 'd2', answer: '换到 5.8' })
     await expect(
+      respond({ kind: 'answer', version: 1, decisionId: 'd2', answer: '我自己装' })
+    ).rejects.toThrow(/已经回答过/)
+    expect((await readPmContract(dir)).briefs[0].decisions[1].answer).toBe('换到 5.8')
+    await expect(
       send.execute('s', { to: '程序', message: 'x', stage: 1 } as never)
     ).resolves.toBeDefined()
   })
