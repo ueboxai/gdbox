@@ -43,7 +43,7 @@ afterEach(() => {
 describe('确认单草稿', () => {
   it('读不建草稿；改了才有，按会话和版本分开', () => {
     const b = brief()
-    expect(readPmBriefDraft('s', b)).toEqual({ answers: {} })
+    expect(readPmBriefDraft('s', b)).toEqual({ answers: {}, custom: {} })
     editPmBriefDraft('s', b).answers.d1 = '第一次点击时开始'
     expect(readPmBriefDraft('s', b).answers.d1).toBe('第一次点击时开始')
     expect(readPmBriefDraft('s', brief({ version: 2 })).answers).toEqual({})

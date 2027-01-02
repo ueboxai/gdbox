@@ -64,6 +64,17 @@
               </span>
             </AppButton>
           </div>
+          <!-- 选项是模型拟的，不一定有用户要的；写了字就盖过选项，点「开工」时一起交 -->
+          <input
+            v-if="!decision.answer"
+            type="text"
+            class="pm-custom-input"
+            :value="customText(card.brief, decision)"
+            :aria-label="decision.question"
+            :placeholder="t('assistant.pmDesk.otherPlaceholder')"
+            :disabled="busy"
+            @input="setCustom(card.brief, decision, $event)"
+          />
         </div>
 
         <div class="pm-actions">
@@ -118,12 +129,14 @@
           （`PmDecision.answer`），缺的只是这个入口。回车即送。
         -->
         <input
-          v-model="customAnswers[card.decision.id]"
           type="text"
           class="pm-custom-input"
-          :placeholder="t('assistant.pmDesk.otherPlaceholder')"
+          :value="customText(card.brief, card.decision)"
+          :aria-label="card.decision.question"
+          :placeholder="t('assistant.pmDesk.otherSendPlaceholder')"
           :disabled="busy"
-          @keydown.enter.prevent="submitCustom(card.brief, card.decision)"
+          @input="setCustom(card.brief, card.decision, $event)"
+          @keydown.enter="submitCustom($event, card.brief, card.decision)"
         />
       </template>
 
@@ -270,8 +283,6 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const busy = ref(false)
 const cards = computed(() => pmDeskCards(props.contract))
-/** 每张决定卡「其他」里填的自由文本，按决定 id 存；写了字回车即送 */
-const customAnswers = ref<Record<string, string>>({})
 /** 还没开过工：按钮叫「开工」；开工后的改版叫「确认第 N 版」 */
 const startsWork = computed(() => !effectiveBrief(props.contract))
 
@@ -297,7 +308,21 @@ function picked(brief: PmBrief, decision: PmDecision): string | undefined {
 }
 
 function pick(brief: PmBrief, decision: PmDecision, option: string): void {
-  editPmBriefDraft(props.sessionId, brief).answers[decision.id] = option
+  const draft = editPmBriefDraft(props.sessionId, brief)
+  draft.answers[decision.id] = option
+  delete draft.custom[decision.id]
+}
+
+// 自己写的回答跟着确认单草稿走（会话 + 版本）：决定的编号每一版都从 d1 开始，
+// 只按编号存的话，上一版写的字会出现在新一版的问题里
+function customText(brief: PmBrief, decision: PmDecision): string {
+  return readPmBriefDraft(props.sessionId, brief).custom[decision.id] ?? ''
+}
+
+function setCustom(brief: PmBrief, decision: PmDecision, event: Event): void {
+  editPmBriefDraft(props.sessionId, brief).custom[decision.id] = (
+    event.target as HTMLInputElement
+  ).value
 }
 
 function projectOf(brief: PmBrief): string | undefined {
@@ -370,12 +395,14 @@ async function confirmBrief(brief: PmBrief): Promise<void> {
 }
 
 async function answer(brief: PmBrief, decision: PmDecision, text: string): Promise<void> {
+  const { sessionId } = props
   const ok = await respond({
     kind: 'answer',
     version: brief.version,
     decisionId: decision.id,
     answer: text
   })
+  if (ok) delete editPmBriefDraft(sessionId, brief).custom[decision.id]
   // 待确认的确认单里答的那几问，等点「确认开工」时一起告诉项目经理，免得它被一问一句地叫醒
   if (ok && brief.status === 'confirmed') {
     emit(
@@ -386,8 +413,11 @@ async function answer(brief: PmBrief, decision: PmDecision, text: string): Promi
 }
 
 /** 「其他」里写了字才算数；空字不送，免得把空答案记进合同 */
-function submitCustom(brief: PmBrief, decision: PmDecision): void {
-  const text = customAnswers.value[decision.id]?.trim()
+function submitCustom(event: KeyboardEvent, brief: PmBrief, decision: PmDecision): void {
+  // 输入法还在选字：这一下回车是给输入法的
+  if (event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  const text = customText(brief, decision).trim()
   if (!text || busy.value) return
   void answer(brief, decision, text)
 }
@@ -559,6 +589,15 @@ function feedback(report: PmReport): void {
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
   font-size: var(--font-size-sm);
+  outline: none;
+
+  &:focus {
+    border-color: var(--color-border-focus);
+  }
+
+  .pm-decision & {
+    margin-top: var(--space-2);
+  }
 }
 
 .pm-path {

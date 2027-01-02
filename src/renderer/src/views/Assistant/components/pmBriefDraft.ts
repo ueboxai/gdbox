@@ -13,6 +13,8 @@ import type { PmBrief, PmDecision } from '@core/shared/pmContract'
 export interface PmBriefDraft {
   /** 决定 id → 选的选项。没选过的按推荐项算 */
   answers: Record<string, string>
+  /** 决定 id → 自己写的回答。写了字就盖过选项 */
+  custom: Record<string, string>
   /** 改过才有：整份验收标准 */
   commitments?: string[]
   /** 换过才有：新的工程路径 */
@@ -20,7 +22,10 @@ export interface PmBriefDraft {
 }
 
 const drafts = reactive(new Map<string, PmBriefDraft>())
-const EMPTY: Readonly<PmBriefDraft> = Object.freeze({ answers: Object.freeze({}) })
+const EMPTY: Readonly<PmBriefDraft> = Object.freeze({
+  answers: Object.freeze({}),
+  custom: Object.freeze({})
+})
 
 const keyOf = (sessionId: string, brief: PmBrief): string => `${sessionId}:${brief.version}`
 
@@ -32,7 +37,7 @@ export function readPmBriefDraft(sessionId: string, brief: PmBrief): Readonly<Pm
 /** 写：拿到可以改的那份，没有就建 */
 export function editPmBriefDraft(sessionId: string, brief: PmBrief): PmBriefDraft {
   const key = keyOf(sessionId, brief)
-  if (!drafts.has(key)) drafts.set(key, { answers: {} })
+  if (!drafts.has(key)) drafts.set(key, { answers: {}, custom: {} })
   return drafts.get(key)!
 }
 
@@ -40,10 +45,11 @@ export function clearPmBriefDraft(sessionId: string, brief: PmBrief): void {
   drafts.delete(keyOf(sessionId, brief))
 }
 
-/** 卡片上这个决定此刻选的是哪项：选过的，否则推荐项，都没有就是没选 */
+/** 这个决定此刻的回答：自己写的，其次选过的，再次推荐项，都没有就是没选 */
 export function pickedOption(draft: PmBriefDraft, decision: PmDecision): string | undefined {
   if (decision.answer) return decision.answer
   return (
+    (draft.custom[decision.id]?.trim() || undefined) ??
     draft.answers[decision.id] ??
     (decision.recommended !== undefined ? decision.options[decision.recommended] : undefined)
   )

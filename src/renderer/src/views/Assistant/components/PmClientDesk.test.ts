@@ -4,8 +4,10 @@ import { createI18n } from 'vue-i18n'
 
 import PmClientDesk from './PmClientDesk.vue'
 import { agentV3API } from '@renderer/api/agentV3'
+import { message } from '@renderer/utils/messageManager'
 import type { PmBrief, PmContract } from '@core/shared/pmContract'
 import zhCN from '@renderer/i18n/locales/zh-CN'
+import { clearPmBriefDraft } from './pmBriefDraft'
 
 vi.mock('@renderer/api/agentV3', () => ({
   agentV3API: { pmRespond: vi.fn() }
@@ -16,7 +18,7 @@ vi.mock('@renderer/utils/messageManager', () => ({
 
 const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zhCN } })
 
-function brief(): PmBrief {
+function brief(overrides: Partial<PmBrief> = {}): PmBrief {
   return {
     version: 1,
     createdAt: 1,
@@ -37,25 +39,27 @@ function brief(): PmBrief {
       }
     ],
     changes: [],
-    changeAffectsStages: []
+    changeAffectsStages: [],
+    ...overrides
   }
 }
 
-function contract(): PmContract {
-  return { briefs: [brief()], reports: [] }
+function contract(overrides: Partial<PmBrief> = {}): PmContract {
+  return { briefs: [brief(overrides)], reports: [] }
 }
 
 type Wrapper = ReturnType<typeof mount<typeof PmClientDesk>>
 
-function render(): Wrapper {
+function render(overrides: Partial<PmBrief> = {}): Wrapper {
   return mount(PmClientDesk, {
-    props: { contract: contract(), sessionId: 's1' },
+    props: { contract: contract(overrides), sessionId: 's1' },
     global: { plugins: [i18n] }
   })
 }
 
 describe('PmClientDesk 决定卡的自由文本出口', () => {
   beforeEach(() => {
+    clearPmBriefDraft('s1', brief())
     vi.mocked(agentV3API.pmRespond).mockReset()
     vi.mocked(agentV3API.pmRespond).mockResolvedValue({ success: true })
   })
@@ -92,5 +96,68 @@ describe('PmClientDesk 决定卡的自由文本出口', () => {
     await wrapper.vm.$nextTick()
 
     expect(agentV3API.pmRespond).not.toHaveBeenCalled()
+  })
+
+  it('输入法选字时按回车不发送', async () => {
+    const wrapper = render()
+    const input = wrapper.find('input.pm-custom-input')
+
+    await input.setValue('zou zheng chang')
+    await input.trigger('keydown', { key: 'Enter', isComposing: true })
+    await wrapper.vm.$nextTick()
+
+    expect(agentV3API.pmRespond).not.toHaveBeenCalled()
+  })
+
+  it('发出去后清空，新一版里编号相同的问题不带上一版写的字', async () => {
+    const wrapper = render()
+    await wrapper.find('input.pm-custom-input').setValue('旧回答')
+    await wrapper.find('input.pm-custom-input').trigger('keydown.enter')
+    await vi.waitFor(() => expect(wrapper.emitted('send')).toHaveLength(1))
+    await wrapper.vm.$nextTick()
+    const value = (): string =>
+      wrapper.find<HTMLInputElement>('input.pm-custom-input').element.value
+    expect(value()).toBe('')
+
+    await wrapper.find('input.pm-custom-input').setValue('没发出去的字')
+    await wrapper.setProps({ contract: contract({ version: 2 }) })
+    expect(value()).toBe('')
+  })
+
+  it('没发成功时保留写的字', async () => {
+    vi.mocked(agentV3API.pmRespond).mockResolvedValue({ success: false, error: '已作废' })
+    const wrapper = render()
+    await wrapper.find('input.pm-custom-input').setValue('走正常出口')
+    await wrapper.find('input.pm-custom-input').trigger('keydown.enter')
+    await vi.waitFor(() => expect(message.error).toHaveBeenCalled())
+    await wrapper.vm.$nextTick()
+
+    const input = wrapper.find<HTMLInputElement>('input.pm-custom-input')
+    expect(input.element.value).toBe('走正常出口')
+    expect(wrapper.emitted('send')).toBeUndefined()
+  })
+
+  it('开工前的确认单也能自己写，点开工时一起交', async () => {
+    const wrapper = render({ status: 'pending', confirmedAt: undefined })
+    await wrapper.find('input.pm-custom-input').setValue('修好 69 的出口')
+    expect(wrapper.find('.pm-option.is-picked').exists()).toBe(false)
+
+    await wrapper.find('.pm-actions button:last-child').trigger('click')
+    await vi.waitFor(() =>
+      expect(agentV3API.pmRespond).toHaveBeenCalledWith('s1', {
+        kind: 'confirmBrief',
+        version: 1,
+        answers: { d1: '修好 69 的出口' }
+      })
+    )
+  })
+
+  it('写了字又去点选项，以选项为准', async () => {
+    const wrapper = render({ status: 'pending', confirmedAt: undefined })
+    await wrapper.find('input.pm-custom-input').setValue('修好 69 的出口')
+    await wrapper.findAll('.pm-option')[1].trigger('click')
+
+    expect(wrapper.find<HTMLInputElement>('input.pm-custom-input').element.value).toBe('')
+    expect(wrapper.find('.pm-option.is-picked').text()).toContain('只走正常出口')
   })
 })
