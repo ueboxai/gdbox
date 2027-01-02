@@ -1705,6 +1705,28 @@ describe('异步任务式的中转站', () => {
     expect(tries).toBe(3)
   })
 
+  it.each([
+    ['超时', new DOMException('timed out', 'TimeoutError'), '下载超时'],
+    ['用户按停止', new DOMException('aborted', 'AbortError'), '已停止等待']
+  ])('取图时%s：图已经画好，任务号和地址都带出来', async (_, reason, said) => {
+    stubTaskGateway([finished('https://cdn.example.com/a.png')])
+    const controller = new AbortController()
+    stubDownloads(() => {
+      controller.abort(reason)
+      throw reason
+    })
+
+    const error = (await settleError(
+      generateImages({ prompt: 'x', signal: controller.signal })
+    )) as Error
+    expect(error.message).toContain(said)
+    expect(error).toMatchObject({
+      resultPending: true,
+      taskId: TASK_ID,
+      imageUrls: ['https://cdn.example.com/a.png']
+    })
+  })
+
   it('并发的几张全都没取回来时，每个任务号都报出来', async () => {
     useModel('relay-images', 'midjourney')
     let submitted = 0

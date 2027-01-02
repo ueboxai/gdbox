@@ -19,6 +19,7 @@ import {
   isCurrentRun
 } from './agentEventDispatcher'
 import { onAgentReattached } from './agentReattach'
+import { preparingRuns, stopPreparingRun } from './preparingRuns'
 import { rememberSteerDraft } from './steerDrafts'
 import { isDuplicateNotify, NOTIFY_DEDUP_WINDOW_MS } from './notifyDedup'
 import {
@@ -124,13 +125,6 @@ type SteerAgentOptions = {
    */
   restoreDraft?: () => void
 }
-
-/**
- * 还在做准备（查知识库、定模型）、没交给主进程的那几轮，按内核 session 记。
- *
- * 模块级的：发起的可能是应用级运行器，按停止的是页面。
- */
-const preparingRuns = new Map<string, { stopped: boolean }>()
 
 export function useAgentMode(params: UseAgentModeParams) {
   const { t } = useI18n()
@@ -732,12 +726,17 @@ export function useAgentMode(params: UseAgentModeParams) {
      */
     const runId = registerSessionHandlers(agentSessionId, chatSid, reportOutcome)
 
-    const preparing = { stopped: false }
-    preparingRuns.set(agentSessionId, preparing)
+    let stoppedEarly = false
+    preparingRuns.set(agentSessionId, () => {
+      stoppedEarly = true
+      preparingRuns.delete(agentSessionId)
+      handleAgentStopped(null, { sessionId: agentSessionId })
+      agentStreamStore.clearAwaitingRelease(agentSessionId)
+    })
 
-    /** 准备期间按了停止（收尾在 `stopAgent` 里做过了）：这一轮不能再发出去 */
+    /** 准备期间按了停止（收尾已经做过了）：这一轮不能再发出去 */
     const stoppedWhilePreparing = (): boolean => {
-      if (!preparing.stopped) return false
+      if (!stoppedEarly) return false
       reportOutcome({ status: 'stopped', text: '' })
       return true
     }
@@ -1018,18 +1017,7 @@ export function useAgentMode(params: UseAgentModeParams) {
       }
       return false
     }
-    /*
-     * 还没交给主进程的那一轮当场收掉，不去问它：它没见过这一轮，只会回「没什么可停的」，
-     * 也不会发 `released`；等回执的工夫里准备做完，这一轮反而发出去了。
-     */
-    const preparing = preparingRuns.get(currentSessionId.value)
-    if (preparing) {
-      preparing.stopped = true
-      preparingRuns.delete(currentSessionId.value)
-      handleAgentStopped(null, { sessionId: currentSessionId.value })
-      agentStreamStore.clearAwaitingRelease(currentSessionId.value)
-      return true
-    }
+    if (stopPreparingRun(currentSessionId.value)) return true
     if (currentAgentController.value) {
       try {
         return await currentAgentController.value.stop()

@@ -35,6 +35,7 @@ import {
   type RemoteSteer
 } from './remoteSettings'
 import { bindRememberedCodex } from '@renderer/views/Assistant/composables/codexModels'
+import { stopPreparingRun } from '@renderer/views/Assistant/composables/preparingRuns'
 import { createRemoteRewind, type RemoteRewindPort } from './remoteRewind'
 import { createAttachmentReaders, prepareTurn, type PreparedTurn } from './remoteAttachments'
 
@@ -169,7 +170,7 @@ export async function runRemoteCommand(
     }
     case 'stop': {
       if (!agentSessionId) return 'notRunning'
-      await agentV3API.stop(agentSessionId)
+      if (!stopPreparingRun(agentSessionId)) await agentV3API.stop(agentSessionId)
       return null
     }
     case 'approval': {

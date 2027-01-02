@@ -13,6 +13,7 @@ import { useChatMessagesStore, type ChatMessageContent } from '@renderer/store/m
 import { useChatSessionsStore, type ChatSessionProject } from '@renderer/store/modules/chatSessions'
 import { useAIConfigStore } from '@renderer/store/modules/aiConfig'
 import { appExecuteAgent } from './appAgentRunner'
+import { stopPreparingRun } from './preparingRuns'
 import { voiceConversationHistory } from './voiceConversationHistory'
 import { ensurePermissionMode, resolvePermissionMode } from './sessionPermissionMode'
 import {
@@ -715,7 +716,7 @@ export function mountDesktopVoice(sessionId?: string, project?: ChatSessionProje
   const countdown = ref('')
   const stopTasks = async (): Promise<void> => {
     const workers = boundSid === sid ? voiceWorkers() : []
-    await Promise.all(workers.map((worker) => agentV3API.stop(worker.agentSessionId)))
+    await Promise.all(workers.map((worker) => stopWorker(worker.agentSessionId)))
   }
   const unlisten = skyAPI.onEvent((event) => {
     switch (event.type) {
@@ -869,6 +870,12 @@ export function mountDesktopVoice(sessionId?: string, project?: ChatSessionProje
     })
     .catch(() => say(t('desktopVoice.failed')))
   return dispose
+}
+
+/** 停一件活，回真的停了没有。还在准备的那一轮主进程不知道，先在这边收掉 */
+async function stopWorker(agentSessionId: string): Promise<boolean> {
+  if (stopPreparingRun(agentSessionId)) return true
+  return (await agentV3API.stop(agentSessionId)).success !== false
 }
 
 /**
@@ -1030,7 +1037,7 @@ function createVoiceAssistant(): RealtimeVoiceState {
     onSteer: steerVoiceTask,
     // 用户说「停下」时用。返回真实结果 —— 停不掉就照实说，不假装停了。
     // 界面那边的收尾（气泡、控制器）由 agent-v3:stopped 事件经分发器自己做
-    onCancel: async (agentSessionId) => (await agentV3API.stop(agentSessionId)).success !== false,
+    onCancel: stopWorker,
     /**
      * 空数组表示用户说了「你看着办」。
      *

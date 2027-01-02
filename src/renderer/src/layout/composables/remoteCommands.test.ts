@@ -26,6 +26,7 @@ vi.mock('./remoteAttachments', () => ({}))
 vi.mock('@renderer/composables/useBridgeStatus', () => ({ useConnectedProjects: vi.fn() }))
 
 const { runRemoteCommand, plainData } = await import('./remoteCommands')
+const { preparingRuns } = await import('@renderer/views/Assistant/composables/preparingRuns')
 const { reactive } = await import('vue')
 type Deps = Parameters<typeof runRemoteCommand>[1]
 
@@ -99,6 +100,16 @@ describe('runRemoteCommand', () => {
   it('停止按内核 session 停', async () => {
     await runRemoteCommand({ type: 'stop', chatId: 'chat1' }, deps())
     expect(mocks.stop).toHaveBeenCalledWith('agent-1')
+  })
+
+  it('这一轮还在准备：就地停掉，不去问还不知道它的主进程', async () => {
+    mocks.stop.mockClear()
+    const stop = vi.fn()
+    preparingRuns.set('agent-1', stop)
+    await runRemoteCommand({ type: 'stop', chatId: 'chat1' }, deps())
+    preparingRuns.clear()
+    expect(stop).toHaveBeenCalledOnce()
+    expect(mocks.stop).not.toHaveBeenCalled()
   })
 
   it('审批：桌面上有卡片就走卡片，没有就直接回传', async () => {

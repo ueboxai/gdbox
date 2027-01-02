@@ -82,6 +82,7 @@ export interface CodexTurnHost {
   requestApproval: CodexApprovalDeps['requestApproval']
   requestQuestion: CodexApprovalDeps['requestQuestion']
   approveBoxTool: CodexApprovalDeps['approveBoxTool']
+  remembered: CodexApprovalDeps['remembered']
   /** Codex 对话 id 定下来（或者换了）就存，盒子重启后靠它续上 */
   saveThread: (threadId: string) => Promise<void>
   /** 这一轮按哪一档交给 Codex 的。交出去就改不了，中途调低要由调用方停掉这一轮 */
@@ -276,6 +277,7 @@ export async function runCodexTurn(
     requestApproval: host.requestApproval,
     requestQuestion: host.requestQuestion,
     approveBoxTool: host.approveBoxTool,
+    remembered: host.remembered,
     signal
   }
 

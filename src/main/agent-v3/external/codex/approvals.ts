@@ -6,6 +6,9 @@
  * 它不问的那些（全部放行时的命令、自动编辑时的改文件）没有回头改的接口，所以中途调低档位
  * 要停掉这一轮（见 `looserThan`）。
  *
+ * 「本次对话都允许」记在盒子这边（`remembered`），只回 Codex「批这一次」。交给 Codex 记的话它
+ * 不再来问，之后切到只读也照做，重新打开对话都清不掉（0.171.0 实测）。
+ *
  * 盒子的工具例外：Codex 只认 MCP 注解里「不可撤销」那一项，可撤销的改动在只读对话里也直接做。
  * 所以让它每次都来问（`run.ts` 的 `default_tools_approval_mode`），由盒子的审批门回答。
  */
@@ -81,6 +84,8 @@ export interface CodexApprovalDeps {
   sessionId: string
   /** 每次现读：用户可能在这一轮中途换档 */
   mode: () => CodexPermissionMode
+  /** 这条对话里选过「都允许」的，切到只读时由调用方清空 */
+  remembered: Set<string>
   itemById: (id: string) => CodexItem | undefined
   requestApproval: (req: ApprovalRequest, signal?: AbortSignal) => Promise<ApprovalVerdict>
   requestQuestion: (req: QuestionRequest, signal?: AbortSignal) => Promise<QuestionOutcome>
@@ -95,11 +100,14 @@ export interface CodexApprovalDeps {
 type Asked = Pick<ApprovalRequest, 'toolCallId' | 'toolName' | 'args' | 'allowAlways'> &
   Partial<Pick<ApprovalRequest, 'risk' | 'namespace'>>
 
-async function ask(deps: CodexApprovalDeps, asked: Asked): Promise<ApprovalVerdict> {
+/** @param same 选了「都允许」之后，哪些算同一件事。几项都记过才免问 */
+async function ask(deps: CodexApprovalDeps, asked: Asked, same: unknown[]): Promise<boolean> {
   const mode = deps.mode()
-  if (mode === 'read-only') return 'reject'
-  if (mode === 'yolo') return 'approve'
-  return deps.requestApproval(
+  if (mode === 'read-only') return false
+  if (mode === 'yolo') return true
+  const keys = same.map((item) => `codex:${JSON.stringify([asked.toolName, item])}`)
+  if (keys.length > 0 && keys.every((key) => deps.remembered.has(key))) return true
+  const verdict = await deps.requestApproval(
     {
       sessionId: deps.sessionId,
       namespace: 'codex',
@@ -110,6 +118,11 @@ async function ask(deps: CodexApprovalDeps, asked: Asked): Promise<ApprovalVerdi
     },
     deps.signal
   )
+  if (verdict === 'reject') return false
+  // 等用户点的工夫里可能已经切到只读
+  if (deps.mode() === 'read-only') return false
+  if (verdict !== 'approve') for (const key of keys) deps.remembered.add(key)
+  return true
 }
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -128,51 +141,63 @@ export async function answerCodexRequest(
   switch (request.method) {
     case 'item/commandExecution/requestApproval': {
       const decisions = params.availableDecisions
-      const verdict = await ask(deps, {
-        toolCallId: String(params.approvalId ?? params.itemId),
-        toolName: 'run_shell_command',
-        risk: 'destructive',
-        args: withReason(
-          {
-            command: unwrapShell(String(params.command ?? '')),
-            ...(params.cwd ? { cwd: params.cwd } : {})
-          },
-          params.reason
-        ),
-        allowAlways: Array.isArray(decisions) ? decisions.includes('acceptForSession') : true
-      })
-      return { decision: decisionOf(verdict) }
+      const allowed = await ask(
+        deps,
+        {
+          toolCallId: String(params.approvalId ?? params.itemId),
+          toolName: 'run_shell_command',
+          risk: 'destructive',
+          args: withReason(
+            {
+              command: unwrapShell(String(params.command ?? '')),
+              ...(params.cwd ? { cwd: params.cwd } : {})
+            },
+            params.reason
+          ),
+          allowAlways: Array.isArray(decisions) ? decisions.includes('acceptForSession') : true
+        },
+        [[params.command, params.cwd, params.networkApprovalContext]]
+      )
+      return { decision: allowed ? 'accept' : 'decline' }
     }
     case 'item/fileChange/requestApproval': {
       const item = deps.itemById(String(params.itemId))
       const calls = item ? toolCallsOf(item) : []
-      const verdict = await ask(deps, {
-        toolCallId: String(params.itemId),
-        toolName: calls.length === 1 ? calls[0].toolName : 'edit_local_file',
-        args: withReason(
-          calls.length === 1
-            ? calls[0].args
-            : {
-                path: calls.map((call) => call.args.path).join('\n'),
-                diff: calls.map((call) => `${call.args.path}\n${call.args.diff ?? ''}`).join('\n\n')
-              },
-          params.reason
-        ),
-        allowAlways: true
-      })
-      return { decision: decisionOf(verdict) }
+      const allowed = await ask(
+        deps,
+        {
+          toolCallId: String(params.itemId),
+          toolName: calls.length === 1 ? calls[0].toolName : 'edit_local_file',
+          args: withReason(
+            calls.length === 1
+              ? calls[0].args
+              : {
+                  path: calls.map((call) => call.args.path).join('\n'),
+                  diff: calls
+                    .map((call) => `${call.args.path}\n${call.args.diff ?? ''}`)
+                    .join('\n\n')
+                },
+            params.reason
+          ),
+          allowAlways: true
+        },
+        calls.map((call) => call.args.path)
+      )
+      return { decision: allowed ? 'accept' : 'decline' }
     }
     case 'item/permissions/requestApproval': {
-      const verdict = await ask(deps, {
-        toolCallId: String(params.itemId),
-        toolName: 'codex_permissions',
-        risk: 'destructive',
-        args: withReason({ permissions: params.permissions }, params.reason),
-        allowAlways: true
-      })
-      return verdict === 'reject'
-        ? { permissions: {}, scope: 'turn' }
-        : { permissions: params.permissions, scope: verdict === 'approve' ? 'turn' : 'session' }
+      const allowed = await ask(
+        deps,
+        {
+          toolCallId: String(params.itemId),
+          toolName: 'codex_permissions',
+          risk: 'destructive',
+          args: withReason({ permissions: params.permissions }, params.reason),
+          allowAlways: true
+        },
+        [params.permissions]
+      )
+      return { permissions: allowed ? params.permissions : {}, scope: 'turn' }
     }
     case 'item/tool/requestUserInput':
       return answerUserInput(request, deps)
@@ -181,11 +206,6 @@ export async function answerCodexRequest(
     default:
       throw new Error(`Unsupported request: ${request.method}`)
   }
-}
-
-function decisionOf(verdict: ApprovalVerdict): 'accept' | 'acceptForSession' | 'decline' {
-  if (verdict === 'reject') return 'decline'
-  return verdict === 'approve' ? 'accept' : 'acceptForSession'
 }
 
 interface UserInputQuestion {
@@ -286,18 +306,18 @@ async function answerElicitation(
       )
       return { action: allowed ? 'accept' : 'decline', content: allowed ? {} : null, _meta: null }
     }
-    const verdict = await ask(deps, {
-      toolCallId,
-      toolName: `mcp_${server}_${tool}`,
-      args: tool ? record(meta.tool_params) : { message: params.message },
-      allowAlways: persist.includes('session')
-    })
-    if (verdict === 'reject') return { action: 'decline', content: null, _meta: null }
-    return {
-      action: 'accept',
-      content: {},
-      _meta: verdict === 'approve' ? null : { persist: 'session' }
-    }
+    const allowed = await ask(
+      deps,
+      {
+        toolCallId,
+        toolName: `mcp_${server}_${tool}`,
+        args: tool ? record(meta.tool_params) : { message: params.message },
+        allowAlways: persist.includes('session')
+      },
+      // 认工具，不认参数
+      tool ? [tool] : []
+    )
+    return { action: allowed ? 'accept' : 'decline', content: allowed ? {} : null, _meta: null }
   }
 
   const questions = fields.map(([name, field]): AgentQuestion => {

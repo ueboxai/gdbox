@@ -2174,13 +2174,15 @@ async function send(
       try {
         base64 = await downloadAsBase64(url, signal)
       } catch (error) {
-        // 停在取图这一步：任务号照样要带出来
-        if (signal.aborted) throw taskId ? new ImageTaskCancelledError(taskId) : error
-        throw new ImageDownloadError(
-          taskId,
-          url,
-          error instanceof Error ? error.message : String(error)
-        )
+        // 超时和用户按停止共用一个信号，靠原因区分。图已经画好了，两种都要把地址带出来
+        const detail = !signal.aborted
+          ? error instanceof Error
+            ? error.message
+            : String(error)
+          : (signal.reason as Error | undefined)?.name === 'TimeoutError'
+            ? '下载超时'
+            : '已停止等待'
+        throw new ImageDownloadError(taskId, url, detail)
       }
     }
     const format =

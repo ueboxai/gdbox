@@ -83,6 +83,7 @@ function setup(
   const host = {
     emit: (event: AgentV3Event) => void events.push(event),
     requestApproval: vi.fn(),
+    remembered: new Set<string>(),
     requestQuestion: vi.fn(),
     approveBoxTool: vi.fn(),
     saveThread: vi.fn(async () => undefined),

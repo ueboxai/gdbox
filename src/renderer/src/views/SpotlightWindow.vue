@@ -321,11 +321,13 @@ async function submitHeld(): Promise<void> {
   clearSubmitCountdown()
   submitArmed = false
   const round = ++submitRound
-  await dictation.finish()
+  const complete = await dictation.finish()
   // 等的这段时间里别的出口已经收了尾（并且发过了），或者新一轮已经开始
   if (round !== submitRound) return
   clearSubmitCountdown()
   dictating.value = false
+  // 最后一句没收到：留在框里让用户补，不把前半句发出去
+  if (!complete) return
   const message = query.value.trim()
   if (!message) return
   spotlightAPI.execute('ai', { message })

@@ -227,6 +227,7 @@ export async function executeCodex(
       {
         emit,
         requestApproval,
+        remembered: alwaysAllowed,
         requestQuestion: createQuestionRequester(sender),
         approveBoxTool: async ({ id, name, args: toolArgs }, abort) => {
           const blocked = await approveCall(

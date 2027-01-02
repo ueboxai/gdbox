@@ -20,7 +20,7 @@ export function skyPrompt(options: {
     '  画图可加 id="名字"（同名再画就是移动）和 keep（不自动消失）。一幅画分很多笔时，每一笔都用不同的名字、都加 keep',
     'erase [名字]                    擦掉一个，不写名字全擦',
     'click|dclick|rclick 目标        点击。露在外面的直接点；被别的窗口挡着的先 focus 它的窗口',
-    'type "文字" [into 目标]         输入。不写 into 就打在光标处。into Godot 的单行输入框：点进去、换掉原值、按回车，别再全选、回车；目标要指输入框本身，不是旁边的属性名。into 脚本这类多行文本，或者别的程序：点一下，插在光标处，原来的内容还在',
+    'type "文字" [into 目标]         输入。不写 into 就打在光标处。into Godot 的单行输入框：点进去、换掉原值、按回车，别再全选、回车；对话框里的不按回车，要确定再 press enter；目标要指输入框本身，不是旁边的属性名。into 脚本这类多行文本，或者别的程序：点一下，插在光标处，原来的内容还在',
     'press ctrl+s                    按键，按给最前面的窗口。关窗口先 focus 它再 press alt+f4',
     'scroll up|down|left|right [页数]',
     'drag 目标 to 目标',

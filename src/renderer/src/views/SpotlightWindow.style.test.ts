@@ -35,6 +35,16 @@ describe('SpotlightWindow 听写时序', () => {
   })
 })
 
+describe('SpotlightWindow 松手发送', () => {
+  it('最后一句没收到就留在框里，不发前半句', () => {
+    const body = source.slice(source.indexOf('async function submitHeld'))
+    const fn = body.slice(0, body.indexOf('\n}\n'))
+    expect(fn).toContain('const complete = await dictation.finish()')
+    expect(fn.indexOf('if (!complete) return')).toBeGreaterThan(-1)
+    expect(fn.indexOf('if (!complete) return')).toBeLessThan(fn.indexOf('spotlightAPI.execute'))
+  })
+})
+
 describe('SpotlightWindow 输入法', () => {
   // 回车由 textarea 自己的 @keydown.enter 处理，判断要放在那里，外层那个拦不住它
   it('textarea 上的回车处理先让过输入法选字', () => {

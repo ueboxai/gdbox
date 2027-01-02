@@ -39,23 +39,17 @@ func entries(limit: int) -> Array:
 	return all.slice(-limit).map(func(action): return {"id": str(action.id), "title": action.title})
 
 
-## 信号不说是哪个历史变了，所以见过的都对一遍。committed 为真是提交或清空，为假是撤销或重做
+## 信号不说是哪个历史变了，能改的只有全局和当前场景这两个。关掉的场景不能再问，Godot 会报错；
+## 它记下的步骤照样算数。committed 为真是提交或清空，为假是撤销或重做
 func _sync(committed: bool) -> void:
-	var ids := [EditorUndoRedoManager.GLOBAL_HISTORY]
-	ids.append_array(_histories.keys())
+	_sync_history(EditorUndoRedoManager.GLOBAL_HISTORY, committed)
 	var scene: int = _current_history.call()
-	if scene >= 0:
-		ids.append(scene)
-	var done := {}
-	for id in ids:
-		if not done.has(id):
-			done[id] = true
-			_sync_history(id, committed)
+	if scene > EditorUndoRedoManager.GLOBAL_HISTORY:
+		_sync_history(scene, committed)
 
 
 func _sync_history(id: int, committed: bool) -> void:
 	var undo_redo: UndoRedo = _manager.get_history_undo_redo(id)
-	# 场景关掉后历史就没了，记下的步骤照样算数
 	if undo_redo == null:
 		return
 	var count := undo_redo.get_history_count()

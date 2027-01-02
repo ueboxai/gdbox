@@ -282,7 +282,8 @@ func _scene_history() -> int:
 
 
 ## 这个系统窗口里光标落在哪种输入框上。Sky 要全选换掉原值之前先问：
-## 脚本编辑器这类多行文本全选会抹掉用户的代码
+## 脚本编辑器这类多行文本全选会抹掉用户的代码。点在属性名上时光标还留在之前那个框里，所以带上位置；
+## 对话框里的单独标出来，在那儿回车等于点了确定
 func _focused_field(hwnd: int) -> Dictionary:
 	var info := {"pid": OS.get_process_id(), "kind": "", "editable": false}
 	for id in DisplayServer.get_window_list():
@@ -297,6 +298,9 @@ func _focused_field(hwnd: int) -> Dictionary:
 				if inner.has_focus():
 					window = inner
 		var field := window.gui_get_focus_owner()
+		if field is LineEdit or field is TextEdit:
+			info["rect"] = _screen_rect(field, DisplayServer.window_get_position(id))
+			info["dialog"] = field.get_window() is AcceptDialog
 		if field is LineEdit:
 			info["kind"] = "line"
 			info["editable"] = (field as LineEdit).editable
@@ -305,6 +309,19 @@ func _focused_field(hwnd: int) -> Dictionary:
 			info["editable"] = (field as TextEdit).editable
 		break
 	return info
+
+
+## 屏幕像素，和系统的窗口坐标一致。`origin` 是所在系统窗口的位置；
+## 不用 get_screen_transform，它不带主窗口的位置，各版本也不一样
+func _screen_rect(field: Control, origin: Vector2i) -> Dictionary:
+	var rect := field.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, field.size)
+	rect.position += Vector2(origin)
+	if field.get_window().is_embedded():
+		rect.position += Vector2(field.get_window().position)
+	# Windows 上 Godot 从最左上那块屏幕算起，系统从主屏算起
+	if OS.get_name() == "Windows":
+		rect.position -= Vector2(DisplayServer.screen_get_position(DisplayServer.get_primary_screen()))
+	return {"x": rect.position.x, "y": rect.position.y, "width": rect.size.x, "height": rect.size.y}
 
 
 func _status() -> Dictionary:

@@ -37,6 +37,10 @@ export interface SkyHandResult extends SkyActResult {
 export interface SkyField {
   kind: 'line' | 'text' | ''
   editable: boolean
+  /** 那个框在屏幕上的位置 */
+  rect?: SkyRect
+  /** 在对话框里。在那儿回车等于点了确定 */
+  dialog?: boolean
 }
 
 export interface SkyHandsDeps {
@@ -255,8 +259,10 @@ export function createSkyHands(deps: SkyHandsDeps): SkyHands {
 
   const named = (target: SkyTarget): string => `「${target.name || target.role}」`
 
+  /** 只认包住 `point` 的那个框：点在属性名上，光标还留在之前的框里，那个不能动 */
   async function focusedField(
     window: SkyWindow,
+    point: Point,
     signal?: AbortSignal
   ): Promise<SkyField | undefined> {
     let field: SkyField | undefined
@@ -264,14 +270,16 @@ export function createSkyHands(deps: SkyHandsDeps): SkyHands {
       if (tries) await new Promise((resolve) => setTimeout(resolve, FIELD_RETRY_MS))
       signal?.throwIfAborted()
       field = await deps.field?.(window)
-      if (!field || field.kind) break
+      if (!field) break
+      if (field.kind && field.rect && inside(field.rect, point)) break
+      field = { kind: '', editable: false }
     }
     signal?.throwIfAborted()
     return field
   }
 
   /**
-   * 填 Godot 的输入框：点进去，全选换掉原值，回车确认。
+   * 填 Godot 的输入框：点进去，全选换掉原值，回车确认。对话框里的不按回车，那会直接确定。
    *
    * 全选之前一定要问清楚光标落在哪：在脚本编辑器里全选会抹掉整个脚本，点在属性名上时
    * 光标还留在原来的地方。多行文本只插在光标处；问不出来就不打字，让模型看着画面自己来。
@@ -293,7 +301,7 @@ export function createSkyHands(deps: SkyHandsDeps): SkyHands {
 
     const clicked = await send(`点了${name}`, 'click', { ...spot.local }, { moves: [spot.screen] })
     if (clicked.state === 'failed') return clicked
-    const field = await focusedField(found.window, signal)
+    const field = await focusedField(found.window, spot.screen, signal)
     if (!field) {
       return failed(
         `点了${name}，但问不到它是单行输入框还是多行文本，没有输入。先 focus 这个窗口：` +
@@ -318,7 +326,7 @@ export function createSkyHands(deps: SkyHandsDeps): SkyHands {
     const typed = text
       ? await send(wrote, 'type_text', { text })
       : await send(`清空了${name}`, 'press_key', { key: 'delete' })
-    if (typed.state === 'failed') return typed
+    if (typed.state === 'failed' || field.dialog) return typed
     const confirmed = await send(`${wrote}，换掉了原来的值，按了回车`, 'press_key', {
       key: 'return'
     })

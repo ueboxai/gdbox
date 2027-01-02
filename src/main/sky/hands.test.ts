@@ -178,11 +178,13 @@ describe('Sky 的手', () => {
     beforeEach(() => {
       rows = [{ ...APP, app_name: 'Godot_v4.4-stable_win64.exe' }, OTHER]
     })
+    /** 包住点击位置的那个框 */
+    const rect = target.rect
 
     it('单行的：点进去、全选、输入、回车。数字框晚一点才变成输入框，多问一次', async () => {
       fields = [
         { kind: '', editable: false },
-        { kind: 'line', editable: true }
+        { kind: 'line', editable: true, rect }
       ]
       const result = await hands().type('Enemy', target)
       expect(keys()).toEqual(['click', ['ctrl', 'a'], 'Enemy', 'return'])
@@ -191,7 +193,7 @@ describe('Sky 的手', () => {
     })
 
     it('脚本编辑器这类多行文本：只插在光标处，不全选、不回车', async () => {
-      fields = [{ kind: 'text', editable: true }]
+      fields = [{ kind: 'text', editable: true, rect }]
       const result = await hands().type('x = 1', target)
       expect(keys()).toEqual(['click', 'x = 1'])
       expect(result.detail).toContain('原来的内容没有动')
@@ -200,7 +202,11 @@ describe('Sky 的手', () => {
     it.each<[string, SkyField[]]>([
       ['插件答不上，分不清是不是脚本', []],
       ['点在属性名上，光标还在别处', Array(4).fill({ kind: '', editable: false })],
-      ['只读', [{ kind: 'line', editable: false }]]
+      [
+        '点在属性名上，光标留在之前那个框里',
+        Array(4).fill({ kind: 'line', editable: true, rect: { ...rect, y: rect.y + 500 } })
+      ],
+      ['只读', [{ kind: 'line', editable: false, rect }]]
     ])('%s：一个字都不打，说没成', async (_, answers) => {
       fields = answers
       await expect(hands().type('Enemy', target)).resolves.toMatchObject({
@@ -210,8 +216,14 @@ describe('Sky 的手', () => {
       expect(keys()).toEqual(['click'])
     })
 
+    it('对话框里的：换掉原值，不按回车，那会直接确定', async () => {
+      fields = [{ kind: 'line', editable: true, rect, dialog: true }]
+      await hands().type('level_2', target)
+      expect(keys()).toEqual(['click', ['ctrl', 'a'], 'level_2'])
+    })
+
     it('没能全选就不输入，免得和原来的值混在一起', async () => {
-      fields = [{ kind: 'line', editable: true }]
+      fields = [{ kind: 'line', editable: true, rect }]
       reply = (tool) => (tool === 'hotkey' ? { isError: true } : undefined)
       await expect(hands().type('Enemy', target)).resolves.toMatchObject({ state: 'failed' })
       expect(sent('type_text')).toEqual([])

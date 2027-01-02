@@ -19,6 +19,7 @@ function setup(
     item?: CodexItem
     outcome?: QuestionOutcome
     boxTool?: boolean
+    remembered?: Set<string>
   } = {}
 ): {
   asked: ApprovalRequest[]
@@ -39,6 +40,7 @@ function setup(
     },
     requestQuestion,
     approveBoxTool,
+    remembered: options.remembered ?? new Set<string>(),
     signal: new AbortController().signal
   } as unknown as CodexApprovalDeps
   return {
@@ -105,6 +107,37 @@ describe('命令审批', () => {
   })
 })
 
+describe('本次对话都允许', () => {
+  const build = { itemId: 'exec-1', command: 'npm run build', cwd: 'H:\\Game' }
+
+  it('只对 Codex 说批这一次，同一条命令由盒子免问，换一条照样问', async () => {
+    const { asked, answer } = setup({ verdict: 'always' })
+    expect(await answer(COMMAND, build)).toEqual({ decision: 'accept' })
+    expect(await answer(COMMAND, { ...build, itemId: 'exec-2' })).toEqual({ decision: 'accept' })
+    expect(asked).toHaveLength(1)
+    await answer(COMMAND, { ...build, command: 'npm publish' })
+    expect(asked).toHaveLength(2)
+  })
+
+  it('切到只读之后，批过的也拒', async () => {
+    const remembered = new Set<string>()
+    await setup({ verdict: 'always', remembered }).answer(COMMAND, build)
+    expect(remembered.size).toBe(1)
+    const readOnly = setup({ mode: 'read-only', remembered })
+    expect(await readOnly.answer(COMMAND, build)).toEqual({ decision: 'decline' })
+  })
+
+  it('权限申请也只给这一轮', async () => {
+    const permissions = { network: { enabled: true } }
+    expect(
+      await setup({ verdict: 'always' }).answer('item/permissions/requestApproval', {
+        itemId: 'p1',
+        permissions
+      })
+    ).toEqual({ permissions, scope: 'turn' })
+  })
+})
+
 it('改文件的审批带上文件路径和改动', async () => {
   const { asked, answer } = setup({
     item: {
@@ -163,7 +196,7 @@ describe('MCP 服务的询问', () => {
     expect(await answer(METHOD, { ...approval, serverName: 'other' })).toEqual({
       action: 'accept',
       content: {},
-      _meta: { persist: 'session' }
+      _meta: null
     })
     expect(asked[0]).toMatchObject({
       toolName: 'mcp_other_editor_save_all',
