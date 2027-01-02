@@ -2916,6 +2916,7 @@ export default {
       edit: '修改',
       affects: '影响阶段 {stages}',
       recommendedOption: '{option}（推荐）',
+      otherPlaceholder: '选项都不对？写下你实际要的…',
       start: '开工',
       confirmVersion: '确认第 {version} 版',
       stage: '阶段 {index} · {title}',

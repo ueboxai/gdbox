@@ -112,6 +112,19 @@
             }}
           </AppButton>
         </div>
+        <!--
+          自由文本出口：选项是模型拟的，选项列全了也不代表甲方要的就在里面
+          （同 `AskUserCard` 的「其他」）。数据模型本来就装得下自己写的话
+          （`PmDecision.answer`），缺的只是这个入口。回车即送。
+        -->
+        <input
+          v-model="customAnswers[card.decision.id]"
+          type="text"
+          class="pm-custom-input"
+          :placeholder="t('assistant.pmDesk.otherPlaceholder')"
+          :disabled="busy"
+          @keydown.enter.prevent="submitCustom(card.brief, card.decision)"
+        />
       </template>
 
       <!-- 阶段成果、交付 -->
@@ -257,6 +270,8 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const busy = ref(false)
 const cards = computed(() => pmDeskCards(props.contract))
+/** 每张决定卡「其他」里填的自由文本，按决定 id 存；写了字回车即送 */
+const customAnswers = ref<Record<string, string>>({})
 /** 还没开过工：按钮叫「开工」；开工后的改版叫「确认第 N 版」 */
 const startsWork = computed(() => !effectiveBrief(props.contract))
 
@@ -368,6 +383,13 @@ async function answer(brief: PmBrief, decision: PmDecision, text: string): Promi
       t('assistant.pmDesk.message.answer', { question: decision.question, answer: text })
     )
   }
+}
+
+/** 「其他」里写了字才算数；空字不送，免得把空答案记进合同 */
+function submitCustom(brief: PmBrief, decision: PmDecision): void {
+  const text = customAnswers.value[decision.id]?.trim()
+  if (!text || busy.value) return
+  void answer(brief, decision, text)
 }
 
 async function respondReport(
@@ -525,6 +547,17 @@ function feedback(report: PmReport): void {
 
 .pm-meta {
   color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/* 「其他」出口：和 ask_user 卡的自由文本同一原则 —— 选项列全了也不代表用户要的就在里面 */
+.pm-custom-input {
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
   font-size: var(--font-size-sm);
 }
 

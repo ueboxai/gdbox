@@ -2986,6 +2986,7 @@ First work out why the install failed from the output above. If you can run comm
       edit: 'Edit',
       affects: 'Affects stage {stages}',
       recommendedOption: '{option} (recommended)',
+      otherPlaceholder: 'Neither option fits? Write what you actually want…',
       start: 'Start',
       confirmVersion: 'Confirm v{version}',
       stage: 'Stage {index} · {title}',
