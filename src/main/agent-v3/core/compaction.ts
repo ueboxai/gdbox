@@ -41,6 +41,13 @@ import {
 } from '../../../shared/autoCompact'
 import { getAutoCompactSetting } from './autoCompactSetting'
 
+/** 压缩诊断进本地日志：主进程的 console 不进 `unreal-agent.log` */
+function diag(message: string): void {
+  void import('../../services/electronLog')
+    .then(({ logger }) => logger.info(`[Compaction] ${message}`))
+    .catch(() => undefined)
+}
+
 /**
  * 压缩设置。
  *
@@ -504,7 +511,12 @@ function createConversationCompact(deps: CompactionDeps): {
   const validate = (messages: AgentMessage[]): void => {
     if (validated) return
     validated = true
-    if (!checkpointApplies(messages, checkpoint, deps.hashMessages)) checkpoint = undefined
+    if (checkpoint && !checkpointApplies(messages, checkpoint, deps.hashMessages)) {
+      diag(
+        `checkpoint epoch=${checkpoint.contextEpoch} cutIndex=${checkpoint.cutIndex} 失效：指纹不匹配`
+      )
+      checkpoint = undefined
+    }
   }
 
   const uncoveredTokens = (messages: AgentMessage[]): number => {
@@ -617,8 +629,9 @@ function createConversationCompact(deps: CompactionDeps): {
       }
 
       return await compactNow(messages, base, tokens, announced, signal)
-    } catch {
+    } catch (error) {
       // 续写失败时仍可使用已经验证过的检查点。
+      diag(`transform 例外：${error instanceof Error ? error.message : String(error)}`)
       return fallback
     }
   }
@@ -682,12 +695,15 @@ function createConversationCompact(deps: CompactionDeps): {
     // 代数按**生效中**的检查点算：续写时 previous 是还没换上的那份，
     // 拿它 +1 会跳代，缓存键（见 createAgent 的 promptCacheKey）跟着乱
     const contextEpoch = (checkpoint?.contextEpoch ?? 0) + 1
+    const startedAt = Date.now()
+    diag(`摘要开始 epoch=${contextEpoch} messages=${total}`)
     const outcome = await compactMessages(previous ? base.slice(1) : base, deps, {
       // 迭代式摘要：下一次压缩把上一次的摘要一起喂进去更新，
       // 而不是对着已经压过的历史再压一次。
       ...(previous ? { previousSummary: previous.summary } : {}),
       ...(signal ? { signal } : {})
     })
+    diag(`摘要结束 epoch=${contextEpoch} ok=${outcome.ok} ms=${Date.now() - startedAt}`)
     if (!outcome.ok || estimateMessagesTokens(outcome.messages) >= estimateMessagesTokens(base)) {
       return undefined
     }
