@@ -697,16 +697,28 @@ function createConversationCompact(deps: CompactionDeps): {
     const contextEpoch = (checkpoint?.contextEpoch ?? 0) + 1
     const startedAt = Date.now()
     diag(`摘要开始 epoch=${contextEpoch} messages=${total}`)
+    const ended = (result: string): void =>
+      diag(`摘要结束 epoch=${contextEpoch} ms=${Date.now() - startedAt} ${result}`)
     const outcome = await compactMessages(previous ? base.slice(1) : base, deps, {
       // 迭代式摘要：下一次压缩把上一次的摘要一起喂进去更新，
       // 而不是对着已经压过的历史再压一次。
       ...(previous ? { previousSummary: previous.summary } : {}),
       ...(signal ? { signal } : {})
+    }).catch((error: unknown) => {
+      // 后台写和超长重压的调用方都会吞掉这个错，只有这里能留下原因
+      ended(`ok=false error=${error instanceof Error ? error.message : String(error)}`)
+      throw error
     })
-    diag(`摘要结束 epoch=${contextEpoch} ok=${outcome.ok} ms=${Date.now() - startedAt}`)
-    if (!outcome.ok || estimateMessagesTokens(outcome.messages) >= estimateMessagesTokens(base)) {
+    if (!outcome.ok) {
+      const detail = outcome.reason === 'summary-failed' ? (outcome.error ?? '') : ''
+      ended(`ok=false reason=${outcome.reason} error=${detail}`)
       return undefined
     }
+    if (estimateMessagesTokens(outcome.messages) >= estimateMessagesTokens(base)) {
+      ended('ok=false reason=not-smaller')
+      return undefined
+    }
+    ended('ok=true')
     // 新切点换算回**原始历史**的下标：outcome.messages 是 [摘要, ...尾巴]，
     // 而那条尾巴永远是 messages 的一个后缀，不管 base 有没有被投影过。
     const cutIndex = total - (outcome.messages.length - 1)

@@ -9,6 +9,9 @@ vi.mock('../vendor/pi-harness', async (importOriginal) => {
   return { ...actual, generateSummary }
 })
 
+const { logInfo } = vi.hoisted(() => ({ logInfo: vi.fn() }))
+vi.mock('../../services/electronLog', () => ({ logger: { info: logInfo } }))
+
 import { estimateContextTokens } from '../vendor/pi-harness'
 
 import {
@@ -245,6 +248,34 @@ describe('createAutoCompact', () => {
     const messages = longHistory()
     await expect(compact(messages)).resolves.toBe(messages)
     expect(generateSummary).toHaveBeenCalled()
+  })
+
+  it.each([
+    [
+      '厂商回错',
+      () => generateSummary.mockResolvedValue({ ok: false, error: new Error('厂商 500') }),
+      '厂商 500'
+    ],
+    ['摘要模型抛异常', () => generateSummary.mockRejectedValue(new Error('网络断了')), '网络断了'],
+    [
+      '摘要是空的',
+      () => generateSummary.mockResolvedValue({ ok: true, value: '' }),
+      'Empty summary'
+    ]
+  ])('摘要失败时日志写明原因：%s', async (_name, arrange, reason) => {
+    generateSummary.mockReset()
+    logInfo.mockReset()
+    arrange()
+    await createAutoCompact(deps(8_000))(longHistory())
+
+    await vi.waitFor(() => {
+      const ended = logInfo.mock.calls
+        .map(([line]) => String(line))
+        .filter((l) => l.includes('摘要结束'))
+      expect(ended).toHaveLength(1)
+      expect(ended[0]).toContain('ok=false')
+      expect(ended[0]).toContain(reason)
+    })
   })
 
   it('窗口用到八成五就压，不等到贴着上限才动手', async () => {
