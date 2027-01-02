@@ -43,8 +43,10 @@ import { getAutoCompactSetting } from './autoCompactSetting'
 
 /** 压缩诊断进本地日志：主进程的 console 不进 `unreal-agent.log` */
 function diag(message: string): void {
+  // 厂商报错可能是整页 HTML：压成一行、截短，按 [Compaction] 搜才看得全
+  const line = message.replace(/\s+/g, ' ').slice(0, 600)
   void import('../../services/electronLog')
-    .then(({ logger }) => logger.info(`[Compaction] ${message}`))
+    .then(({ logger }) => logger.info(`[Compaction] ${line}`))
     .catch(() => undefined)
 }
 
@@ -718,11 +720,14 @@ function createConversationCompact(deps: CompactionDeps): {
       ended('ok=false reason=not-smaller')
       return undefined
     }
-    ended('ok=true')
     // 新切点换算回**原始历史**的下标：outcome.messages 是 [摘要, ...尾巴]，
     // 而那条尾巴永远是 messages 的一个后缀，不管 base 有没有被投影过。
     const cutIndex = total - (outcome.messages.length - 1)
-    if (cutIndex <= 0) return undefined
+    if (cutIndex <= 0) {
+      ended('ok=false reason=no-cut')
+      return undefined
+    }
+    ended('ok=true')
     return {
       contextEpoch,
       summary: outcome.summary,

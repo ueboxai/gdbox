@@ -261,6 +261,11 @@ describe('createAutoCompact', () => {
       '摘要是空的',
       () => generateSummary.mockResolvedValue({ ok: true, value: '' }),
       'Empty summary'
+    ],
+    [
+      '摘要比原文还长',
+      () => generateSummary.mockResolvedValue({ ok: true, value: 'x'.repeat(2_000_000) }),
+      'reason=not-smaller'
     ]
   ])('摘要失败时日志写明原因：%s', async (_name, arrange, reason) => {
     generateSummary.mockReset()
@@ -276,6 +281,20 @@ describe('createAutoCompact', () => {
       expect(ended[0]).toContain('ok=false')
       expect(ended[0]).toContain(reason)
     })
+  })
+
+  it('厂商回整页 HTML 时日志只留一行，不整页写进去', async () => {
+    logInfo.mockReset()
+    generateSummary
+      .mockReset()
+      .mockResolvedValue({ ok: false, error: new Error(`502\n${'<p>x</p>\n'.repeat(1000)}`) })
+    await createAutoCompact(deps(8_000))(longHistory())
+
+    await vi.waitFor(() => expect(logInfo.mock.calls.join()).toContain('摘要结束'))
+    const line = String(logInfo.mock.calls.at(-1)?.[0])
+    expect(line).toContain('502 <p>')
+    expect(line).not.toContain('\n')
+    expect(line.length).toBeLessThan(700)
   })
 
   it('窗口用到八成五就压，不等到贴着上限才动手', async () => {
@@ -742,6 +761,14 @@ describe('createAutoCompact —— 后台提前写摘要', () => {
     expect(onCompacting).not.toHaveBeenCalled()
     expect(save).toHaveBeenCalledTimes(1)
     expect(String((result[0] as { content: string }).content)).toContain('后台摘要')
+  })
+
+  it('后台写失败时日志里也有原因', async () => {
+    resetPrecompactionsForTest()
+    logInfo.mockReset()
+    generateSummary.mockReset().mockRejectedValue(new Error('后台断网'))
+    await createAutoCompact(keyed(BELOW))(longHistory())
+    await vi.waitFor(() => expect(logInfo.mock.calls.join()).toContain('后台断网'))
   })
 
   it('撞线时还没写完：提示用户在等，等它写完换上', async () => {
