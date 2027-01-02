@@ -1,5 +1,6 @@
 import { app } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
+import { realpathSync } from 'node:fs'
 import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { z } from 'zod'
@@ -281,6 +282,18 @@ async function thumbnails(
 }
 
 /** One instance per desktop run. Search results, generation receipts and consent cannot cross runs. */
+/**
+ * 回执里的路径统一成真实路径再当键。候选的 `source` 是 `realpath` 过的，
+ * 目录联接、符号链接、8.3 短路径下和回执里的写法不一样，直接比会对不上。
+ */
+function mediaKey(file: string): string {
+  try {
+    return realpathSync.native(file)
+  } catch {
+    return resolve(file)
+  }
+}
+
 export class ReferenceRun {
   private readonly candidates = new Map<string, ReferenceCandidate>()
   private readonly analyzed = new Map<string, 'video' | 'frames'>()
@@ -309,7 +322,10 @@ export class ReferenceRun {
         })
         .safeParse(details)
       if (receipt.success)
-        this.analyzed.set(receipt.data.video_path, receipt.data.frames ? 'frames' : 'video')
+        this.analyzed.set(
+          mediaKey(receipt.data.video_path),
+          receipt.data.frames ? 'frames' : 'video'
+        )
       return
     }
     if (name !== 'generate_image' && name !== 'generate_video') return
@@ -325,7 +341,7 @@ export class ReferenceRun {
     if (!parsed.success) return
     const { model, prompt, image_paths: paths, video_path: video } = parsed.data
     for (const file of paths ?? (video ? [video] : [])) {
-      this.generated.set(resolve(file), { model, prompt: prompt.slice(0, 4000) })
+      this.generated.set(mediaKey(file), { model, prompt: prompt.slice(0, 4000) })
     }
   }
 
@@ -360,7 +376,7 @@ export class ReferenceRun {
     let item = entry.id ? this.candidates.get(entry.id) : undefined
     if (entry.file) {
       const media = await localMedia(entry.file, sessionId)
-      const receipt = this.generated.get(resolve(entry.file))
+      const receipt = this.generated.get(mediaKey(entry.file))
       item = this.remember({
         ...media,
         ...receipt,

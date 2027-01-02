@@ -1,4 +1,13 @@
-import { mkdtemp, rm, writeFile, readdir, readFile, realpath } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  rm,
+  writeFile,
+  readdir,
+  readFile,
+  realpath,
+  symlink
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -202,6 +211,38 @@ describe('visual reference workflow', () => {
       )
     ).rejects.toThrow()
     expect(noRead).not.toHaveBeenCalled()
+  })
+
+  it('matches receipts to files reached through a linked folder', async () => {
+    await mkdir(join(root, 'real'))
+    await symlink(join(root, 'real'), join(root, 'link'), 'junction')
+    await writeFile(join(root, 'real', 'draft.mp4'), 'video fixture')
+    const video = join(root, 'link', 'draft.mp4')
+    let shown: ReferenceBoard | undefined
+    const { run, board } = setup(
+      async (req) => {
+        shown = req.questions[0].referenceBoard!
+        return answer({ ...decision, picks: [{ ...pick, id: shown.items[0].id }] })
+      },
+      'chat',
+      root
+    )
+    run.observe('generate_video', {
+      success: true,
+      model: 'video-model',
+      prompt: '白天',
+      video_path: video
+    })
+    run.observe('analyze_video', { success: true, video_path: video, frames: true })
+    await board.execute('board', {
+      title: 'Linked',
+      items: [{ file: join(root, 'real', 'draft.mp4'), reason: 'camera' }]
+    })
+    expect(shown?.items[0]).toMatchObject({
+      origin: 'aigc',
+      model: 'video-model',
+      analysis: 'frames'
+    })
   })
 
   it('holds production, carries a marked selection into the next board and uses both generation receipts', async () => {
