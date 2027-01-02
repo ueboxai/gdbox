@@ -32,7 +32,7 @@ export interface TrailHeader {
   engineVersion?: string
   skillLearning: SkillLearningMode
   /** 界面语言：整理员用它决定经验标题和做法用哪种语言写，用户在技能页里看的就是这两样 */
-  language?: 'zh-CN' | 'en-US'
+  language?: 'zh-CN' | 'zh-TW' | 'en-US'
   startedAt: string
 }
 

@@ -35,7 +35,10 @@ const CHINESE_CHAR = /[一-鿿]/
  * 语言选择器里各语言用**自称**显示（中文条目就该写「中文（简体）」），
  * 这是有意为之，不是漏翻。
  */
-const CHINESE_ALLOWED_IN_EN = new Set(['profile.appearance.languageZhCN'])
+const CHINESE_ALLOWED_IN_EN = new Set([
+  'profile.appearance.languageZhCN',
+  'profile.appearance.languageZhTW'
+])
 
 /** 收集所有叶子路径 */
 function collectLeafPaths(obj: unknown, prefix = '', out: string[] = []): string[] {

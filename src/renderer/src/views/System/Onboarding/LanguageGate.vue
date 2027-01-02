@@ -41,6 +41,7 @@ const pending = ref<string>('')
 
 const options = [
   { value: 'zh-CN', label: '简体中文' },
+  { value: 'zh-TW', label: '繁體中文' },
   { value: 'en-US', label: 'English' }
 ]
 

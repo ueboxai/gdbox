@@ -12,40 +12,67 @@ import { BrowserWindow, dialog, type WebContents } from 'electron'
 
 import type { HookActivity } from '../capabilities/hooks/engine'
 
-type Language = 'zh' | 'en'
+type Language = 'zh-CN' | 'zh-TW' | 'en'
 
-const languageOf = (uiLanguage: string | undefined): Language =>
-  uiLanguage?.toLowerCase().startsWith('en') ? 'en' : 'zh'
+const languageOf = (uiLanguage: string | undefined): Language => {
+  const v = uiLanguage?.toLowerCase()
+  if (v?.startsWith('en')) return 'en'
+  if (v === 'zh-tw' || v === 'zh-hant') return 'zh-TW'
+  return 'zh-CN'
+}
 
 /** 时间线上那一行。拦下和出错用 warning，其余 info */
 export function hookActivityNotice(
   activity: HookActivity,
   uiLanguage?: string
 ): { message: string; level: 'info' | 'warning' } {
-  const en = languageOf(uiLanguage) === 'en'
+  const lang = languageOf(uiLanguage)
   // 会话类事件没有工具：拦下的是这条消息，补的话是给这一轮的
-  const tool = activity.toolName ?? (en ? 'this message' : '这条消息')
-  const detail = activity.detail ? (en ? `: ${activity.detail}` : `：${activity.detail}`) : ''
+  const tool =
+    activity.toolName ??
+    (lang === 'en' ? 'this message' : lang === 'zh-TW' ? '這條訊息' : '这条消息')
+  const detail = activity.detail
+    ? lang === 'en'
+      ? `: ${activity.detail}`
+      : `：${activity.detail}`
+    : ''
   const who = `Hook ${activity.label}`
-  const text = {
-    allow: en ? `${who} approved ${tool}${detail}` : `${who} 批准了 ${tool}${detail}`,
-    deny: en ? `${who} blocked ${tool}${detail}` : `${who} 拦下了 ${tool}${detail}`,
-    ask: en
-      ? `${who} requires confirmation for ${tool}${detail}`
-      : `${who} 要求确认 ${tool}${detail}`,
-    updated: en
-      ? `${who} changed the arguments of ${tool}${detail}`
-      : `${who} 改了 ${tool} 的参数${detail}`,
-    context: activity.toolName
-      ? en
-        ? `${who} added a note after ${tool}${detail}`
-        : `${who} 在 ${tool} 之后补了一句${detail}`
-      : en
-        ? `${who} added a note${detail}`
+  const texts: Record<Language, Record<HookActivity['kind'], string>> = {
+    'zh-CN': {
+      allow: `${who} 批准了 ${tool}${detail}`,
+      deny: `${who} 拦下了 ${tool}${detail}`,
+      ask: `${who} 要求确认 ${tool}${detail}`,
+      updated: `${who} 改了 ${tool} 的参数${detail}`,
+      context: activity.toolName
+        ? `${who} 在 ${tool} 之后补了一句${detail}`
         : `${who} 补了一段说明${detail}`,
-    continue: en ? `${who} asked to keep going${detail}` : `${who} 要求继续${detail}`,
-    error: en ? `${who} failed${detail}` : `${who} 出错${detail}`
-  }[activity.kind]
+      continue: `${who} 要求继续${detail}`,
+      error: `${who} 出错${detail}`
+    },
+    'zh-TW': {
+      allow: `${who} 核准了 ${tool}${detail}`,
+      deny: `${who} 攔下了 ${tool}${detail}`,
+      ask: `${who} 要求確認 ${tool}${detail}`,
+      updated: `${who} 改了 ${tool} 的參數${detail}`,
+      context: activity.toolName
+        ? `${who} 在 ${tool} 之後補了一句${detail}`
+        : `${who} 補了一段說明${detail}`,
+      continue: `${who} 要求繼續${detail}`,
+      error: `${who} 出錯${detail}`
+    },
+    en: {
+      allow: `${who} approved ${tool}${detail}`,
+      deny: `${who} blocked ${tool}${detail}`,
+      ask: `${who} requires confirmation for ${tool}${detail}`,
+      updated: `${who} changed the arguments of ${tool}${detail}`,
+      context: activity.toolName
+        ? `${who} added a note after ${tool}${detail}`
+        : `${who} added a note${detail}`,
+      continue: `${who} asked to keep going${detail}`,
+      error: `${who} failed${detail}`
+    }
+  }
+  const text = texts[lang][activity.kind]
   return {
     message: text,
     level: activity.kind === 'deny' || activity.kind === 'error' ? 'warning' : 'info'
@@ -60,6 +87,7 @@ export function createHookTrustConfirmer(
   uiLanguage?: string
 ): (projectRoot: string, commands: readonly string[]) => Promise<boolean | undefined> {
   const en = languageOf(uiLanguage) === 'en'
+  const tw = languageOf(uiLanguage) === 'zh-TW'
   return async (projectRoot, commands) => {
     if (sender.isDestroyed()) return undefined
     const window = BrowserWindow.fromWebContents(sender)
@@ -68,7 +96,9 @@ export function createHookTrustConfirmer(
       title: 'Hook',
       message: en
         ? `Trust the hooks of this project? (${commands.length})`
-        : `信任这个项目的 hook 吗？（${commands.length} 个）`,
+        : tw
+          ? `信任這個專案的 hook 嗎？（${commands.length} 個）`
+          : `信任这个项目的 hook 吗？（${commands.length} 个）`,
       detail: [projectRoot, '', ...commands].join('\n'),
       buttons: en ? ['Trust', 'Don’t trust'] : ['信任', '不信任'],
       defaultId: 1,

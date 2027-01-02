@@ -291,7 +291,7 @@ function diffLines(lines: string[], mark: '-' | '+'): string {
 
 export function buildCuratorPrompt(
   candidates: LessonCandidate[],
-  language: 'zh-CN' | 'en-US'
+  language: 'zh-CN' | 'zh-TW' | 'en-US'
 ): { system: string; user: string } {
   const system = [
     'You distill reusable lessons from Godot 4 tool calls that failed and were then fixed.',
@@ -484,7 +484,7 @@ export interface CurateDeps {
    * 见 `probe.ts`
    */
   probe?: EditorProbe
-  language?: 'zh-CN' | 'en-US'
+  language?: 'zh-CN' | 'zh-TW' | 'en-US'
   now?: Date
 }
 

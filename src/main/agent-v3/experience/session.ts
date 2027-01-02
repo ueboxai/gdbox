@@ -26,7 +26,7 @@ export interface SessionExperienceOptions {
   projectRoot?: string
   engineVersion?: string
   skillLearning: SkillLearningMode
-  uiLanguage?: 'zh-CN' | 'en-US'
+  uiLanguage?: 'zh-CN' | 'zh-TW' | 'en-US'
   /** `<userData>/experience`：通用层目录，原始账在它下面 */
   home?: string
   tools: { name: string; unrealBox?: ToolMeta }[]
