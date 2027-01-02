@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile, readdir, readFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile, readdir, readFile, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,7 +17,8 @@ vi.mock('./accessScope', () => ({ assertInAccessScope: async () => undefined }))
 
 let root: string
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'gdbox-board-'))
+  // CI 的临时目录是 8.3 短路径（RUNNER~1），产品代码给的是真实路径
+  root = await realpath(await mkdtemp(join(tmpdir(), 'gdbox-board-')))
 })
 afterEach(async () => {
   await rm(root, { recursive: true, force: true })
