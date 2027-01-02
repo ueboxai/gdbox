@@ -113,6 +113,12 @@ async function collectAllowedRoots(forceProjects = false): Promise<AllowedRoot[]
     allowed.push({ root: canonicalDir(join(userData, 'skills')), label: '技能目录' })
     // godot_screenshot 存在这里，不在工程里。不放行的话，截图没法接着当参考图用
     allowed.push({ root: canonicalDir(join(userData, 'godot-screenshots')), label: '场景截图' })
+    // 只放行用户收进参考板的图，旁边的选稿记录不在内
+    for (const folder of ['previews', 'pasted'])
+      allowed.push({
+        root: canonicalDir(join(userData, 'reference-boards', folder)),
+        label: '参考板图片'
+      })
   } catch {
     // 测试环境里没有 app
   }

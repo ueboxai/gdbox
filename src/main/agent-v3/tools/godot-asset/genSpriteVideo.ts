@@ -28,11 +28,10 @@ import {
   type VideoResolution
 } from '../../../ai/video'
 import { relayVideoProblem } from '../../../ai/relayVideo'
-import { relayVideoSpec } from '../../../ai/relayVideoModels'
+import { relayImageExtensions, relayVideoSpec } from '../../../ai/relayVideoModels'
 import { readSettings } from '../../../ai/store'
 import type { VideoApi } from '../../../../shared/aiProvider'
 import {
-  relayImageExtensions,
   relaySourceProblem,
   resolveReferenceLinks,
   submittedVideoNote

@@ -63,7 +63,7 @@ describe('逐条核对后排序', () => {
       const asset = options.assets![state.photo]
       const info = await (await getSharp())(Buffer.from(asset.data_base64, 'base64')).metadata()
       sizes.push(info.width, info.height)
-      expect(Object.keys(questions)).toEqual(['r0', 'r1', 'r2'])
+      expect(Object.keys(questions)).toEqual(['r0', 'r1', 'r2', 'made'])
       expect(state.requirements).toEqual(['中式庭院', '雪景', '夜晚'])
       return answers(...verdict[info.height!])
     }) satisfies Judge)
@@ -75,6 +75,20 @@ describe('逐条核对后排序', () => {
     expect(names(sorted)).toEqual(['match', 'noSnow', 'day'])
     expect(load.mock.calls.every(([url]) => url.endsWith('.thumb.jpg'))).toBe(true)
     expect(sizes.every((side) => side! >= 280 && side! <= 1568)).toBe(true)
+  })
+
+  it('看起来是 AI 生成的做上标记，不影响排序', async () => {
+    const bytes = await picture()
+    const made = (choice: string): JudgeResult => ({
+      model: 'jev',
+      answers: {
+        ...answers(choice === 'ai' ? 0.9 : 0.5).answers,
+        made: { type: 'choice', choice, probabilities: { [choice]: 1 }, confidence: 1 }
+      }
+    })
+    ai.judge.mockResolvedValueOnce(made('ai')).mockResolvedValueOnce(made('camera'))
+    const sorted = await referenceMatcher.sort('雪景', [item('a'), item('b')], async () => bytes)
+    expect(sorted.map((entry) => !!entry.suspectAi)).toEqual([true, false])
   })
 
   it('细长图补边，不拉伸也不超限', async () => {

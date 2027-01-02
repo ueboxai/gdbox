@@ -11,6 +11,8 @@ const emit = defineEmits<{
   play: [player: ReferencePlayer]
   ended: []
   failed: []
+  /** 用户在播放器里开关了声音 */
+  'update:muted': [muted: boolean]
 }>()
 const { t } = useI18n()
 const name = 'gdbox-reference-' + crypto.randomUUID()
@@ -21,16 +23,25 @@ let state: FrameState = {
   paused: true,
   ended: false,
   seeking: false,
-  readyState: 0
+  readyState: 0,
+  muted: false
 }
 let updated = 0
 let closed = false
 let attempts = 0
 let revision = 0
+/** 播放器现在该是什么样。和它对不上，就是用户自己动过 */
+let applied: boolean | undefined
 let polling: ReturnType<typeof setTimeout> | undefined
 let deadline: ReturnType<typeof setTimeout> | undefined
 let seekTimer: ReturnType<typeof setTimeout> | undefined
 let pendingTime: number | undefined
+// 轮询也会推进 revision，只有新的跳转或播放才应作废旧的重试。
+let seekRevision = 0
+/** 要暂停，还没办成 */
+let halting = false
+/** 用户又点了播放，之前没办成的暂停就作废 */
+let plays = 0
 
 function stop(): void {
   closed = true
@@ -64,10 +75,15 @@ function sample(next: FrameState): void {
 async function command(action: FrameCommand['action'], time?: number): Promise<void> {
   if (closed) return
   const seq = ++revision
-  const next = await agentV3API.referencePlayer({ name, action, time, muted: !!props.muted })
-  if (closed || seq !== revision) return
+  const muted = applied === props.muted ? undefined : props.muted
+  const next = await agentV3API.referencePlayer({ name, action, time, muted })
+  if (closed) return
   if (!next) throw new Error('Waiting for player')
+  if (seq !== revision) return
   attempts = 0
+  const touched = muted === undefined && applied !== next.muted
+  applied = next.muted
+  if (touched) emit('update:muted', next.muted)
   sample(next)
   if (action === 'play' && next.paused) throw new Error('Playback unavailable')
 }
@@ -84,6 +100,24 @@ function takeTime(): number | undefined {
   const time = pendingTime
   pendingTime = undefined
   return time
+}
+/** 跳转和暂停。播放器正在换片源时会没有回应，等一会儿再来；真的坏了由 poll 判断 */
+function send(): void {
+  const pause = halting
+  const order = plays
+  const at = seekRevision
+  const time = takeTime()
+  halting = false
+  command(pause ? 'pause' : 'seek', time).catch(() => {
+    if (closed) return
+    if (at === seekRevision) pendingTime ??= time
+    halting ||= pause && order === plays
+    if (halting || pendingTime !== undefined) later(240)
+  })
+}
+function later(delay: number): void {
+  clearTimeout(seekTimer)
+  seekTimer = setTimeout(send, delay)
 }
 const player: ReferencePlayer = {
   get duration() {
@@ -107,11 +141,9 @@ const player: ReferencePlayer = {
   },
   set currentTime(value: number) {
     if (closed || !Number.isFinite(value)) return
+    seekRevision++
     pendingTime = Math.max(0, Math.min(value, state.duration))
-    if (seekTimer) clearTimeout(seekTimer)
-    seekTimer = setTimeout(() => {
-      void command('seek', takeTime()).catch(fail)
-    }, 25)
+    later(25)
   },
   async snapshot() {
     if (pendingTime !== undefined) return pendingTime
@@ -119,11 +151,15 @@ const player: ReferencePlayer = {
     return state.currentTime
   },
   play() {
+    plays++
+    seekRevision++
+    halting = false
     return command('play', takeTime())
   },
   pause() {
     if (closed) return
-    void command('pause', takeTime()).catch(fail)
+    halting = true
+    send()
   }
 }
 onMounted(() => {

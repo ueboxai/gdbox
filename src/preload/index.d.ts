@@ -3181,6 +3181,9 @@ declare global {
         | { success: true; data: import('../shared/referencePlayback').FrameState | null }
         | { success: false; error: string }
       >
+      onReferenceClip: (
+        listener: (clip: import('../shared/referenceBoard').ReferenceClip) => void
+      ) => () => void
       onReferenceProgress: (
         listener: (progress: import('../shared/referenceGeneration').GenerationProgress) => void
       ) => () => void

@@ -159,6 +159,7 @@
         {{ zoomPercent }}%
       </AppButton>
       <AppButton
+        v-if="!attached"
         variant="text"
         size="small"
         :title="t(standalone ? 'assistant.browserPane.embed' : 'assistant.browserPane.detach')"
@@ -231,7 +232,14 @@
       这里既不能放内容，也不能给它加圆角裁剪：视图不会跟着裁。
     -->
     <div v-show="!panelActive" ref="surfaceRef" class="pane-surface">
-      <img v-if="frozenFrame" :src="frozenFrame" class="pane-frozen" alt="" draggable="false" />
+      <slot v-if="blankShown" name="blank" />
+      <img
+        v-else-if="frozenFrame"
+        :src="frozenFrame"
+        class="pane-frozen"
+        alt=""
+        draggable="false"
+      />
       <span v-else class="pane-hint">{{
         t(dragging ? 'assistant.browserPane.resizing' : 'assistant.browserPane.hint')
       }}</span>
@@ -266,7 +274,7 @@ import { message } from '@renderer/utils/messageManager'
  * 位置要用**窗口内容区坐标**：`getBoundingClientRect()` 给的正是相对视口的值，
  * 而 WebContentsView 的 bounds 也是相对窗口内容区的，两者对得上。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useSlots, watch } from 'vue'
 import type { Component } from 'vue'
 import { Input } from 'ant-design-vue'
 import { AgentBrowserActionError, agentBrowserAPI } from '@renderer/api/agentBrowser'
@@ -317,6 +325,8 @@ const props = defineProps<{
   activeSubtask?: string | null
   group?: BrowserGroupState
   standalone?: boolean
+  /** 固定嵌在所在界面里，不能拆成独立窗口 */
+  attached?: boolean
   navigation?: BrowserNavigationState
   /** 页内查找的结果，主进程随状态推过来 */
   find?: BrowserFindState | null
@@ -337,6 +347,7 @@ const emit = defineEmits<{
   selectSubtask: [subtask: SubtaskTab]
   closeSubtask: [id: string]
   selectBrowser: []
+  close: []
 }>()
 
 const { t } = useI18n()
@@ -641,7 +652,14 @@ const paneShown = computed(() => props.open && props.visible)
 const panelActive = computed(
   () => !!props.reviewActive || !!props.teamActive || !!props.activeReport || !!props.activeSubtask
 )
-const shouldShow = computed(() => paneShown.value && !panelActive.value && !!props.sessionId)
+const slots = useSlots()
+/** 还没打开网页，显示使用方给的起始内容。网页那层是空白的，也要收起来 */
+const blankShown = computed(
+  () => !!slots.blank && (!currentUrl.value || currentUrl.value === 'about:blank')
+)
+const shouldShow = computed(
+  () => paneShown.value && !panelActive.value && !blankShown.value && !!props.sessionId
+)
 const {
   width: paneWidth,
   minWidth,
@@ -867,13 +885,14 @@ function showFailure(error: unknown, fallback: string): void {
 async function handleClose(): Promise<void> {
   try {
     await window.api.agentBrowser.close(props.sessionId)
+    emit('close')
   } catch {
     message.error(t('assistant.browserPane.closeFailed'))
   }
 }
 
 watch(
-  () => [props.open, props.visible, panelActive.value],
+  () => [props.open, props.visible, panelActive.value, blankShown.value],
   () => {
     if (!shouldShow.value && props.sessionId)
       window.api?.agentBrowser?.setBounds?.(null, props.sessionId)

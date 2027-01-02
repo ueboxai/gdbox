@@ -103,6 +103,11 @@ const STRINGS: Record<Lang, Record<string, string>> = {
       '未能确认 Codex 已停止，任务可能还在运行。请先检查执行结果，避免重复提交。',
 
     // 内嵌浏览器网页里的右键菜单（原生菜单，渲染层画不了）
+    'reference.add': '收进参考板',
+    'reference.added': '已收进',
+    'reference.undo': '撤回',
+    'reference.failed': '收不进来',
+    'reference.pasted': '粘贴的图片',
     'browser.openLinkInNewTab': '在新标签页中打开链接',
     'browser.openLinkInSystemBrowser': '在默认浏览器中打开链接',
     'browser.copyLink': '复制链接地址',
@@ -215,6 +220,11 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     'sky.noStt':
       'No speech recognition is available. Download the built-in model or choose a speech recognition service in Settings → Models.',
 
+    'reference.add': 'Add to board',
+    'reference.added': 'Added',
+    'reference.undo': 'Undo',
+    'reference.failed': 'Cannot add',
+    'reference.pasted': 'Pasted image',
     'browser.openLinkInNewTab': 'Open link in new tab',
     'browser.openLinkInSystemBrowser': 'Open link in default browser',
     'browser.copyLink': 'Copy link address',

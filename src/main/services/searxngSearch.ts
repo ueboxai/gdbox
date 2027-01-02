@@ -34,6 +34,9 @@ interface SearxngRow {
   title?: unknown
   url?: unknown
   content?: unknown
+  /** 图片分类才有：原图、搜索引擎给的小图 */
+  img_src?: unknown
+  thumbnail_src?: unknown
   publishedDate?: unknown
 }
 
@@ -51,6 +54,13 @@ function describeDownEngines(raw: unknown[] | undefined): string {
   return listed.length > 0 ? `（挂掉的上游引擎：${listed.join('；')}）` : ''
 }
 
+/** 能直接取的图片地址。实例自己代理的相对路径不算，取图时会当成内网地址拒掉 */
+function pictures(row: SearxngRow): string[] {
+  return [row.img_src, row.thumbnail_src]
+    .map((value) => (typeof value === 'string' ? value.replace(/^\/\//, 'https://') : ''))
+    .filter((value) => /^https?:\/\//i.test(value))
+}
+
 /**
  * 向一个 SearXNG 实例查一次。
  *
@@ -59,7 +69,8 @@ function describeDownEngines(raw: unknown[] | undefined): string {
 export async function searchViaSearxng(
   baseUrl: string,
   query: string,
-  limit: number
+  limit: number,
+  media?: 'image'
 ): Promise<SearxngSearchResult> {
   const trimmedBase = baseUrl.trim().replace(/\/+$/, '')
   if (!trimmedBase) {
@@ -71,7 +82,7 @@ export async function searchViaSearxng(
 
   try {
     const response = await fetch(
-      `${trimmedBase}/search?q=${encodeURIComponent(query)}&format=json`,
+      `${trimmedBase}/search?q=${encodeURIComponent(query)}&format=json${media ? '&categories=images' : ''}`,
       { headers: { Accept: 'application/json' }, signal: controller.signal, redirect: 'follow' }
     )
 
@@ -87,10 +98,12 @@ export async function searchViaSearxng(
     }
 
     const body = (await response.json()) as SearxngBody
-    const items: WebSearchItem[] = (body.results ?? []).slice(0, limit).map((row) => ({
+    const rows = (body.results ?? []).filter((row) => !media || pictures(row).length)
+    const items: WebSearchItem[] = rows.slice(0, limit).map((row) => ({
       title: String(row.title ?? ''),
       url: String(row.url ?? ''),
       snippet: String(row.content ?? ''),
+      ...(media ? { previews: pictures(row) } : {}),
       ...(row.publishedDate ? { publishedAt: String(row.publishedDate) } : {})
     }))
 

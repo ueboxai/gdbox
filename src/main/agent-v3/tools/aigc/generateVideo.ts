@@ -39,7 +39,12 @@ import {
 } from '../../../ai/video'
 import { readSettings, readSettingsSync } from '../../../ai/store'
 import { isPublicVideoUrl, relayOnlyOption, relayVideoProblem } from '../../../ai/relayVideo'
-import { RELAY_KLING, relayVideoSpec, SEEDANCE_DRAFT } from '../../../ai/relayVideoModels'
+import {
+  RELAY_KLING,
+  relayImageExtensions,
+  relayVideoSpec,
+  SEEDANCE_DRAFT
+} from '../../../ai/relayVideoModels'
 import { getSharp } from '../../../utils/sharpLoader'
 import type { VideoApi } from '../../../../shared/aiProvider'
 import { isPlanProvider } from '../../../../shared/creatorPlan'
@@ -241,13 +246,6 @@ function isLinkedVideo(value: string): boolean {
   return /^https?:\/\//i.test(value) || /^asset:\/\//i.test(value)
 }
 
-/** 视频中转各型号收哪些格式的本地图片 */
-export function relayImageExtensions(modelId: string): string[] {
-  return ['kling45', 'kling4'].includes(relayVideoSpec(modelId)?.family ?? '')
-    ? ['.png', '.jpg', '.jpeg']
-    : ['.png', '.jpg', '.jpeg', '.webp']
-}
-
 /** 只对本地文件限制扩展名，带签名的对象链接可能没有后缀。 */
 export function relaySourceProblem(
   paths: string[],
@@ -306,7 +304,7 @@ export async function resolveReferenceLinks(
   relayModel: string | undefined,
   report: (text: string) => void,
   signal?: AbortSignal
-): Promise<{ urlFor: (source: string) => string } | { problem: string }> {
+): Promise<{ urlFor: (source: string) => string } | { problem: string; issue?: string }> {
   const local = [...new Set(sources.filter((source) => !isLinkedVideo(source)))]
   const links = new Map<string, string>()
   const urlFor = (source: string): string => links.get(source) ?? source
@@ -314,7 +312,7 @@ export async function resolveReferenceLinks(
 
   const storage = await import('../../../services/objectStorage/objectStorageService')
   if (!(await storage.isObjectStorageReady()))
-    return { problem: objectStorageGuide(local, relayModel) }
+    return { problem: objectStorageGuide(local, relayModel), issue: 'storage' }
   // 链接的主机就是公开域名或 endpoint（见 mediaUrlFor），传之前就能判断 ——
   // 传完几百 MB 才说「方舟拉不到」，用户白等好几分钟
   // 套餐存储（uebox）的链接在套餐的公网域名下；配置里留着的是换过去之前那个桶的地址，不作数
@@ -324,6 +322,7 @@ export async function resolveReferenceLinks(
     storage.isPrivateEndpoint(config.publicBaseUrl || config.endpoint)
   ) {
     return {
+      issue: 'storagePrivate',
       problem:
         '对象存储是本机或内网地址，视频服务商无法从公网读取参考素材。（没有上传，也没有扣费。）' +
         '请用户在「偏好设置 → 对象存储」换成公网可访问的桶，或填一个公开访问域名。'
@@ -332,12 +331,14 @@ export async function resolveReferenceLinks(
 
   for (const file of local) {
     const stat = await fs.stat(file).catch(() => null)
-    if (!stat?.isFile() || !stat.size) return { problem: `参考素材读不到或为空：${file}。` }
+    if (!stat?.isFile() || !stat.size)
+      return { problem: `参考素材读不到或为空：${file}。`, issue: 'missingFile' }
     if (
       relayModel?.toLowerCase() === RELAY_KLING ||
       (relayVideoSpec(relayModel)?.family === 'kling4' && /\.(jpe?g|png)$/i.test(file))
     ) {
-      if (stat.size > 30 * 1024 * 1024) return { problem: `可灵单张图片不能超过 30 MB：${file}。` }
+      if (stat.size > 30 * 1024 * 1024)
+        return { problem: `可灵单张图片不能超过 30 MB：${file}。`, issue: 'imageSize' }
       const sharp = await getSharp()
       const meta = await sharp(file)
         .metadata()
@@ -348,6 +349,7 @@ export async function resolveReferenceLinks(
       const { width, height } = meta
       if (width < 300 || height < 300 || width / height < 0.4 || width / height > 2.5) {
         return {
+          issue: 'imageSize',
           problem: `可灵要求图片宽高均至少 300 px，宽高比为 2:5 到 5:2。${file} 实际为 ${width}×${height}。`
         }
       }
@@ -367,13 +369,17 @@ export async function resolveReferenceLinks(
       const { key } = await (signal ? untilAborted(upload, signal) : upload)
       const url = await storage.mediaUrlFor(key)
       if (!url || (relayModel && !isPublicVideoUrl(url))) {
-        return { problem: '素材已上传，但未获得可用的公网链接。请检查对象存储配置。' }
+        return {
+          issue: 'storagePrivate',
+          problem: '素材已上传，但未获得可用的公网链接。请检查对象存储配置。'
+        }
       }
       links.set(file, url)
     } catch (error) {
       // 用户按了停止：照实往外抛，不能说成「上传失败，去测连接」
       if (signal?.aborted) throw error
       return {
+        issue: 'upload',
         problem:
           `参考素材传到对象存储失败（没有扣费）：${error instanceof Error ? error.message : String(error)}。` +
           '请用户到「偏好设置 → 对象存储」点「测试连接」排查。'
@@ -518,12 +524,23 @@ function videoBilling(): string {
   return '**按秒 × 分辨率计费，失败也扣**'
 }
 
-export function createGenerateVideoTool(
-  onVideoSubmitted?: (token: string) => void,
-  // Only temporary derivatives created by the main process from checked board inputs.
-  // Never populated from tool arguments or from renderer-supplied paths.
-  derivatives?: ReadonlySet<string>
-): UnrealAgentTool<GeneratedVideoDetails> {
+/** 参考板在板内生成时用的接缝 */
+interface VideoToolHooks {
+  onSubmitted?: (token: string) => void
+  /** 服务商报的状态原文 */
+  onProgress?: (note: string) => void
+  /**
+   * 主进程已经核对过访问范围的文件。只由参考板按板内编号解析后填，
+   * 不收工具参数里的路径，也不收界面传来的路径。
+   */
+  checked?: ReadonlySet<string>
+}
+
+export function createGenerateVideoTool({
+  onSubmitted,
+  onProgress,
+  checked
+}: VideoToolHooks = {}): UnrealAgentTool<GeneratedVideoDetails> {
   return defineTool<typeof GenerateVideoInput, GeneratedVideoDetails>({
     name: 'generate_video',
     namespace: 'aigc',
@@ -606,9 +623,12 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         const resumed = await resumeVideo({
           jobId: resumeToken,
           ...(ctx.signal ? { signal: ctx.signal } : {}),
-          onProgress: (note) => ctx.report({ text: `任务状态：${note}` })
+          onProgress: (note) => {
+            onProgress?.(note)
+            ctx.report({ text: `任务状态：${note}` })
+          }
         }).catch((error: unknown) => {
-          throw new Error(describeVideoFailure(error, '续跑'))
+          throw new Error(describeVideoFailure(error, '续跑'), { cause: error })
         })
         return await saveAndReport(resumed, '续跑（本次未重新扣费）', args)
       }
@@ -617,7 +637,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
       let accepted = false
       const noteSubmitted = (token: string, api?: VideoApi): void => {
         accepted = true
-        onVideoSubmitted?.(token)
+        onSubmitted?.(token)
         ctx.setAbortNote?.(() => submittedVideoNote(token, api))
       }
 
@@ -673,7 +693,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
           onProgress: (note) => ctx.report({ text: `正片生成中：${note}` })
         }).catch((error: unknown) => {
           if (!accepted && failedBeforeSubmit(error)) ctx.markSubmission?.(false)
-          throw new Error(describeVideoFailure(error, label))
+          throw new Error(describeVideoFailure(error, label), { cause: error })
         })
         return await saveAndReport(generated, label, {
           name: args.name ?? `${output}-${draft.id}`
@@ -705,7 +725,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
       const relayModel = provider?.videoApi === 'relay-video' ? binding?.modelId : undefined
       const modelLabel = describeBoundVideoModel(settings, chosen)
       const roleProblem = relayModel ? undefined : checkImageRoles(args.reference_images ?? [])
-      if (roleProblem) return { isError: true, text: roleProblem }
+      if (roleProblem) return { isError: true, text: roleProblem, issue: 'rejected' }
       const orderedImages = orderImages(args.reference_images ?? [])
       const imagePaths = orderedImages.map((item) => item.path.trim())
       const videoPaths = (args.reference_videos ?? []).map((path) => path.trim())
@@ -747,7 +767,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
             '音频'
           ) ||
           relaySourceProblem(documents, ['.pdf'], '文档')
-        if (problem) return { isError: true, text: problem }
+        if (problem) return { isError: true, text: problem, issue: 'rejected' }
       } else {
         const option = relayOnlyOption({
           ...options,
@@ -757,10 +777,11 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         if (option)
           return {
             isError: true,
+            issue: 'rejected',
             text: `当前协议不支持 ${option}，请使用支持该参数的视频中转型号。`
           }
         const problem = checkReferenceMedia(orderedImages, videoPaths, audioPaths)
-        if (problem) return { isError: true, text: problem }
+        if (problem) return { isError: true, text: problem, issue: 'rejected' }
         if (
           (videoPaths.length || audioPaths.length) &&
           provider &&
@@ -768,6 +789,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         ) {
           return {
             isError: true,
+            issue: 'rejected',
             text: `${modelLabel} 只收图片，不收参考视频/参考音频（没有上传，也没有扣费）。请用 Seedance 或 Muse Video 2。`
           }
         }
@@ -779,7 +801,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         const { assertInAccessScope } = await import('../builtin/accessScope')
         const blocked = assertPathAllowed(file)
         if (blocked) return { isError: true, text: blocked }
-        if (derivatives?.has(file)) continue
+        if (checked?.has(file)) continue
         const denied = await assertInAccessScope(file)
         if (!denied) continue
         if (imagePaths.includes(file)) {
@@ -801,7 +823,8 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         (text) => ctx.report({ text }),
         ctx.signal
       )
-      if ('problem' in resolved) return { isError: true, text: resolved.problem }
+      if ('problem' in resolved)
+        return { isError: true, text: resolved.problem, issue: resolved.issue ?? 'rejected' }
       const { urlFor } = resolved
       const specs = [
         args.duration === -1 ? '自动时长' : args.duration ? `${args.duration} 秒` : '',
@@ -827,11 +850,14 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         ...(audios.length ? { audios: audios.map(urlFor) } : {}),
         ...(documents.length ? { documents: documents.map(urlFor) } : {}),
         ...(ctx.signal ? { signal: ctx.signal } : {}),
-        onProgress: (note) => ctx.report({ text: `视频生成中：${note}` }),
+        onProgress: (note) => {
+          onProgress?.(note)
+          ctx.report({ text: `视频生成中：${note}` })
+        },
         onSubmitted: noteSubmitted
       }).catch((error: unknown) => {
         if (!accepted && failedBeforeSubmit(error)) ctx.markSubmission?.(false)
-        throw new Error(describeVideoFailure(error, modelLabel))
+        throw new Error(describeVideoFailure(error, modelLabel), { cause: error })
       })
 
       return await saveAndReport(generated, modelLabel, args)

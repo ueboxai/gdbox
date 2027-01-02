@@ -11,7 +11,7 @@ const command = z
     name: z.string().regex(/^gdbox-reference-[a-f0-9-]{36}$/),
     action: z.enum(['read', 'seek', 'play', 'pause']),
     time: z.number().finite().min(0).max(604800).optional(),
-    muted: z.boolean()
+    muted: z.boolean().optional()
   })
   .strict()
 const state = z.object({
@@ -20,7 +20,8 @@ const state = z.object({
   paused: z.boolean(),
   seeking: z.boolean(),
   ended: z.boolean(),
-  readyState: z.number().int().min(0).max(4)
+  readyState: z.number().int().min(0).max(4),
+  muted: z.boolean()
 })
 
 // This self-contained function runs inside an official embedded player. Never
@@ -28,7 +29,7 @@ const state = z.object({
 function controlVideo(input: Omit<FrameCommand, 'name'>): FrameState | null {
   const video = document.querySelector('video')
   if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return null
-  if (input.muted) video.muted = true
+  if (input.muted !== undefined) video.muted = input.muted
   if (input.action === 'pause') video.pause()
   if (input.time !== undefined) video.currentTime = Math.min(input.time, video.duration)
   if (input.action === 'play') void video.play().catch(() => {})
@@ -38,7 +39,8 @@ function controlVideo(input: Omit<FrameCommand, 'name'>): FrameState | null {
     paused: video.paused,
     ended: video.ended,
     seeking: video.seeking,
-    readyState: video.readyState
+    readyState: video.readyState,
+    muted: video.muted
   }
 }
 

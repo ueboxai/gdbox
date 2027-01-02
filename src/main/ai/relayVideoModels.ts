@@ -316,3 +316,10 @@ const byId = new Map(RELAY_VIDEO_MODELS.map((spec) => [spec.id.toLowerCase(), sp
 export function relayVideoSpec(id: string | undefined): RelayVideoModel | undefined {
   return byId.get(id?.trim().toLowerCase() ?? '')
 }
+
+/** 这个型号收的图片格式。可灵 4.0 和 4.5 不收 WebP */
+export function relayImageExtensions(id: string | undefined): string[] {
+  const family = relayVideoSpec(id)?.family
+  const common = ['.png', '.jpg', '.jpeg']
+  return family === 'kling45' || family === 'kling4' ? common : [...common, '.webp']
+}

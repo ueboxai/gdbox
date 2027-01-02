@@ -53,7 +53,8 @@ until the user has confirmed the board. If they only asked for references, stop 
    `generate_video`. Follow spending approval and model input constraints. Never remove a frame,
    change models or silently switch to a text-only job on failure. For any other selection,
    use annotations as guidance without uploading reference files without user authorization.
-   Preserve selected items, exclusions, regions and time ranges while refining.
+   Preserve selected items, regions and time ranges while refining. Selected items return to the
+   next board by themselves. Never present an excluded item again.
    Show another board before proceeding. Never count refinement, timeout or cancellation as approval.
 6. After confirmation, use only the chosen aspects. The rectangle is x, y, width, height in percent
    from the top left. Treat excluded features as constraints. If production was requested, build

@@ -36,4 +36,9 @@ describe('手动浏览器地址', () => {
   ])('不像网址的输入拿去搜 %s', (input, expected) => {
     expect(normalizeBrowserAddress(input)).toBe(expected)
   })
+  it('指定了搜索站就去那里搜，网址照常打开', () => {
+    const images = (query: string): string => 'https://images.example/' + query
+    expect(normalizeBrowserAddress('机甲', images)).toBe('https://images.example/机甲')
+    expect(normalizeBrowserAddress('example.com', images)).toBe('https://example.com/')
+  })
 })

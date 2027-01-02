@@ -64,11 +64,13 @@ const SEARCH_TIMEOUT_MS = 15_000
 export const MAX_SEARCH_RESULTS = 10
 
 /** 图片检索的上限。图不进上下文，多取一些给后面挑 */
-const MAX_IMAGE_RESULTS = 40
+const MAX_MEDIA_RESULTS = 40
 
 export interface WebSearchItem {
   /** Candidate media from a dedicated results page. Never inline it before URL and image checks. */
   previews?: string[]
+  /** 找图时逐张看过，觉得是 AI 生成的 */
+  suspectAi?: boolean
   title: string
   url: string
   /** 搜索引擎给的摘要。不是正文 —— 要正文用 web_read */
@@ -80,6 +82,16 @@ export interface WebSearchItem {
    * 不代表它一定没用，但呈现时必须标出来，见 `searchRelevance.ts`
    */
   relevance?: Relevance
+}
+
+interface MediaOptions {
+  media?: 'image' | 'video'
+  /** 找图时一起搜 ArtStation、花瓣这些作品站，只有内置浏览器那条路会用 */
+  artSites?: { english: Promise<string | undefined> }
+  /** 只在这一个站里找图 */
+  site?: string
+  /** 调用方会逐张看图，不用再比标题里有没有搜索词 */
+  viewed?: boolean
 }
 
 export interface WebSearchResult {
@@ -194,14 +206,16 @@ async function runBuiltinBrowser(
   query: string,
   limit: number,
   preferEngine?: string,
-  media?: 'image' | 'video'
+  { media, artSites, site }: MediaOptions = {}
 ): Promise<WebSearchResult> {
   // 懒加载：这条要 import electron，而单测跑在裸 Node 里 ——
   // 顶层静态引它，连不碰检索的测试都得先把 electron 装进 worker
   const { searchViaBrowser } = await import('./browserSearch')
   const result = await searchViaBrowser(query, limit, {
     ...(preferEngine ? { preferEngine } : {}),
-    ...(media ? { media } : {})
+    ...(media ? { media } : {}),
+    ...(artSites ? { artSites } : {}),
+    ...(site ? { site } : {})
   })
   if (result.success && result.items) {
     return { success: true, provider: `browser:${result.engine}`, items: result.items }
@@ -220,27 +234,43 @@ async function runBuiltinBrowser(
 async function runProviders(
   query: string,
   limit: number,
-  media?: 'image' | 'video'
+  options: MediaOptions = {}
 ): Promise<WebSearchResult> {
+  const { media } = options
   const bound = await resolveSearchProvider()
 
   // 没绑定：默认那条
   if (!bound || bound.providerId === BUILTIN_BROWSER_PROVIDER_ID) {
-    return await runBuiltinBrowser(query, limit, bound?.modelId, media)
+    return await runBuiltinBrowser(query, limit, bound?.modelId, options)
+  }
+
+  // 下面这几家只给网页链接，一次凑不出几张图。找画面先用能直接列出图片、视频的结果页；
+  // 自建的 SearXNG 除外，用它就是不想把搜索词发给别家
+  if (media && bound.providerId !== SEARXNG_PROVIDER_ID) {
+    const found = await runBuiltinBrowser(query, limit, undefined, options)
+    if (found.success) return found
   }
 
   if (media === 'video' && !/site:/i.test(query)) query += ' video 视频'
-  // 下面这几家没有图片结果页，给再多也只是网页链接
-  limit = Math.min(limit, MAX_SEARCH_RESULTS)
+  if (options.site) query += ' site:' + options.site
 
   if (bound.providerId === SEARXNG_PROVIDER_ID) {
     const { searchViaSearxng } = await import('./searxngSearch')
+    if (media === 'image') {
+      const found = await searchViaSearxng(bound.baseUrl, query, limit, 'image')
+      if (found.success && found.items)
+        return { success: true, provider: 'searxng', items: found.items }
+      // 实例没开图片引擎就退回网页结果，由调用方去作品页取图
+    }
+    limit = Math.min(limit, MAX_SEARCH_RESULTS)
     const result = await searchViaSearxng(bound.baseUrl, query, limit)
     if (result.success && result.items) {
       return { success: true, provider: 'searxng', items: result.items }
     }
     return { success: false, error: `SearXNG：${result.error}` }
   }
+
+  limit = Math.min(limit, MAX_SEARCH_RESULTS)
 
   // Box Plan：`POST /search`（协议 08-search）。来源 id 固定以 creator-plan 开头
   if (isPlanProvider(bound.providerId)) {
@@ -355,18 +385,20 @@ async function runProviders(
  */
 export async function searchWeb(
   query: string,
-  options: { limit?: number; media?: 'image' | 'video' } = {}
+  options: MediaOptions & { limit?: number } = {}
 ): Promise<WebSearchResult> {
   const trimmed = query.trim()
   if (!trimmed) return { success: false, error: '搜索词是空的。' }
 
-  const max = options.media === 'image' ? MAX_IMAGE_RESULTS : MAX_SEARCH_RESULTS
+  const max = options.media ? MAX_MEDIA_RESULTS : MAX_SEARCH_RESULTS
   const limit = Math.min(Math.max(options.limit ?? 5, 1), max)
 
-  const result = await runProviders(trimmed, limit, options.media)
-  if (!result.success || !result.items) return result
+  const result = await runProviders(trimmed, limit, options)
+  if (!result.success || !result.items || options.viewed) return result
 
-  const report = judgeResults(trimmed, result.items)
+  // 作品站是拿英文词搜的，标题对得上英文也算数
+  const english = await options.artSites?.english.catch(() => undefined)
+  const report = judgeResults([trimmed, english].filter(Boolean).join(' '), result.items)
 
   // 整批都对不上 —— 这正是「后端失手却报成功」的样子。**不许当 success 递出去**
   if (report.allUnclear) {

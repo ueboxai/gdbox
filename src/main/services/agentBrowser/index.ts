@@ -237,6 +237,27 @@ export function setEmbeddedHostResolver(resolver: EmbeddedHostResolver | null): 
   embeddedHostResolver = resolver ?? (() => undefined)
 }
 
+/**
+ * 给某一个会话的网页加功能。参考板旁边的网页靠它放采集按钮，对话里的网页不受影响。
+ * 这类网页是所在界面的一部分，不跟随「Agent 浏览器」的显示方式，固定嵌在界面里。
+ */
+export interface BrowserExtension {
+  /** 地址栏里输入的词、选中文字的搜索去哪里搜 */
+  searchUrl(query: string): string
+  /** 新开一个标签，调试端口已经接上 */
+  attach(contents: WebContents): void
+  /** 网页右键菜单最上面的几项 */
+  menu(
+    contents: WebContents,
+    point: { x: number; y: number }
+  ): Promise<Electron.MenuItemConstructorOptions[]>
+}
+const extensions = new Map<string, BrowserExtension>()
+
+export function setBrowserExtension(sessionId: string, extension: BrowserExtension): void {
+  extensions.set(sessionId, extension)
+}
+
 /** 嵌入模式下渲染层报上来的位置。单位是宿主窗口内容区的 DIP */
 export interface EmbeddedBounds {
   x: number
@@ -281,6 +302,14 @@ export class AgentBrowserService {
   private restoreGeneration = 0
 
   constructor(readonly sessionId?: string) {}
+
+  private get extension(): BrowserExtension | undefined {
+    return this.sessionId ? extensions.get(this.sessionId) : undefined
+  }
+
+  searchAddress(query: string): string {
+    return (this.extension?.searchUrl ?? searchUrl)(query.trim())
+  }
 
   private persistUrl(url: string | null): Promise<void> {
     const sessionId = this.sessionId
@@ -407,6 +436,7 @@ export class AgentBrowserService {
 
   /** 当前用的是哪一档显示方式。没开着时按设置里的值回答 */
   currentMode(): AgentBrowserMode {
+    if (this.extension) return 'embedded'
     return this.mode ?? this.surface?.mode ?? appSettingsManager.getAgentBrowserMode()
   }
 
@@ -693,7 +723,11 @@ export class AgentBrowserService {
     sendToWindow(host, 'agent-browser:ui', { sessionId: this.sessionId, action })
   }
 
-  private popupPageMenu(surface: BrowserSurface, params: Electron.ContextMenuParams): void {
+  private popupPageMenu(
+    surface: BrowserSurface,
+    params: Electron.ContextMenuParams,
+    added: Electron.MenuItemConstructorOptions[] = []
+  ): void {
     const host = this.hostWindow()
     const contents = surface.contents
     if (!host || contents.isDestroyed()) return
@@ -711,11 +745,12 @@ export class AgentBrowserService {
       copyText: (text) => clipboard.writeText(text),
       copyImageAt: (x, y) => contents.copyImageAt(x, y),
       editCommand: (command) => contents[command](),
-      searchFor: (text) => void this.openInNewTab(searchUrl(text)).catch(report),
+      searchFor: (text) => void this.openInNewTab(this.searchAddress(text)).catch(report),
       openExternal: (url) => {
         if (/^https?:\/\//i.test(url)) void shell.openExternal(url).catch(report)
       }
     })
+    if (added.length) template.unshift(...added, { type: 'separator' })
     Menu.buildFromTemplate(template).popup({ window: host })
   }
 
@@ -1222,6 +1257,7 @@ export class AgentBrowserService {
     }
     this.installContentsPolicy(surface)
     this.attachDebugger(surface.contents)
+    if (this.debuggerAttached) this.extension?.attach(surface.contents)
     registerNonAppWindow(surface.contentsId)
     this.tabs.set(surface.id, surface)
     this.surface = surface
@@ -1392,7 +1428,12 @@ export class AgentBrowserService {
       }
     })
 
-    contents.on('context-menu', (_event, params) => this.popupPageMenu(surface, params))
+    contents.on('context-menu', (_event, params) => {
+      if (!this.extension) return this.popupPageMenu(surface, params)
+      void this.extension
+        .menu(contents, params)
+        .then((added) => this.popupPageMenu(surface, params, added))
+    })
 
     // Ctrl+滚轮 / 触控板捏合。Electron 只报方向，缩放要自己做
     contents.on('zoom-changed', (_event, direction) => {

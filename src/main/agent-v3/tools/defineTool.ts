@@ -45,6 +45,8 @@ export interface ToolOutcome<TDetails = unknown> {
   /** 结构化数据。只发给渲染进程做 UI，**不进模型上下文**（省 token 的正确姿势） */
   details?: TDetails
   isError?: boolean
+  /** 失败的种类。盒子自己的界面据此显示双语文案，`text` 是写给模型的 */
+  issue?: string
   /** 提示 agent 本批工具跑完后停下 */
   terminate?: boolean
 }
@@ -173,7 +175,10 @@ async function toAgentResult<TDetails>(
  * 循环不会中断 —— 正是我们想要的行为，不需要自己 try/catch。
  */
 class ToolFailure extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly issue?: string
+  ) {
     super(message)
     this.name = 'ToolFailure'
   }
@@ -396,7 +401,9 @@ export function defineTool<TIn extends z.ZodTypeAny, TDetails = unknown>(
 
       // 工具用 isError 表达失败时（不想自己 throw），转成异常给 pi。
       if (outcome.isError) {
-        throw noteUnsubmitted(new ToolFailure(outcome.text || `${spec.name} 执行失败`))
+        throw noteUnsubmitted(
+          new ToolFailure(outcome.text || `${spec.name} 执行失败`, outcome.issue)
+        )
       }
 
       return await toAgentResult(outcome)

@@ -1,11 +1,12 @@
 import { app } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
-import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { z } from 'zod'
 
 import {
+  REFERENCE_NOTE_MAX,
   firstFrameCandidate,
   referenceActions,
   referenceFileKind,
@@ -15,9 +16,11 @@ import {
   type ReferenceDecision,
   type ReferencePick
 } from '../../../../shared/referenceBoard'
+import { PICTURE_NAME } from '../../../services/referencePreviews'
 import { searchReferences } from '../../../services/referenceSearch'
 import { registerPendingBoard } from '../../../services/referenceSession'
 import { checkNavigationUrl } from '../../../services/agentBrowser/urlPolicy'
+import { isPlainFile, realMediaPath } from '../../../utils/mediaPath'
 import { getSharp } from '../../../utils/sharpLoader'
 import { projectPathKey } from '../../core/projectPathKey'
 import { hasPendingQuestion } from '../../host/questionChannel'
@@ -33,7 +36,7 @@ const percent = z.number().finite().min(0).max(100)
 const selection = z.object({
   action: z.enum(referenceActions),
   firstFrameId: z.string().min(1).max(32).optional(),
-  note: z.string().max(1000),
+  note: z.string().max(REFERENCE_NOTE_MAX),
   picks: z
     .array(
       z.object({
@@ -162,7 +165,7 @@ async function localMedia(
   sessionId: string
 ): Promise<Pick<ReferenceCandidate, 'source' | 'kind'>> {
   if (!isAbsolute(file) || /^[/\\]{2}/.test(file)) throw new Error('请使用本机媒体文件的绝对路径')
-  const path = await realpath(file)
+  const path = await realMediaPath(file)
   const kind = referenceFileKind(path)
   if (!kind || /^[/\\]{2}/.test(path)) throw new Error('仅支持本机图片或视频')
   const blocked = assertPathAllowed(file) || assertPathAllowed(path)
@@ -183,7 +186,7 @@ async function localMedia(
 const savedBrief = z.object({
   title: z.string().min(1).max(120),
   action: z.literal('confirm'),
-  note: z.string().max(1000),
+  note: z.string().max(REFERENCE_NOTE_MAX),
   references: z
     .array(
       selection.shape.picks.element.extend({
@@ -198,7 +201,8 @@ const savedBrief = z.object({
         prompt: z.string().max(4000).optional(),
         direction: z.string().max(60).optional(),
         reason: z.string().max(300).optional(),
-        analysis: z.enum(['frames', 'video']).optional()
+        analysis: z.enum(['frames', 'video']).optional(),
+        suspectAi: z.boolean().optional()
       })
     )
     .min(1)
@@ -247,9 +251,9 @@ async function restoreSource(
   // content hash only inside this board's cache, including symlink checks.
   let preview: string | undefined
   const name = basename(item.preview ?? '')
-  if (/^[a-f0-9]{64}\.jpg$/.test(name)) {
+  if (PICTURE_NAME.test(name)) {
     const path = join(previews, name)
-    if ((await realpath(path).catch(() => '')) === path) preview = path
+    if (await isPlainFile(path)) preview = path
   }
   const direct = item.videoUrl && checkNavigationUrl(item.videoUrl, { allowLocalNetwork: false })
   return {
@@ -269,6 +273,7 @@ async function thumbnails(
     try {
       const sharp = await getSharp()
       const data = await sharp(item.preview)
+        .flatten({ background: '#fff' })
         .resize(420, 320, { fit: 'inside' })
         .jpeg({ quality: 74 })
         .toBuffer()
@@ -301,6 +306,8 @@ export class ReferenceRun {
   private pending = false
   private confirmed = false
   private closed = false
+  /** 用户排除过的编号，不再拿给他看 */
+  private readonly rejected = new Set<string>()
   private refining?: { board: ReferenceBoard; decision: ReferenceDecision }
   private awaiting = false
 
@@ -484,7 +491,9 @@ export class ReferenceRun {
           join(root(), 'previews'),
           ctx.signal
         )
-        const items = [...new Set(found.candidates.map((item) => this.remember(item)))]
+        const items = [...new Set(found.candidates.map((item) => this.remember(item)))].filter(
+          (item) => !this.rejected.has(item.id)
+        )
         const { images, ids } = await thumbnails(items)
         return {
           images,
@@ -492,8 +501,16 @@ export class ReferenceRun {
             `${items.length} 条候选，${found.failures.length} 条不可用。请用 present_reference_board 展示，确认前禁止制作。`,
             found.notice,
             ...items.map((i) =>
-              JSON.stringify({ id: i.id, title: i.title, source: i.source, author: i.author })
+              JSON.stringify({
+                id: i.id,
+                title: i.title,
+                source: i.source,
+                author: i.author,
+                suspectAi: i.suspectAi
+              })
             ),
+            items.some((i) => i.suspectAi) &&
+              '标了 suspectAi 的看起来是 AI 生成的，结构和细节不能当依据。',
             `预览依次为 ${ids.join('、') || '无'}。视频仅为封面，先用 analyze_video 核实片段。`
           ]
             .filter(Boolean)
@@ -554,9 +571,14 @@ export class ReferenceRun {
         this.pending = true
         if (this.closed) return { text: '用户已停止选择，不要制作。', terminate: true }
         const title = args.title ?? restored?.board.title
-        if (!title || (!args.items && !restored)) throw new Error('展示参考板需要标题和候选项')
+        const held = this.refining?.decision.picks.some((pick) => !pick.exclude)
+        if (!title || (!args.items && !restored && !held))
+          throw new Error('展示参考板需要标题和候选项')
+        const entries = (args.items ?? []).filter(({ id }) => !id || !this.rejected.has(id))
+        if (args.items && !entries.length && !restored)
+          throw new Error('这些候选都已被用户排除，请重新检索')
         const items = await Promise.all(
-          (args.items ?? []).map((entry) => this.resolveEntry(entry, deps.sessionId))
+          entries.map((entry) => this.resolveEntry(entry, deps.sessionId))
         )
         if (new Set(items.map((i) => i.id)).size !== items.length) throw new Error('请合并重复候选')
         if (hasPendingQuestion(deps.sessionId)) throw new Error('请等待当前提问结束')
@@ -565,20 +587,29 @@ export class ReferenceRun {
           if (!prior) continue
           for (const pick of prior.decision.picks) {
             if (retained.some((p) => p.id === pick.id)) continue
+            // 排除过的不带回来，几轮下来会把位置占满
+            if (prior === this.refining && pick.exclude) continue
             const old = prior.board.items.find((i) => i.id === pick.id)
             if (!old) continue
             if (!items.some((i) => i.id === pick.id)) items.push(old)
             retained.push(pick)
           }
         }
-        if (items.length > 16) throw new Error('含已选参考最多 16 项，请精简新增候选')
+        if (items.length > 16) {
+          const room = 16 - retained.length
+          throw new Error(
+            room > 0
+              ? `用户已选 ${retained.length} 项，这次最多再加 ${room} 项，请精简新增候选`
+              : '用户已选满 16 项。不带 items 再展示一次，请用户先取消几项'
+          )
+        }
         const data: ReferenceBoard = {
           title,
           note: this.refining?.decision.note ?? restored?.board.note,
           unavailable: restored?.board.unavailable ?? this.refining?.board.unavailable,
           items: items.map((item) => ({
             ...item,
-            analysis: this.analyzed.get(item.source) ?? item.analysis
+            analysis: this.analyzed.get(mediaKey(item.source)) ?? item.analysis
           })),
           retained
         }
@@ -624,6 +655,7 @@ export class ReferenceRun {
         const text = JSON.stringify(record)
         if (decision.action !== 'confirm') {
           this.refining = { board: data, decision }
+          for (const pick of decision.picks) if (pick.exclude) this.rejected.add(pick.id)
           return {
             text:
               '仅继续准备参考，未授权正式制作。按 action 换一批、找相似或调用对应 AIGC 工具出一份参考，保留正选并再次展示参考板。排除项不可采用。\n' +

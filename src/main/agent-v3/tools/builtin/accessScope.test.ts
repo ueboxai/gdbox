@@ -83,6 +83,13 @@ describe('仅游戏开发相关', () => {
    * 前缀比对最容易出的两个事故：结尾不带 `/` 时 `MyGame` 会匹配上
    * `MyGameBackup`；不折叠 `..` 时从工程里能一路跳回盘根。
    */
+  it('放行收进参考板的图，不放行旁边的记录', async () => {
+    const board = 'C:/Users/me/AppData/Roaming/gdbox/reference-boards/'
+    expect(await assertInAccessScope(board + 'previews/a.jpg')).toBeUndefined()
+    expect(await assertInAccessScope(board + 'pasted/a.png')).toBeUndefined()
+    expect(await assertInAccessScope(board + 'workspace.json')).toBeTruthy()
+  })
+
   it('同前缀的邻居目录不算在范围内', async () => {
     expect(await assertInAccessScope('I:/Games/MyGameBackup/secrets.txt')).toBeDefined()
   })
@@ -148,8 +155,8 @@ describe('拒绝时说的话', () => {
       Array.from({ length: 12 }, (_, i) => ({ projectPath: `I:/Games/P${i}` }))
     )
     const said = (await assertInAccessScope('D:/x'))!
-    // 12 个工程 + 素材库 + 技能目录 + 场景截图
-    expect(said).toContain('等 15 个位置')
+    // 12 个工程 + 素材库 + 技能目录 + 场景截图 + 参考板的两个图片目录
+    expect(said).toContain('等 17 个位置')
     expect(said).not.toContain('I:/Games/P11')
   })
 })

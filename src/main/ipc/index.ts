@@ -8,6 +8,7 @@ import { registerShellIPC } from './shell'
 import { registerPathIPC } from './path'
 import { registerAgentV3IPC } from './agentV3'
 import { registerAgentBrowserIPC } from './agentBrowser'
+import { registerReferenceClip } from '../services/referenceClip'
 import { registerUpdaterIPC } from './updater'
 import { registerCliIPC } from './cli'
 import { registerObjectStorageIPC } from './objectStorage'
@@ -84,6 +85,7 @@ export function registerAllIPC(setAppIconTheme: SetAppIconTheme): void {
   registerAgentV3IPC()
   // Agent 浏览器的界面通道（嵌入模式的面板位置 / 关闭）
   registerAgentBrowserIPC()
+  registerReferenceClip()
 
   // 注册更新相关IPC
   registerUpdaterIPC()

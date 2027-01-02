@@ -1,13 +1,16 @@
 import Database from 'better-sqlite3'
+import sharp from 'sharp'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { it, describe, expect, beforeEach, afterEach, vi } from 'vitest'
 import { initAssetDataModel } from '../sqliteDataBase/models/assetData'
 import { initAssetFolderModel } from '../sqliteDataBase/models/assetFolder'
 import { referenceWorkspace } from './referenceWorkspace'
 
+const vision = vi.hoisted(() => vi.fn())
 vi.mock('electron', () => ({ app: {} }))
+vi.mock('../services/configuredImageAnalysis', () => ({ analyzeImageWithConfiguredModel: vision }))
 vi.mock('../services/webSearch', () => ({ searchWeb: vi.fn() }))
 let root: string
 let db: Database.Database
@@ -22,6 +25,7 @@ vi.mock('../sqliteDataBase/VaultManager', () => ({
   }
 }))
 beforeEach(async () => {
+  vision.mockReset()
   root = await mkdtemp(join(tmpdir(), 'ref-board-'))
   db = new Database(':memory:')
   initAssetFolderModel(db)
@@ -41,28 +45,114 @@ const video = {
   end: 5.4
 }
 
+async function picture(color: string): Promise<Buffer> {
+  return sharp({ create: { width: 400, height: 200, channels: 3, background: color } })
+    .png()
+    .toBuffer()
+}
+
+describe('粘贴和找相似', () => {
+  it('粘贴的截图存进参考板自己的文件夹，能随参考板一起存盘', async () => {
+    const { items } = await referenceWorkspace(root, {
+      action: 'paste',
+      data: new Uint8Array(await picture('red'))
+    })
+    expect(items![0]).toMatchObject({ origin: 'local', kind: 'image' })
+    expect(items![0].source.startsWith(join(root, 'pasted'))).toBe(true)
+    const layout = { [items![0].id]: { x: 1, y: 2, w: 300, ratio: 2 } }
+    const workspace = { current: 'one', boards: [{ id: 'one', title: '', items, layout }] }
+    await referenceWorkspace(root, { action: 'save', workspace })
+    expect(await referenceWorkspace(root, { action: 'load' })).toEqual({ workspace })
+  })
+  it('透明底的图标存下来还是透明底', async () => {
+    const icon = await sharp({
+      create: { width: 64, height: 64, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } }
+    })
+      .png()
+      .toBuffer()
+    const { items } = await referenceWorkspace(root, {
+      action: 'paste',
+      data: new Uint8Array(icon)
+    })
+    expect(items![0].source).toMatch(/\.png$/)
+    expect((await sharp(items![0].source).stats()).isOpaque).toBe(false)
+  })
+  it('粘贴进来的不是图片就报错，不留下文件', async () => {
+    await expect(
+      referenceWorkspace(root, { action: 'paste', data: new Uint8Array([1, 2, 3]) })
+    ).rejects.toThrow()
+  })
+  it('几张图拼成一张去看，只看框选的部分，回答整理成搜索词', async () => {
+    const file = join(root, 'a.png')
+    await writeFile(file, await picture('red'))
+    const own = { origin: 'local', kind: 'image', title: 'A', source: file }
+    vision.mockResolvedValueOnce({ content: '\n「机甲 机库 冷光」\n说明' })
+    const region = { x: 0, y: 0, width: 50, height: 100 }
+    expect(
+      await referenceWorkspace(root, {
+        action: 'similar',
+        items: [
+          { ...own, id: '1', region, uses: ['light'] },
+          { ...own, id: '2', uses: [] },
+          { ...own, id: '3', source: join(root, 'gone.png'), uses: [] }
+        ]
+      })
+    ).toEqual({ query: '机甲 机库 冷光' })
+    expect(vision).toHaveBeenCalledOnce()
+    const sent = vision.mock.calls[0][0]
+    expect(sent.prompt).toContain('光影')
+    const { width, height } = await sharp(Buffer.from(sent.imageData, 'base64')).metadata()
+    expect([width, height]).toEqual([1280, 640])
+  })
+  it('没有可看的图、没配看图模型，各说各的原因', async () => {
+    const gone = {
+      id: '1',
+      origin: 'local',
+      kind: 'image',
+      title: 'A',
+      source: join(root, 'x.png')
+    }
+    const ask = (source: string): Promise<unknown> =>
+      referenceWorkspace(root, { action: 'similar', items: [{ ...gone, source, uses: [] }] })
+    expect(await ask(gone.source)).toEqual({ issue: 'noPicture' })
+    const file = join(root, 'a.png')
+    await writeFile(file, await picture('red'))
+    vision.mockResolvedValueOnce(undefined)
+    expect(await ask(file)).toEqual({ issue: 'noVision' })
+  })
+})
+
 describe('打开存下来的参考板', () => {
+  const name = 'a'.repeat(64)
   const open = async (items: unknown[]): ReturnType<typeof referenceWorkspace> => {
     const workspace = { current: 'one', boards: [{ id: 'one', title: '机库', items }] }
+    await mkdir(root, { recursive: true })
     await writeFile(join(root, 'workspace.json'), JSON.stringify(workspace))
     return referenceWorkspace(root, { action: 'load' })
   }
+  const old = 'D:\\old user\\reference-boards\\'
 
-  it('换了电脑、数据目录变了也打得开，预览图认到现在的目录', async () => {
-    const name = 'a'.repeat(64) + '.jpg'
+  it('换了电脑、数据目录变了也打得开，图认到现在的目录', async () => {
+    const web = {
+      id: 'a',
+      title: 'A',
+      kind: 'image',
+      origin: 'web',
+      source: 'https://example.com/a',
+      preview: `${old}previews\\${name}.jpg`
+    }
+    const pasted = { ...web, id: 'b', origin: 'local', preview: undefined }
     const { workspace, skipped } = await open([
-      {
-        id: 'a',
-        title: 'A',
-        kind: 'image',
-        origin: 'web',
-        source: 'https://example.com/a',
-        preview: 'D:\\old user\\reference-boards\\previews\\' + name
-      }
+      web,
+      { ...pasted, source: `${old}pasted\\${name}.png` },
+      { ...pasted, id: 'c', source: 'D:\\art\\c.png' }
     ])
     expect(skipped).toBeUndefined()
-    expect(workspace!.boards[0].items[0].preview).toBe(join(root, 'previews', name))
-    expect(await referenceWorkspace(root, { action: 'save', workspace })).toEqual({})
+    const [first, second, third] = workspace!.boards[0].items
+    expect(first.preview).toBe(join(root, 'previews', name + '.jpg'))
+    expect(second.source).toBe(join(root, 'pasted', name + '.png'))
+    expect(third.source).toBe('D:\\art\\c.png')
+    await referenceWorkspace(root, { action: 'save', workspace })
   })
   it('坏掉的一项不连累别的，原件先备份', async () => {
     const { workspace, skipped } = await open([video, { ...video, id: 'x', source: 'file:///a' }])
@@ -74,14 +164,32 @@ describe('打开存下来的参考板', () => {
     expect((await referenceWorkspace(root, { action: 'load' })).skipped).toBeUndefined()
     expect((await readdir(root)).filter((file) => file.endsWith('.bak'))).toHaveLength(1)
   })
-  it('mkv 视频存得下', async () => {
-    const clip = { id: 'c', title: '', kind: 'video', origin: 'local', source: 'C:\\clip.mkv' }
-    const workspace = { current: 'one', boards: [{ id: 'one', title: '', items: [clip] }] }
+  it('mkv 视频、用了很多张参考的生成结果都存得下', async () => {
+    const made = {
+      id: 'made',
+      title: '',
+      kind: 'image',
+      origin: 'aigc',
+      source: 'C:\\made.png',
+      from: Array.from({ length: 40 }, (_, n) => 'i' + n)
+    }
+    const clip = { ...made, id: 'clip', kind: 'video', origin: 'local', source: 'C:\\clip.mkv' }
+    const workspace = { current: 'one', boards: [{ id: 'one', title: '', items: [made, clip] }] }
     expect(await referenceWorkspace(root, { action: 'save', workspace })).toEqual({})
   })
 })
 
 describe('personal reference boards', () => {
+  it('连着存两份，留下的是后发来的那份', async () => {
+    const save = (title: string, count: number): Promise<unknown> => {
+      const items = Array.from({ length: count }, (_, n) => ({ ...video, id: 'v' + n }))
+      const workspace = { current: 'one', boards: [{ id: 'one', title, items }] }
+      return referenceWorkspace(root, { action: 'save', workspace })
+    }
+    await Promise.all([save('旧', 300), save('新', 1)])
+    const { workspace } = await referenceWorkspace(root, { action: 'load' })
+    expect(workspace!.boards[0].title).toBe('新')
+  })
   it('restores clip metadata and never stores unsafe content, without blocking the other items', async () => {
     expect(await referenceWorkspace(root, { action: 'load' })).toEqual({})
     const board = {

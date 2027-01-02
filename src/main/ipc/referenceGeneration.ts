@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, realpath, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, extname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import type { WebContents } from 'electron'
@@ -18,12 +18,13 @@ import {
 } from '../../shared/referenceGeneration'
 import { referenceMedia } from '../../shared/referencePlayback'
 import { relayImageSpec } from '../../shared/relayImageModels'
-import { relayVideoSpec } from '../ai/relayVideoModels'
+import { relayImageExtensions, relayVideoSpec } from '../ai/relayVideoModels'
 import { readSettings } from '../ai/store'
 import { listImageModels, pickImageModel } from '../agent-v3/tools/aigc/imageModels'
 import { listVideoModels, pickVideoModel } from '../agent-v3/tools/aigc/videoModels'
 import { assertPathAllowed } from '../agent-v3/tools/builtin/pathBoundary'
 import { pendingReferenceBoard } from '../services/referenceSession'
+import { isPlainFile } from '../utils/mediaPath'
 import { getSharp } from '../utils/sharpLoader'
 import { findFFmpeg } from '../services/ffmpegPath'
 
@@ -129,15 +130,18 @@ async function listModels(): Promise<GenerationModel[]> {
 
 class InputError extends Error {}
 async function localFile(path: string): Promise<string> {
-  const canonical = await realpath(path).catch(() => undefined)
-  if (
-    !canonical ||
-    canonical !== resolve(path) ||
-    assertPathAllowed(canonical) ||
-    !(await stat(canonical)).isFile()
-  )
-    throw new InputError('missingFile')
-  return canonical
+  if (!(await isPlainFile(path)) || assertPathAllowed(path)) throw new InputError('missingFile')
+  const real = await realpath(path).catch(() => undefined)
+  if (!real || assertPathAllowed(real)) throw new InputError('missingFile')
+  return resolve(path)
+}
+
+/** 本机文件按用户设的「文件访问范围」核对。用户在这次对话里附上的图不受限 */
+async function checkScope(path: string, sessionId?: string): Promise<void> {
+  const { assertInAccessScope } = await import('../agent-v3/tools/builtin/accessScope')
+  if (!(await assertInAccessScope(path))) return
+  const { isSessionAttachment } = await import('../agent-v3/core/promptAttachments')
+  if (!(await isSessionAttachment(sessionId, path))) throw new InputError('scope')
 }
 
 async function prepare(
@@ -145,13 +149,18 @@ async function prepare(
   task: GenerationTask,
   index: number,
   dir: string,
+  /** 模型直接收的图片格式，别的先转成 PNG */
+  formats: string[],
   signal: AbortSignal
 ): Promise<{ kind: 'image' | 'video'; path: string }> {
   const { region, start, end } = task.refs[index]
   if (entry.kind === 'image') {
     const path = await localFile(entry.origin === 'web' ? (entry.preview ?? '') : entry.source)
+    // 网图存在参考板自己的目录里，不用查
+    if (task.kind === 'video' && entry.origin !== 'web') await checkScope(path, task.sessionId)
     const sharp = await getSharp()
-    const input = sharp(path, { limitInputPixels: 80_000_000 })
+    // 直接给路径的话，sharp 会一直占着 WebP 原文件，用户删不掉
+    const input = sharp(await readFile(path), { limitInputPixels: 80_000_000 })
     const info = await input.metadata().catch(() => undefined)
     if (
       !info?.width ||
@@ -159,11 +168,12 @@ async function prepare(
       !['jpeg', 'png', 'webp', 'gif', 'heif', 'bmp'].includes(info.format)
     )
       throw new InputError('missingFile')
-    if (!region && ['png', 'jpeg', 'webp'].includes(info.format)) return { kind: 'image', path }
-    if (task.kind === 'video' && entry.origin !== 'web') {
-      const { assertInAccessScope } = await import('../agent-v3/tools/builtin/accessScope')
-      if (await assertInAccessScope(path)) throw new InputError('missingFile')
-    }
+    if (
+      !region &&
+      formats.includes('.' + info.format) &&
+      formats.includes(extname(path).toLowerCase())
+    )
+      return { kind: 'image', path }
     const target = join(dir, index + '.png')
     const pipeline = input.rotate()
     if (region) {
@@ -194,11 +204,10 @@ async function prepare(
     return { kind: 'video', path: media.url }
   }
   const file = await localFile(entry.source)
+  await checkScope(file, task.sessionId)
   const frame = task.kind === 'image'
   if (!frame && start == null && end == null && /\.(mp4|mov)$/i.test(file))
     return { kind: 'video', path: file }
-  const { assertInAccessScope } = await import('../agent-v3/tools/builtin/accessScope')
-  if (await assertInAccessScope(file)) throw new InputError('missingFile')
   const ffmpeg = await findFFmpeg()
   if (!ffmpeg) throw new InputError('ffmpeg')
   const target = join(dir, index + (frame ? '.png' : '.mp4'))
@@ -247,6 +256,33 @@ type Sender = Pick<WebContents, 'id' | 'send' | 'isDestroyed'>
 type Retry = { task: GenerationTask; token: string }
 const recoveries = new Map<string, Retry>()
 const running = new Map<string, { key: string; controller: AbortController }>()
+/** 提交后查不到、等太久：任务多半还在跑，稍后能取 */
+const WAITING = [
+  'VideoInterruptedError',
+  'VideoTimeoutError',
+  'PlanTaskInterruptedError',
+  'PlanTaskTimeoutError'
+]
+/** 任务已经有了结论，再取也没有结果 */
+function settled(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  return (
+    ['VideoJobFailedError', 'PlanTaskFailedError'].includes(error.name) ||
+    (error.name === 'PlanTaskCancelledError' && (error as { settled?: boolean }).settled === true)
+  )
+}
+/** 工具的报错是写给模型的，界面上只用它的种类和最初的原因 */
+function explain(error: unknown): { issue: string; reason?: string } {
+  if (error instanceof InputError) return { issue: error.message }
+  const origin = error instanceof Error && error.cause instanceof Error ? error.cause : error
+  if (!(origin instanceof Error)) return { issue: 'failed' }
+  if (WAITING.includes(origin.name)) return { issue: 'waiting' }
+  if (origin.name === 'ReferenceImageError') return { issue: 'missingFile' }
+  const { issue = 'failed' } = origin as { issue?: string }
+  return ['failed', 'rejected'].includes(issue)
+    ? { issue, reason: readable(origin.message) }
+    : { issue }
+}
 const readable = (value: string): string =>
   value
     .replace(/https?:\/\/\S+/gi, '[URL]')
@@ -270,15 +306,15 @@ export async function handleGeneration(
   if (!task) return { issue: 'expired' }
   const key = JSON.stringify([task.sessionId, task.boardId])
   if (running.has(jobKey) || [...running.values()].some((job) => job.key === key))
-    return { issue: 'busy' }
+    return { issue: 'busy', resumable: recoveries.has(jobKey) }
   const controller = new AbortController()
   const signal = controller.signal
   running.set(jobKey, { key, controller })
   let dir: string | undefined
-  const report = (result: { content: { type: string; text?: string }[] }): void => {
-    const note = result.content.find((c) => c.type === 'text')?.text
+  const onProgress = (status: string): void => {
+    const note = /\d+(?:\.\d+)?%/.exec(status)?.[0]
     if (note && !sender.isDestroyed() && !signal.aborted)
-      sender.send('agent-v3:reference-progress', { id: task.id, note: readable(note) })
+      sender.send('agent-v3:reference-progress', { id: task.id, note })
   }
   try {
     const pending = task.sessionId ? pendingReferenceBoard(task.sessionId, task.boardId) : undefined
@@ -287,13 +323,13 @@ export async function handleGeneration(
       : (await load())?.boards.find((b) => b.id === task.boardId)
     if (!board) return { issue: 'expired' }
     const limit = pending ? 16 : 300
-    if (board.items.length >= limit) return { issue: 'full' }
+    if (board.items.length >= limit) return { issue: 'full', resumable: recoveries.has(jobKey) }
     const selector = task.providerId + ':' + task.modelId
     let paths: string[] = []
     let modelLabel = selector
     let partial = false
     let videoParams: Record<string, unknown> | undefined
-    const derivatives = new Set<string>()
+    const checked = new Set<string>()
     if (!resume) {
       const model = (await listModels()).find(
         (m) =>
@@ -317,12 +353,15 @@ export async function handleGeneration(
       const problem = generationIssue(model, refs, task.mode)
       if (problem) return { issue: problem }
       if (refs.length > 0) dir = await mkdtemp(join(tmpdir(), 'gdbox-refs-'))
+      const provider = (await readSettings()).providers.find((p) => p.id === task.providerId)
+      const formats = relayImageExtensions(
+        provider?.videoApi === 'relay-video' ? task.modelId : undefined
+      )
       const inputs: Awaited<ReturnType<typeof prepare>>[] = []
       for (const [index, entry] of refs.entries()) {
         signal.throwIfAborted()
-        const input = await prepare(entry, task, index, dir!, signal)
-        if (input.path === join(dir!, index + '.png') || input.path === join(dir!, index + '.mp4'))
-          derivatives.add(input.path)
+        const input = await prepare(entry, task, index, dir!, formats, signal)
+        checked.add(input.path)
         inputs.push(input)
       }
       signal.throwIfAborted()
@@ -338,8 +377,7 @@ export async function handleGeneration(
             count: 1,
             aspect_ratio: task.ratio
           },
-          signal,
-          report
+          signal
         )
         paths = result.details.image_paths
         partial = !!result.details.save_error || result.details.count > paths.length
@@ -359,15 +397,14 @@ export async function handleGeneration(
     }
     if (task.kind === 'video') {
       const { createGenerateVideoTool } = await import('../agent-v3/tools/aigc/generateVideo')
-      const result = await createGenerateVideoTool((token) => {
-        recoveries.set(jobKey, { task, token })
-        if (recoveries.size > 100) recoveries.delete(recoveries.keys().next().value!)
-      }, derivatives).execute(
-        task.id,
-        resume ? { resume_job_id: resume.token } : videoParams,
-        signal,
-        report
-      )
+      const result = await createGenerateVideoTool({
+        onSubmitted: (token) => {
+          recoveries.set(jobKey, { task, token })
+          if (recoveries.size > 100) recoveries.delete(recoveries.keys().next().value!)
+        },
+        onProgress,
+        checked
+      }).execute(task.id, resume ? { resume_job_id: resume.token } : videoParams, signal)
       if (result.details.video_path) paths = [result.details.video_path]
       else recoveries.set(jobKey, { task, token: result.details.job_id })
     }
@@ -402,11 +439,10 @@ export async function handleGeneration(
     recoveries.delete(jobKey)
     return { items, issue: partial ? 'partial' : undefined }
   } catch (err) {
-    const issue = signal.aborted ? 'stopped' : err instanceof InputError ? err.message : 'failed'
+    if (settled(err instanceof Error ? err.cause : undefined)) recoveries.delete(jobKey)
     return {
-      issue,
-      resumable: recoveries.has(jobKey),
-      reason: issue === 'failed' && err instanceof Error ? readable(err.message) : undefined
+      ...(signal.aborted ? { issue: 'stopped' } : explain(err)),
+      resumable: recoveries.has(jobKey)
     }
   } finally {
     running.delete(jobKey)

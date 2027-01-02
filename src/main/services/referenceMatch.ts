@@ -9,7 +9,7 @@
  * 用的是搜索站给的小图，选出来的才去下原图。没配判定模型、判不了、超时，一律保持原来的顺序。
  */
 import { randomUUID } from 'node:crypto'
-import { judge, judgeSeesImages, type JudgeQuestion } from '../ai/judge'
+import { judge, judgeSeesImages, type JudgeQuestion, type JudgeResult } from '../ai/judge'
 import { getSharp } from '../utils/sharpLoader'
 import { logger } from './logger'
 import type { WebSearchItem } from './webSearch'
@@ -18,6 +18,8 @@ import type { WebSearchItem } from './webSearch'
 export const MATCH_POOL = 40
 const WORKERS = 10
 const DEADLINE_MS = 12_000
+/** 正常一张不到两秒。个别卡住的放弃，不让所有人等到总时限 */
+const ITEM_MS = 4_000
 const MAX_REQUIREMENTS = 6
 
 /** 判定接口要求每边 280～1568 像素 */
@@ -43,12 +45,12 @@ export function splitRequirements(query: string): string[] {
   return [...parts.slice(0, MAX_REQUIREMENTS - 1), parts.slice(MAX_REQUIREMENTS - 1).join(' ')]
 }
 
-async function toJudgeImage(bytes: Buffer): Promise<string> {
+export async function toJudgeImage(bytes: Buffer, side = TARGET_SIDE): Promise<string> {
   const sharp = await getSharp()
   const { data, info } = await sharp(bytes, { limitInputPixels: 40_000_000 })
     .rotate()
     .flatten({ background: '#fff' })
-    .resize(TARGET_SIDE, TARGET_SIDE, { fit: 'inside' })
+    .resize(side, side, { fit: 'inside' })
     .toBuffer({ resolveWithObject: true })
   // 特别长或特别扁的图补边到最小尺寸，不拉伸
   const right = Math.max(0, MIN_SIDE - info.width)
@@ -60,15 +62,36 @@ async function toJudgeImage(bytes: Buffer): Promise<string> {
   return jpeg.toString('base64')
 }
 
+/**
+ * 这张图是怎么来的，和别的问题放在同一次请求里问。
+ *
+ * 要给出别的选项让它选。只问「有没有 AI 的痕迹」，大半电影截图和实拍夜景也会被说成有。
+ * 2027-01-02 用来历清楚的图试过：AI 图认出约九成；真人作品一般误标不到 1%，但虚幻里做的
+ * 霓虹夜景会有一成左右。所以只标「疑似」、收集时往后排，不能据此丢图。
+ */
+export const MADE_BY: JudgeQuestion = {
+  type: 'choice',
+  instructions: 'How was `photo` most likely made?',
+  criteria: {
+    ai: 'Made by an AI image generator',
+    camera: 'Photographed or filmed with a camera',
+    game: 'A screenshot of a video game or software',
+    artist: 'Painted, drawn or 3D-rendered by a human artist'
+  }
+}
+export function madeByAi(answer: JudgeResult['answers'][string] | undefined): boolean {
+  return answer?.type === 'choice' && answer.choice === 'ai'
+}
+
 /** 一张图满足全部条件的把握，0～1。判不了回 null */
 async function scoreImage(
   requirements: string[],
   bytes: Buffer,
   signal: AbortSignal,
   onError: (error: unknown) => void
-): Promise<number | null> {
+): Promise<{ score: number; ai: boolean } | null> {
   const photo = randomUUID()
-  const questions = Object.fromEntries(
+  const conditions = Object.fromEntries(
     requirements.map((_, index): [string, JudgeQuestion] => [
       `r${index}`,
       {
@@ -78,6 +101,7 @@ async function scoreImage(
       }
     ])
   )
+  const questions = { ...conditions, made: MADE_BY }
   const result = await judge({ requirements, photo }, questions, {
     assets: {
       [photo]: { type: 'image', format: 'jpg', data_base64: await toJudgeImage(bytes) }
@@ -87,12 +111,12 @@ async function scoreImage(
   })
   if (!result) return null
   let score = 1
-  for (const id of Object.keys(questions)) {
+  for (const id of Object.keys(conditions)) {
     const answer = result.answers[id]
     if (answer?.type !== 'noul') return null
     score *= answer.noul
   }
-  return score
+  return { score, ai: madeByAi(result.answers.made) }
 }
 
 export const referenceMatcher = {
@@ -120,12 +144,15 @@ export const referenceMatcher = {
         // 最后一个是搜索站自己的小图，比作品站的原图快，也不会防盗链
         const link = item.previews?.at(-1)
         if (!link) continue
-        const bytes = await load(link, stop).catch(() => undefined)
+        const own = AbortSignal.any([stop, AbortSignal.timeout(ITEM_MS)])
+        const bytes = await load(link, own).catch(() => undefined)
         if (!bytes) continue
-        const score = await scoreImage(requirements, bytes, stop, (error) => {
+        const verdict = await scoreImage(requirements, bytes, own, (error) => {
           failure ??= error
         }).catch(() => null)
-        if (score !== null) scores.set(item, score)
+        if (!verdict) continue
+        scores.set(item, verdict.score)
+        if (verdict.ai) item.suspectAi = true
       }
     }
     await Promise.all(Array.from({ length: Math.min(WORKERS, items.length) }, work))

@@ -129,7 +129,9 @@ export function registerAgentBrowserIPC(): void {
     try {
       if (!sessionId) throw new Error('Missing browser session ID')
       const browser = getSessionBrowser(validSessionId(sessionId))
-      const page = await browser.open(normalizeBrowserAddress(address))
+      const page = await browser.open(
+        normalizeBrowserAddress(address, (query) => browser.searchAddress(query))
+      )
       return { success: true, data: { url: page.url } }
     } catch (error) {
       return failure({ url: '' }, error)

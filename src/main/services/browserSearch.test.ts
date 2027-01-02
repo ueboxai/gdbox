@@ -42,6 +42,8 @@ let plan: Record<string, EnginePlan> = {}
  */
 let planByQuery: Record<string, EnginePlan> = {}
 let created: FakeWin[] = []
+/** 打不开的网站 */
+let unreachable = /(?!)/
 
 class FakeBrowserWindow {
   webContents: Record<string, unknown>
@@ -60,14 +62,18 @@ class FakeBrowserWindow {
       },
       loadURL: async (url: string) => {
         this.state.loaded.push(url)
+        if (unreachable.test(url)) throw new Error('ERR_CONNECTION_RESET')
       },
+      stop: () => undefined,
       executeJavaScript: async (script: string) => {
         // **读的是「此刻窗口里是哪一页」**，和真实情况一致 —— 别人把页面导航走了，
         // 这里就会读到别人的东西
         const current = this.state.loaded.at(-1) ?? ''
-        const engine = current.includes('bing.com') ? 'bing' : 'duckduckgo'
+        const engine = /bing|google/.exec(new URL(current).hostname)?.[0] ?? 'duckduckgo'
         const query = new URL(current).searchParams.get('q') ?? ''
-        const here = planByQuery[query] ?? plan[engine] ?? { results: [], bodyText: '' }
+        const here = planByQuery[`${engine} ${query}`] ??
+          planByQuery[query] ??
+          plan[engine] ?? { results: [], bodyText: '' }
         return script.includes('document.body.innerText') ? here.bodyText : here.results
       }
     }
@@ -86,7 +92,14 @@ vi.mock('electron', () => ({
     getName: () => 'GDBox'
   },
   BrowserWindow: FakeBrowserWindow,
-  session: { fromPartition: (name: string) => ({ partition: name }) }
+  session: {
+    fromPartition: (name: string) => ({
+      partition: name,
+      fetch: async (url: string) => {
+        if (unreachable.test(url)) throw new Error('ERR_CONNECTION_RESET')
+      }
+    })
+  }
 }))
 
 const { searchViaBrowser, closeSearchBrowser } = await import('./browserSearch')
@@ -104,12 +117,22 @@ const RESULTS = [
   }
 ]
 
+/** 某个站搜出来的几张图 */
+const hits = (name: string, count: number): Record<string, unknown>[] =>
+  Array.from({ length: count }, (_, n) => ({
+    title: name,
+    url: `https://www.${name}.com/${n}`,
+    snippet: '',
+    previews: [`https://img.com/${name}-${n}.jpg`]
+  }))
+
 /** 测试里把等待压到几十毫秒，不然每个「没结果」的用例都要空等 8 秒 */
 const FAST = { resultTimeoutMs: 60 }
 
 beforeEach(() => {
   plan = {}
   planByQuery = {}
+  unreachable = /(?!)/
   created = []
   closeSearchBrowser()
   vi.useRealTimers()
@@ -206,6 +229,174 @@ describe('searchViaBrowser', () => {
     const found = await searchViaBrowser('雨夜港口', 2, { ...FAST, media: 'image' })
     expect(found.engine).toBe('bing-images')
     expect(created[0].loaded).toHaveLength(2)
+  })
+
+  it('找参考图时把作品站的图掺进来：英文站用英文词，同一张只留一次，没搜成的站跳过', async () => {
+    const shared = { ...hits('huaban', 1)[0], previews: ['https://img.com/all-0.jpg'] }
+    planByQuery = {
+      机甲: { results: hits('all', 3), bodyText: '' },
+      'mecha site:artstation.com': { results: hits('artstation', 4), bodyText: '' },
+      '机甲 site:huaban.com': { results: [shared, ...hits('huaban', 1)], bodyText: '' }
+    }
+    const found = await searchViaBrowser('机甲', 40, {
+      ...FAST,
+      media: 'image',
+      artSites: { english: Promise.resolve('mecha') }
+    })
+    expect(found.items?.map((item) => item.title)).toEqual([
+      'artstation',
+      'all',
+      'artstation',
+      'artstation',
+      'all',
+      'huaban',
+      'artstation',
+      'all'
+    ])
+    const asked = created[0].loaded.map((url) => new URL(url).searchParams.get('q'))
+    expect(asked).toContain('mecha site:pinterest.com')
+    expect(asked).toContain('机甲 site:zcool.com.cn')
+  })
+
+  const artSites = { english: Promise.resolve(undefined) }
+  /** 打开过的页面，写成「搜索站 搜索词」 */
+  const visits = (): string[] =>
+    created[0].loaded.map((url) => {
+      const { hostname, searchParams } = new URL(url)
+      return `${hostname.replace(/^www\.|\.com$/g, '')} ${searchParams.get('q')}`
+    })
+
+  it('要求人机验证的搜索站不再用它搜别的站', async () => {
+    plan = {
+      bing: { results: [], bodyText: 'Please solve the captcha to continue' },
+      google: { results: [], bodyText: '检测到您的计算机网络中存在异常流量' }
+    }
+    planByQuery = { 机甲: { results: RESULTS, bodyText: '' } }
+    await searchViaBrowser('机甲', 40, { ...FAST, media: 'image', artSites })
+    const sites = visits().filter((visit) => visit.includes('site:'))
+    expect(sites.filter((visit) => visit.startsWith('bing'))).toHaveLength(1)
+    expect(sites.filter((visit) => visit.startsWith('google'))).toHaveLength(1)
+    expect(sites.filter((visit) => visit.startsWith('duckduckgo'))).toHaveLength(4)
+  })
+
+  it('搜索站没按站点筛选时换一家，之后先用筛得准的', async () => {
+    plan = {
+      bing: { results: [...hits('all', 5), ...hits('artstation', 1)], bodyText: '' },
+      duckduckgo: { results: hits('artstation', 20), bodyText: '' }
+    }
+    const search = (word: string): ReturnType<typeof searchViaBrowser> =>
+      searchViaBrowser(word, 40, { ...FAST, media: 'image', site: 'artstation.com' })
+    const first = await search('mecha')
+    expect(first.engine).toBe('duckduckgo-images')
+    expect(first.items).toHaveLength(20)
+    await search('castle')
+    expect(visits()).toEqual([
+      'bing mecha site:artstation.com',
+      'duckduckgo mecha site:artstation.com',
+      'duckduckgo castle site:artstation.com'
+    ])
+  })
+
+  it('给得太少就接着问下一家，下次先用给得多的那家', async () => {
+    plan = {
+      duckduckgo: { results: hits('film-grab', 2), bodyText: '' },
+      google: { results: hits('film-grab', 20), bodyText: '' }
+    }
+    const search = (word: string): ReturnType<typeof searchViaBrowser> =>
+      searchViaBrowser(word, 40, { ...FAST, media: 'image', site: 'film-grab.com' })
+    const found = await search('alien')
+    expect(found.engine).toBe('google-images')
+    // 两家都有的只留一张
+    expect(found.items).toHaveLength(20)
+    const before = visits().length
+    await search('heat')
+    expect(visits().slice(before)).toEqual(['google heat site:film-grab.com'])
+  })
+
+  it('别家都用不了时，仍然交出没筛选的结果里属于这个站的图', async () => {
+    plan = { bing: { results: [...hits('all', 5), ...hits('artstation', 1)], bodyText: '' } }
+    for (const word of ['mecha', 'castle']) {
+      const found = await searchViaBrowser(word, 40, {
+        ...FAST,
+        media: 'image',
+        site: 'artstation.com'
+      })
+      expect(found.items?.map((item) => item.title)).toEqual(['artstation'])
+    }
+    plan = { bing: { results: hits('notartstation', 5), bodyText: '' } }
+    const none = await searchViaBrowser('mecha', 40, {
+      ...FAST,
+      media: 'image',
+      site: 'artstation.com'
+    })
+    expect(none.success).toBe(false)
+    expect(none.error).toContain('没有按站点筛选')
+  })
+
+  it('打不开的搜索站不去等，用打得开的那家', async () => {
+    unreachable = /duckduckgo|google/
+    plan = { bing: { results: [...hits('all', 5), ...hits('artstation', 1)], bodyText: '' } }
+    for (const word of ['mecha', 'castle']) {
+      const found = await searchViaBrowser(word, 40, {
+        ...FAST,
+        media: 'image',
+        site: 'artstation.com'
+      })
+      expect(found.items).toHaveLength(1)
+    }
+    expect(visits()).toEqual(['bing mecha site:artstation.com', 'bing castle site:artstation.com'])
+  })
+
+  it('必应一时打不开，下次照样去问；别的站过一会儿再试', async () => {
+    const search = (word: string): ReturnType<typeof searchViaBrowser> =>
+      searchViaBrowser(word, 40, { ...FAST, media: 'image', site: 'artstation.com' })
+    unreachable = /./
+    expect((await search('mecha')).success).toBe(false)
+    unreachable = /duckduckgo|google/
+    plan = {
+      bing: { results: hits('artstation', 1), bodyText: '' },
+      google: { results: hits('artstation', 20), bodyText: '' }
+    }
+    expect((await search('castle')).engine).toBe('bing-images')
+
+    unreachable = /(?!)/
+    expect((await search('ship')).engine).toBe('bing-images')
+    const real = Date.now
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => real() + 3 * 60_000)
+    try {
+      expect((await search('tank')).engine).toBe('google-images')
+    } finally {
+      now.mockRestore()
+    }
+  })
+
+  it('新窗口里必应第一次没结果，按站点找图也重开一次', async () => {
+    unreachable = /duckduckgo|google/
+    planByQuery = {
+      'mecha site:artstation.com': {
+        get results() {
+          return created[0].loaded.length > 1 ? hits('artstation', 3) : []
+        },
+        bodyText: ''
+      }
+    }
+    const options = { ...FAST, media: 'image' as const, site: 'artstation.com' }
+    expect((await searchViaBrowser('mecha', 40, options)).items).toHaveLength(3)
+    // 出过结果以后，没有就是没有
+    await searchViaBrowser('castle', 40, options)
+    expect(visits().filter((visit) => visit.includes('castle'))).toHaveLength(1)
+  })
+
+  it('搜索词里写了站点也按站点找图，没找到再搜网页', async () => {
+    plan = { google: { results: hits('film-grab', 2), bodyText: '' } }
+    const found = await searchViaBrowser('site:film-grab.com blade runner', 8, {
+      ...FAST,
+      media: 'image'
+    })
+    expect(found.engine).toBe('google-images')
+    plan = { duckduckgo: { results: hits('other', 2), bodyText: '' } }
+    const web = await searchViaBrowser('site:film-grab.com alien', 8, { ...FAST, media: 'image' })
+    expect(web.engine).toBe('duckduckgo')
   })
 
   it('第一家就有结果时直接返回，并说明是哪家给的', async () => {

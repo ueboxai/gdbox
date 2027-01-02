@@ -318,6 +318,42 @@ describe('visual reference workflow', () => {
     expect(other.content[0]).toMatchObject({ text: expect.stringContaining('未找到') })
   })
 
+  it('排除过的不再带回来，换几批都有位置；选满了也能重新展示', async () => {
+    const files = await Promise.all(
+      Array.from({ length: 40 }, async (_, n) => {
+        const file = join(root, `${n}.png`)
+        await writeFile(file, await media())
+        return { file, reason: 'x' }
+      })
+    )
+    const boards: ReferenceBoard[] = []
+    let keep = 0
+    const { board } = setup(async (req) => {
+      const current = req.questions[0].referenceBoard!
+      boards.push(current)
+      return answer({
+        action: 'replace',
+        note: '',
+        picks: current.items.map(({ id }, n) => ({ ...pick, id, exclude: n >= keep }))
+      })
+    })
+    await board.execute('a', { title: '一', items: files.slice(0, 16) })
+    await board.execute('b', { title: '二', items: files.slice(16, 32) })
+    expect(boards[1].items).toHaveLength(16)
+    expect(boards[1].retained).toEqual([])
+    // 换个编号再拿出来也不行
+    await expect(
+      board.execute('c', { title: '三', items: [{ id: boards[0].items[0].id, reason: 'x' }] })
+    ).rejects.toThrow('排除')
+    keep = 16
+    await board.execute('d', { title: '四', items: files.slice(24, 40) })
+    await expect(board.execute('e', { title: '五', items: files.slice(0, 1) })).rejects.toThrow(
+      '不带 items'
+    )
+    await board.execute('f', { title: '五' })
+    expect(boards.at(-1)!.retained).toHaveLength(16)
+  })
+
   it('reopens a scoped version with remapped IDs, selections, notes and a new local option', async () => {
     const region = { x: 1, y: 2, width: 30, height: 45 }
     const oldImage = join(root, 'original.png')

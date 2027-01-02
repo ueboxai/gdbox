@@ -125,4 +125,25 @@ describe('searchViaSearxng', () => {
     expect(result.success).toBe(false)
     expect(result.error).toContain('ECONNREFUSED')
   })
+
+  it('找图时搜图片分类，只要能直接取到图的', async () => {
+    stub(200, {
+      results: [
+        {
+          title: '雨夜',
+          url: 'https://example.com/a',
+          img_src: '//img.example.com/a.jpg',
+          thumbnail_src: 'https://thumb.example.com/a'
+        },
+        { title: '没有图', url: 'https://example.com/b', thumbnail_src: '/image_proxy?url=b' }
+      ]
+    })
+
+    const result = await searchViaSearxng('http://localhost:8080', '雨夜', 40, 'image')
+
+    expect(lastUrl).toContain('categories=images')
+    expect(result.items).toMatchObject([
+      { previews: ['https://img.example.com/a.jpg', 'https://thumb.example.com/a'] }
+    ])
+  })
 })

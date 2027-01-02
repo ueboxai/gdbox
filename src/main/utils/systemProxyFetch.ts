@@ -15,6 +15,8 @@
  * 局域网里的 ComfyUI、Ollama 会被一起塞进代理；全局模式下直接连不上。
  */
 
+import type { Session } from 'electron'
+
 /** 同一个源的判断缓存多久。代理开关随时可能变，但不值得每个请求都问一遍 */
 const DECISION_TTL_MS = 30 * 1000
 
@@ -89,6 +91,7 @@ export function createProxyAwareFetch(deps: ProxyAwareFetchDeps): typeof fetch {
 
 /** 装好之后才有：诊断日志问「这个地址这会儿走哪条路」时用 */
 let routeResolver: ((url: string) => Promise<string>) | undefined
+let mainSession: Session | undefined
 
 /**
  * 这个地址这会儿走直连还是系统代理。给诊断日志用，不影响请求本身。
@@ -104,6 +107,16 @@ export async function describeFetchRoute(url: string): Promise<string | undefine
 }
 
 /**
+ * 这个地址要走系统代理时，回用来发请求的会话；直连回 undefined。
+ *
+ * 给自己控制连接和跳转、用不了全局 `fetch` 的地方用。问不出来就当直连，和 `fetch` 一致。
+ */
+export async function proxySessionFor(url: string): Promise<Session | undefined> {
+  const pac = await describeFetchRoute(url).catch(() => undefined)
+  return pac?.startsWith('proxy') ? mainSession : undefined
+}
+
+/**
  * 在 app ready 之后调用一次。
  *
  * 走代理的请求用一个独立的内存会话发：不带默认会话里渲染进程留下的 Cookie，
@@ -112,6 +125,7 @@ export async function describeFetchRoute(url: string): Promise<string | undefine
 export async function installSystemProxyFetch(): Promise<void> {
   const { session } = await import('electron')
   const ses = session.fromPartition('uebox-main-fetch')
+  mainSession = ses
   routeResolver = (url) => ses.resolveProxy(url)
   globalThis.fetch = createProxyAwareFetch({
     directFetch: globalThis.fetch.bind(globalThis),

@@ -25,12 +25,12 @@ function looksLikeAddress(input: string): boolean {
  * 地址栏允许省略协议；所有入口仍遵守同一 URL 策略。
  * 本机路径和 `file://` 地址规整成 `file://`，交给 `open()` 授权（见 `localFiles.ts`）。
  */
-export function normalizeBrowserAddress(value: unknown): string {
+export function normalizeBrowserAddress(value: unknown, search = searchUrl): string {
   if (typeof value !== 'string' || !value.trim()) throw new Error('Invalid browser address')
   const input = value.trim()
   const local = localPathFromAddress(input)
   if (local !== null) return pathToFileURL(local).href
-  if (!looksLikeAddress(input) && !/^[a-z][a-z\d+.-]*:/i.test(input)) return searchUrl(input)
+  if (!looksLikeAddress(input) && !/^[a-z][a-z\d+.-]*:/i.test(input)) return search(input)
   const hasScheme = /^[a-z][a-z\d+.-]*:/i.test(input) && !/^[\w.-]+:\d+(?:[/#?]|$)/.test(input)
   const url = hasScheme ? input : input.startsWith('//') ? `https:${input}` : `https://${input}`
   const checked = checkNavigationUrl(url)

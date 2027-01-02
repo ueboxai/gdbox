@@ -297,6 +297,35 @@ describe('searchWeb', () => {
       expect(browserSearch).not.toHaveBeenCalled()
     })
 
+    it('找图、找视频先用能列出画面的结果页，绑的是只给链接的那几家也一样', async () => {
+      bind('jina-search')
+
+      const result = await searchWeb('虚幻引擎 事件分发器', { media: 'image', limit: 40 })
+
+      expect(result.success).toBe(true)
+      expect(browserSearch).toHaveBeenCalledWith('虚幻引擎 事件分发器', 40, { media: 'image' })
+      expect(calls).toEqual([])
+    })
+
+    it('结果页打不开时，找图退回绑定的那家', async () => {
+      bind('jina-search')
+      stub(RELEVANT)
+      browserSearch.mockResolvedValue({ success: false, error: '打不开' })
+
+      await searchWeb('事件分发器', { media: 'image' })
+
+      expect(calls).toHaveLength(1)
+    })
+
+    it('自建的 SearXNG 找图也不把搜索词发给别家', async () => {
+      bind('searxng', 'web-search', 'http://localhost:8080')
+
+      await searchWeb('机甲 机库', { media: 'image' })
+
+      expect(searxngSearch).toHaveBeenCalled()
+      expect(browserSearch).not.toHaveBeenCalled()
+    })
+
     /** 目录里 Jina 有两条记录（向量化、网页检索），共用同一把 Key */
     it('绑了 Jina 但密钥配在向量化那条上时，仍然能取到', async () => {
       bind('jina-search', 's.jina.ai')

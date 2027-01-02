@@ -1,52 +1,40 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  PhArrowLeft,
-  PhCube,
-  PhFolderOpen,
-  PhMagnifyingGlass,
-  PhPlus,
-  PhSparkle,
-  PhImages
-} from '@phosphor-icons/vue'
-import AppButton from '@renderer/components/AppButton.vue'
-import AppSegmented from '@renderer/components/AppSegmented.vue'
-import ReferenceGenerator from './ReferenceGenerator.vue'
-import { useReferenceGeneration } from '@renderer/store/modules/referenceGeneration'
-import ReferenceBoardCard from '@renderer/views/Assistant/components/ReferenceBoardCard.vue'
-import { useAgentStreamStore } from '@renderer/store/modules/agentStream'
-import { useChatMessagesStore } from '@renderer/store/modules/chatMessages'
-import type { AgentProcessItem } from '@renderer/views/Assistant/components/AgentProcessLog.types'
-import { useReferenceWorkspace } from '@renderer/store/modules/referenceWorkspace'
-import { referenceWorkspaceAPI } from '@renderer/api/referenceWorkspace'
-import { prepareReferenceDraft } from '@renderer/utils/referenceDraft'
 import type { AgentQuestionItem } from '@core/shared/agentQuestion'
 import type {
   ReferenceCandidate,
+  ReferenceClip,
   ReferenceDecision,
-  ReferenceKind
+  ReferenceMark
 } from '@core/shared/referenceBoard'
+import { agentV3API } from '@renderer/api/agentV3'
+import { referenceWorkspaceAPI } from '@renderer/api/referenceWorkspace'
+import AppButton from '@renderer/components/AppButton.vue'
+import { useAgentStreamStore } from '@renderer/store/modules/agentStream'
+import { useChatMessagesStore } from '@renderer/store/modules/chatMessages'
+import { useReferenceFind } from '@renderer/store/modules/referenceFind'
+import { BOARD_LIMIT, useReferenceWorkspace } from '@renderer/store/modules/referenceWorkspace'
+import { message } from '@renderer/utils/messageManager'
+import { prepareReferenceDraft } from '@renderer/utils/referenceDraft'
+import type { AgentProcessItem } from '@renderer/views/Assistant/components/AgentProcessLog.types'
+import BoardCanvas from './BoardCanvas.vue'
+import BoardMenu from './BoardMenu.vue'
+import BoardWeb from './BoardWeb.vue'
 
 const { t } = useI18n()
 const key = 'assistant.referenceBoard.'
 const router = useRouter()
 const route = useRoute()
 const desk = useReferenceWorkspace()
-const generation = useReferenceGeneration()
 const streams = useAgentStreamStore()
 const messages = useChatMessagesStore()
-const query = ref('')
-const kind = ref<ReferenceKind>('image')
-const types = ['image', 'video'] as const
-const input = ref<HTMLInputElement>()
-const busy = ref(false)
-const notice = ref('')
-const collected = ref(false)
-const focused = ref(false)
-const body = ref<HTMLElement>()
-const activeKey = computed(() => desk.chat?.question.toolCallId ?? desk.active.id)
+const find = useReferenceFind()
+const canvas = ref<InstanceType<typeof BoardCanvas>>()
+const pane = ref<InstanceType<typeof BoardWeb>>()
+
+// ---- 对话里等着确认的参考 ----
 interface BoardQuestion {
   sid: string
   q: AgentQuestionItem
@@ -83,75 +71,74 @@ const question = computed(() => {
 watch(
   [() => route.query.call, pending],
   ([call, list]) => {
-    const found = list.find((entry) => entry.q.toolCallId === call)
-    if (found && desk.chat?.question.toolCallId !== call) desk.openQuestion(found.q, found.sid)
-    if (found) void router.replace({ name: 'ReferenceBoard' })
+    const match = list.find((entry) => entry.q.toolCallId === call)
+    if (match && desk.chat?.question.toolCallId !== call) desk.openQuestion(match.q, match.sid)
+    if (match) void router.replace({ name: 'ReferenceBoard' })
   },
   { immediate: true }
 )
-watch(activeKey, () => {
-  focused.value = false
-  notice.value = ''
-  collected.value = false
-  query.value = ''
-})
-watch(focused, () => {
-  if (body.value) body.value.scrollTop = 0
-})
-onMounted(() => void desk.load())
-function clearNotice(): void {
-  desk.skipped = 0
-  collected.value = false
-  notice.value = ''
+function toChat(sid?: string): void {
+  void router.push({ name: 'AssistantWelcome', query: sid ? { sid } : {} })
 }
-async function run(task: () => Promise<void>, error: string): Promise<void> {
-  if (busy.value) return
-  busy.value = true
-  clearNotice()
+async function answer(decision: ReferenceDecision): Promise<void> {
+  const q = question.value
+  if (!q?.sessionId || q.action) return
+  const { answerAgentQuestion } = await import(
+    '@renderer/views/Assistant/composables/agentEventDispatcher'
+  )
+  const sid = desk.chat?.sid
+  answerAgentQuestion(q.sessionId, q.toolCallId, 'accept', [JSON.stringify(decision)])
+  desk.select(desk.active.id)
+  toChat(sid)
+}
+function toAgent(decision: ReferenceDecision, tags: string[]): void {
+  toChat(prepareReferenceDraft(desk.active, decision, tags, t))
+}
+
+// ---- 提示 ----
+interface Notice {
+  text: string
+  label?: string
+  run?: () => void
+}
+const notice = ref<Notice>()
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+function say(text: string, run?: () => void, label = t(key + 'undo')): void {
+  clearTimeout(noticeTimer)
+  notice.value = { text, run, label }
+  noticeTimer = setTimeout(() => (notice.value = undefined), 5000)
+}
+function act(): void {
+  const run = notice.value?.run
+  notice.value = undefined
+  run?.()
+}
+function onRemoved(title: string, undo: () => boolean): void {
+  const restore = (): void => {
+    if (!undo()) say(t(key + 'boardsFull'), restore)
+  }
+  say(t(key + 'boardRemoved', { title }), restore)
+}
+
+// ---- 资产库 ----
+async function collect(items: ReferenceCandidate[]): Promise<void> {
   try {
-    await task()
+    const { saved = 0, skipped = 0 } = await referenceWorkspaceAPI.run({
+      action: 'collect',
+      items: JSON.parse(JSON.stringify(items))
+    })
+    if (!saved) throw new Error()
+    say(
+      t(key + (skipped ? 'collectedSome' : 'collected'), { saved, skipped }),
+      () => void showVault(),
+      t(key + 'view')
+    )
   } catch {
-    notice.value = t(key + error)
-  } finally {
-    busy.value = false
+    say(t(key + 'collectError'))
   }
 }
-function search(): void {
-  const term = query.value.trim()
-  if (!term || desk.chat) return
-  const target = desk.active
-  void run(async () => {
-    const result = await referenceWorkspaceAPI.run({
-      action: 'search',
-      query: term,
-      kind: kind.value
-    })
-    const items = result.items ?? []
-    const added = desk.add(items, target)
-    if (!target.title && added && !/^https?:/i.test(term)) target.title = term.slice(0, 120)
-    notice.value = t(key + 'added', { count: added, skipped: items.length - added })
-  }, 'searchError')
-}
-function addFiles(files: FileList | null): void {
-  if (!files?.length || desk.chat || focused.value || desk.loading || desk.loadError) return
-  const paths = referenceWorkspaceAPI.paths(Array.from(files))
-  if (input.value) input.value.value = ''
-  void run(async () => {
-    const count = await desk.importFiles(paths)
-    if (!count && !desk.skipped) notice.value = t(key + 'importError')
-  }, 'importError')
-}
-function collect(items: ReferenceCandidate[]): void {
-  void run(async () => {
-    const result = await referenceWorkspaceAPI.run({ action: 'collect', items })
-    const { saved = 0, skipped = 0, links = 0 } = result
-    if (!saved) throw new Error()
-    collected.value = true
-    notice.value = t(key + 'collected', { saved, skipped, links })
-  }, 'collectError')
-}
 async function showVault(): Promise<void> {
-  await run(async () => {
+  try {
     const { openReferenceLibraryFolder } = await import(
       '@renderer/views/AIGCStudio/referenceLibraryNavigation'
     )
@@ -159,298 +146,170 @@ async function showVault(): Promise<void> {
     const { useAssetViewStore } = await import('@renderer/store/modules/assetViewStore')
     useAssetViewStore().markTreeNeedsRefresh({ parentKey: 'AIGC', createdCount: 0 })
     if (!(await openReferenceLibraryFolder(useVaultStore(), router))) throw new Error()
-  }, 'vaultError')
-}
-function remove(id: string): void {
-  desk.active.items = desk.active.items.filter((i) => i.id !== id)
-  desk.active.retained = desk.active.retained?.filter((p) => p.id !== id)
-  // 最后一项删掉时卡片跟着卸载，来不及告诉这里放大已经关了
-  if (!desk.active.items.length) focused.value = false
-  clearNotice()
-}
-function copy(items: ReferenceCandidate[]): void {
-  const added = desk.add(items)
-  clearNotice()
-  notice.value = t(key + 'added', { count: added, skipped: items.length - added })
-}
-function backToChat(sid?: string): void {
-  void router.push({ name: 'AssistantWelcome', query: sid ? { sid } : {} })
-}
-function generate(mode?: 'first'): void {
-  generation.open(mode)
-  if (body.value) body.value.scrollTop = 0
-}
-function compose(decision: ReferenceDecision): void {
-  backToChat(prepareReferenceDraft(t(key + 'prompt.' + decision.action), desk.active, decision))
-}
-async function answer(value: string): Promise<void> {
-  const q = question.value
-  if (!q) {
-    compose(JSON.parse(value))
-    return
+  } catch {
+    say(t(key + 'vaultError'))
   }
-  if (!q.sessionId || q.action) return
-  const { answerAgentQuestion } = await import(
-    '@renderer/views/Assistant/composables/agentEventDispatcher'
-  )
-  const sid = desk.chat?.sid
-  answerAgentQuestion(q.sessionId, q.toolCallId, 'accept', [value])
-  desk.select(desk.active.id)
-  backToChat(sid)
 }
 function openAssets(): void {
   void router.push({ name: 'AssetManagement' })
+  message.info(t(key + 'fromAssets'))
 }
+function copy(items: ReferenceCandidate[]): void {
+  const count = desk.add(items)
+  if (!count) {
+    const full = desk.active.items.length >= BOARD_LIMIT
+    return say(t(key + (full ? 'creator.errors.full' : 'already')))
+  }
+  say(t(key + 'copied', { count, title: desk.active.title || t(key + 'untitled') }))
+}
+
+// ---- 旁边的网页 ----
+const web = ref(false)
+const webShown = computed(() => web.value && !desk.chat)
+const incoming = ref(false)
+async function openWeb(address?: string): Promise<void> {
+  web.value = true
+  if (!address) return
+  await nextTick()
+  await pane.value?.go(address)
+}
+async function openSource(url: string): Promise<void> {
+  // 对话里的参考板旁边没有网页，用系统浏览器打开
+  if (!desk.chat) return openWeb(url)
+  try {
+    await agentV3API.openReference(url)
+  } catch {
+    say(t(key + 'openError'))
+  }
+}
+function onClip(clip: ReferenceClip): void {
+  if (clip.type === 'drag') incoming.value = clip.active
+  else if (clip.type === 'remove') canvas.value?.discard([clip.id])
+  else if (canvas.value && !desk.chat) {
+    // 没收进来，网页上的「已收进」要改回去
+    if (!canvas.value.receive([clip.item])) sendMarks()
+  } else desk.add([clip.item])
+}
+/** 网页上据此显示「已收进」。认图用图片地址，认视频用网页地址加秒数 */
+const marks = computed<ReferenceMark[]>(() =>
+  webShown.value
+    ? desk.active.items.flatMap((item) => {
+        if (item.origin !== 'web') return []
+        const mark =
+          item.kind === 'image' ? item.image : item.source + '#' + Math.floor(item.start ?? 0)
+        return [{ key: mark ?? '', id: item.id }]
+      })
+    : []
+)
+function sendMarks(): void {
+  if (!webShown.value) return
+  const list = JSON.parse(JSON.stringify(marks.value))
+  void referenceWorkspaceAPI.run({ action: 'marks', marks: list }).catch(() => {})
+}
+watch(() => JSON.stringify(marks.value), sendMarks)
+
+function saySkipped(): void {
+  if (desk.skipped) say(t(key + 'skipped', { count: desk.skipped }))
+  desk.skipped = 0
+}
+// 存盘时跳过的坏项也要说。导入文件时跳过的由画布自己说
+watch(
+  () => desk.saving,
+  (saving) => {
+    if (!saving) saySkipped()
+  }
+)
+
+let offClip: (() => void) | undefined
+onMounted(() => {
+  // 读取时坏掉的、从资产库加进来时重复的，到了这一页再说
+  void desk.load().then(saySkipped)
+  offClip = referenceWorkspaceAPI.onClip(onClip)
+})
+onBeforeUnmount(() => {
+  offClip?.()
+  clearTimeout(noticeTimer)
+})
 </script>
 
 <template>
-  <main
-    ref="body"
-    class="desk"
-    @dragover.prevent
-    @drop.prevent.stop="addFiles($event.dataTransfer?.files ?? null)"
-  >
-    <div v-if="desk.loadError" class="line" role="alert">
-      {{ t(key + 'loadError') }} <AppButton @click="desk.load">{{ t(key + 'retry') }}</AppButton>
-    </div>
-    <template v-else-if="!desk.loading">
-      <header v-if="!focused" class="line top">
-        <h2>{{ t('menu.referenceBoard') }}</h2>
-        <nav :aria-label="t('menu.referenceBoard')">
-          <AppButton
-            v-for="{ q, sid } in pending"
-            :key="q.toolCallId"
-            :variant="activeKey === q.toolCallId ? 'soft' : 'text'"
-            :disabled="busy"
-            @click="desk.openQuestion(q, sid)"
-          >
-            {{ t(key + 'pending') }} · {{ q.questions[0].referenceBoard?.title }}
-          </AppButton>
-          <template v-if="desk.workspace.boards.length > 1 || desk.chat || pending.length">
-            <AppButton
-              v-for="(board, index) in desk.workspace.boards"
-              :key="board.id"
-              :variant="board.id === activeKey ? 'soft' : 'text'"
-              :aria-pressed="board.id === activeKey"
-              :disabled="busy"
-              @click="desk.select(board.id)"
-            >
-              {{
-                board.title || t(key + 'untitled') + ' ' + (desk.workspace.boards.length - index)
-              }}
-            </AppButton>
-          </template>
-        </nav>
-        <AppButton
-          variant="soft"
-          :disabled="busy || desk.workspace.boards.length >= 100"
-          @click="desk.create"
-          ><template #icon><PhPlus /></template>{{ t(key + 'new') }}</AppButton
-        >
-      </header>
-      <div v-if="desk.saveError" class="line" role="alert">
-        {{ t(key + 'saveError') }} <AppButton @click="desk.save">{{ t(key + 'retry') }}</AppButton>
+  <main class="page">
+    <section class="board">
+      <div v-if="desk.loadError" class="failure" role="alert">
+        {{ t(key + 'loadError') }}
+        <AppButton @click="desk.load">{{ t(key + 'retry') }}</AppButton>
       </div>
-      <div v-if="!focused && desk.chat" class="line">
-        <AppButton variant="text" @click="backToChat(desk.chat.sid)"
-          ><template #icon><PhArrowLeft /></template>{{ t(key + 'chat') }}</AppButton
-        >
-      </div>
-      <div
-        v-else-if="!focused"
-        class="bar"
-        :class="{ empty: !desk.active.items.length && !generation.panel.open }"
-      >
-        <PhImages v-if="!desk.active.items.length && !generation.panel.open" class="art" />
-        <a-input
-          v-model:value="desk.active.title"
-          class="name"
-          :maxlength="120"
-          :bordered="false"
-          :placeholder="t(key + 'untitled')"
-          :aria-label="t(key + 'title')"
+      <template v-else-if="!desk.loading">
+        <BoardCanvas
+          ref="canvas"
+          :key="desk.key"
+          :question="question"
+          :web="webShown"
+          :incoming="incoming"
+          @web="openWeb"
+          @source="openSource"
+          @assets="openAssets"
+          @models="router.push({ path: '/preferences', query: { tab: 'models' } })"
+          @answer="answer"
+          @agent="toAgent"
+          @collect="collect"
+          @copy="copy"
+          @say="say"
         />
-        <div v-if="!generation.panel.open" class="line search">
-          <AppSegmented v-model="kind" :options="types" :aria-label="t(key + 'filter')"
-            ><template #default="{ option }">{{
-              t(key + 'filters.' + option)
-            }}</template></AppSegmented
-          >
-          <a-input
-            v-model:value="query"
-            :maxlength="2048"
-            :placeholder="t(key + 'searchHint')"
-            :aria-label="t(key + 'search')"
-            @press-enter="search"
-          />
-          <AppButton
-            variant="primary"
-            :loading="busy"
-            :disabled="!query.trim() || busy"
-            @click="search"
-            ><template #icon><PhMagnifyingGlass /></template>{{ t(key + 'search') }}</AppButton
-          >
+        <BoardMenu :pending="pending" @back="toChat(desk.chat?.sid)" @removed="onRemoved" />
+        <div v-if="desk.saveError" class="notice error" role="alert">
+          {{ t(key + 'saveError') }}
+          <AppButton variant="link" size="small" @click="desk.save">{{
+            t(key + 'retry')
+          }}</AppButton>
         </div>
-        <div class="line sources">
-          <AppButton variant="soft" :disabled="busy" @click="openAssets"
-            ><template #icon><PhCube /></template>{{ t(key + 'fromAssets') }}</AppButton
-          >
-          <AppButton variant="soft" :disabled="busy" @click="input?.click()"
-            ><template #icon><PhFolderOpen /></template>{{ t(key + 'local') }}</AppButton
-          >
-          <input
-            ref="input"
-            hidden
-            type="file"
-            accept="image/*,video/*"
-            multiple
-            @change="addFiles(input?.files ?? null)"
-          />
-          <AppButton v-if="!generation.panel.open" variant="soft" @click="generate()"
-            ><template #icon><PhSparkle /></template>{{ t(key + 'generate') }}</AppButton
-          >
+        <div v-else-if="notice" class="notice" role="status">
+          {{ notice.text }}
+          <AppButton v-if="notice.run" variant="link" size="small" @click="act">{{
+            notice.label
+          }}</AppButton>
         </div>
-      </div>
-      <div v-if="desk.skipped || notice" class="line info" role="status">
-        {{ desk.skipped ? t(key + 'skipped', { count: desk.skipped }) : notice }}
-        <AppButton v-if="collected" variant="link" @click="showVault">{{
-          t(key + 'viewAssets')
-        }}</AppButton>
-        <AppButton variant="text" size="small" @click="clearNotice">{{
-          t(key + 'dismiss')
-        }}</AppButton>
-      </div>
-      <ReferenceGenerator
-        v-if="!focused && generation.panel.open && !question?.action"
-        :key="'create-' + activeKey"
-      />
-      <ReferenceBoardCard
-        v-if="desk.view.items.length"
-        :key="activeKey"
-        :question="question"
-        :board="desk.view"
-        :busy="busy"
-        :creating="generation.panel.running"
-        :generator-open="generation.panel.open"
-        :fresh="generation.panel.added"
-        @generate="generate"
-        @focus="focused = $event"
-        @edit="desk.edit"
-        @answer="answer"
-        @remove="remove"
-        @copy="copy"
-        @collect="collect"
-      />
-    </template>
+      </template>
+    </section>
+    <BoardWeb v-if="webShown" ref="pane" :query="find.lastQuery" @close="web = false" />
   </main>
 </template>
 
 <style scoped>
-.desk {
+.page {
+  display: flex;
   height: 100%;
-  overflow: auto;
-  padding: var(--space-5) var(--space-6);
-  box-sizing: border-box;
+  overflow: hidden;
+  color: var(--color-text-primary);
+}
+.board {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.failure {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  color: var(--color-text-primary);
-  container-type: inline-size;
+  align-items: center;
+  gap: var(--space-3);
+  padding-top: 30vh;
 }
-.desk > * {
-  flex-shrink: 0;
-}
-.line,
-nav,
-.bar {
+.notice {
+  position: absolute;
+  top: var(--space-12);
+  left: 50%;
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  flex-wrap: wrap;
+  max-width: calc(100% - var(--space-8));
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-raised);
+  box-shadow: var(--shadow-menu);
+  transform: translateX(-50%);
 }
-nav {
-  min-width: 0;
-  flex: 1;
-  overflow: auto;
-  flex-wrap: nowrap;
-}
-nav :deep(.app-button) {
-  max-width: 18rem;
-  flex-shrink: 0;
-}
-nav :deep(.app-button__label) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.top {
-  gap: var(--space-4);
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--color-border);
-}
-h2 {
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
-  margin: 0;
-  color: inherit;
-}
-.name.ant-input {
-  padding-inline: 0;
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
-  width: 100%;
-}
-.search {
-  flex: 1;
-  flex-wrap: nowrap;
-  min-width: min(100%, 26rem);
-}
-.search .ant-input {
-  min-width: 0;
-  flex: 1;
-}
-.bar {
-  gap: var(--space-3);
-}
-.empty {
-  margin: auto;
-  max-width: 42rem;
-  width: 100%;
-  justify-content: center;
-  padding-bottom: var(--space-8);
-  row-gap: var(--space-5);
-}
-.empty .name {
-  text-align: center;
-}
-.empty .search {
-  flex-basis: 100%;
-}
-.art {
-  font-size: var(--space-10);
-  color: var(--color-text-muted);
-}
-.info {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-}
-[role='alert'] {
+.notice.error {
   color: var(--color-danger-text);
-}
-@container (max-width:34rem) {
-  .search {
-    flex-wrap: wrap;
-  }
-  .search .ant-input {
-    flex-basis: 100%;
-    order: -1;
-  }
-  .top nav {
-    flex-basis: 100%;
-    order: 1;
-  }
-  .top {
-    justify-content: space-between;
-  }
 }
 </style>

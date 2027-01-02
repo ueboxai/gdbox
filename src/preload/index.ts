@@ -1457,6 +1457,16 @@ const api = {
       ipcRenderer.invoke('agent-v3:reference-player', command),
     referenceWorkspace: (request: import('../shared/referenceBoard').WorkspaceRequest) =>
       ipcRenderer.invoke('agent-v3:reference-workspace', request),
+    onReferenceClip: (
+      listener: (clip: import('../shared/referenceBoard').ReferenceClip) => void
+    ) => {
+      const receive = (
+        _event: Electron.IpcRendererEvent,
+        data: import('../shared/referenceBoard').ReferenceClip
+      ): void => listener(data)
+      ipcRenderer.on('agent-v3:reference-clip', receive)
+      return () => ipcRenderer.removeListener('agent-v3:reference-clip', receive)
+    },
     onReferenceProgress: (
       listener: (progress: import('../shared/referenceGeneration').GenerationProgress) => void
     ) => {

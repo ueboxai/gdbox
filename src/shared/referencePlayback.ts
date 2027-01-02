@@ -6,7 +6,8 @@ export interface FrameCommand {
   name: string
   action: 'read' | 'seek' | 'play' | 'pause'
   time?: number
-  muted: boolean
+  /** 只在要改的时候给。每次都给会把用户在播放器里打开的声音关掉 */
+  muted?: boolean
 }
 export interface FrameState {
   currentTime: number
@@ -15,6 +16,7 @@ export interface FrameState {
   ended: boolean
   seeking: boolean
   readyState: number
+  muted: boolean
 }
 export type ReferencePlayer = Pick<
   HTMLVideoElement,
@@ -56,7 +58,7 @@ export function referenceMedia(
   if (isBilibiliVideoUrl(url.href)) {
     const id = pathName.match(/^\/video\/(BV[a-zA-Z0-9]+|av\d+)\/?$/)?.[1]
     if (!id) return
-    const params = new URLSearchParams({ autoplay: '0', muted: '1', danmaku: '0' })
+    const params = new URLSearchParams({ autoplay: '0', muted: '0', danmaku: '0' })
     params.set(id.startsWith('BV') ? 'bvid' : 'aid', id.startsWith('BV') ? id : id.slice(2))
     const page = url.searchParams.get('p')
     if (page && /^[1-9]\d{0,4}$/.test(page)) params.set('p', page)
@@ -72,7 +74,7 @@ export function referenceMedia(
     if (id && /^[\w-]{11}$/.test(id))
       return {
         kind: 'frame',
-        url: 'https://www.youtube-nocookie.com/embed/' + id + '?playsinline=1&autoplay=0&mute=1'
+        url: 'https://www.youtube-nocookie.com/embed/' + id + '?playsinline=1&autoplay=0'
       }
   }
   if (['vimeo.com', 'www.vimeo.com', 'player.vimeo.com'].includes(hostname)) {
@@ -80,7 +82,7 @@ export function referenceMedia(
     if (id)
       return {
         kind: 'frame',
-        url: 'https://player.vimeo.com/video/' + id + '?dnt=1&autopause=0&muted=1'
+        url: 'https://player.vimeo.com/video/' + id + '?dnt=1&autopause=0'
       }
   }
   const direct = item.videoUrl

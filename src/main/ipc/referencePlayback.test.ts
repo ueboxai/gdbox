@@ -10,17 +10,17 @@ describe('reference players', () => {
   it.each([
     [
       'https://www.bilibili.com/video/BV14L41147JS/?p=3&autoplay=1',
-      'https://player.bilibili.com/player.html?autoplay=0&muted=1&danmaku=0&bvid=BV14L41147JS&p=3'
+      'https://player.bilibili.com/player.html?autoplay=0&muted=0&danmaku=0&bvid=BV14L41147JS&p=3'
     ],
     [
       'https://m.bilibili.com/video/av123?p=4%26page=1',
-      'https://player.bilibili.com/player.html?autoplay=0&muted=1&danmaku=0&aid=123'
+      'https://player.bilibili.com/player.html?autoplay=0&muted=0&danmaku=0&aid=123'
     ],
     [
       'https://youtu.be/abcdef-0123?rel=1',
-      'https://www.youtube-nocookie.com/embed/abcdef-0123?playsinline=1&autoplay=0&mute=1'
+      'https://www.youtube-nocookie.com/embed/abcdef-0123?playsinline=1&autoplay=0'
     ],
-    ['https://vimeo.com/55123', 'https://player.vimeo.com/video/55123?dnt=1&autopause=0&muted=1']
+    ['https://vimeo.com/55123', 'https://player.vimeo.com/video/55123?dnt=1&autopause=0']
   ])('maps only known public IDs, ignoring other player parameters on %s', (source, url) => {
     expect(media(source)).toEqual({ kind: 'frame', url })
     expect(isReferenceFrame(url)).toBe(true)
@@ -62,7 +62,8 @@ const playback = {
   paused: true,
   ended: false,
   seeking: false,
-  readyState: 4
+  readyState: 4,
+  muted: false
 }
 function setup(url = 'https://player.bilibili.com/player.html?bvid=BV14L41147JS'): {
   event: IpcMainInvokeEvent
@@ -111,5 +112,22 @@ describe('reference frame IPC', () => {
     expect(await controlReferenceFrame(event, request)).toMatchObject({ success: false })
     expect(await controlReferenceFrame(event, request)).toEqual({ success: true, data: playback })
     expect(executeJavaScript.mock.calls.at(-1)?.[0]).toContain('"time":2.1')
+  })
+  it('只读进度时不碰声音，明确要求时才改', async () => {
+    const { event, executeJavaScript } = setup()
+    const video = { ...playback, muted: false }
+    vi.stubGlobal('document', { querySelector: () => video })
+    executeJavaScript.mockImplementation(async (script) => (0, eval)(script))
+    try {
+      const read = { name, action: 'read' }
+      expect(await controlReferenceFrame(event, read)).toMatchObject({ data: { muted: false } })
+      await controlReferenceFrame(event, { ...read, muted: true })
+      expect(video.muted).toBe(true)
+      video.muted = false
+      await controlReferenceFrame(event, read)
+      expect(video.muted).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

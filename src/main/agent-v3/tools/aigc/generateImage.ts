@@ -265,7 +265,8 @@ export function createGenerateImageTool(): UnrealAgentTool<GeneratedImageDetails
       }).catch((error: unknown) => {
         if (!submitted.length && failedBeforeSubmit(error)) ctx.markSubmission?.(false)
         throw new Error(
-          describeFailure(error, describeBoundModel(settings, chosen), references, submitted)
+          describeFailure(error, describeBoundModel(settings, chosen), references, submitted),
+          { cause: error }
         )
       })
 
